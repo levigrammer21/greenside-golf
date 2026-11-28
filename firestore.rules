@@ -212,6 +212,7 @@ service cloud.firestore {
           allow get: if liveGarden() && mine(uid);
           allow create, update: if liveGarden() && mine(uid) && next().schema == 2 && next().season == season
             && next().coins is int && next().coins >= 0
+            && next().get('owner', uid) == uid
             && next().slots.size() == 24 && next().seeds.size() <= 115
             && next().produce.size() <= 145 && next().display.size() <= 16
             && next().pets.size() <= 64 && next().eggs.size() <= 12
@@ -279,6 +280,60 @@ service cloud.firestore {
             && !mine(old().seller) && mine(next().buyer) && next().status == 'sold'
             && changed(['status','buyer']) && bought(request.auth.uid);
           allow delete: if liveGarden() && mine(old().seller) && closed(request.auth.uid);
+        }
+
+        match /clubOrders/{week} {
+          function validWeek() { return week.matches('^[0-9]{3,6}$'); }
+          function starts(offset) { return timestamp.value((int(week) + offset) * 604800000 + 345600000); }
+          function currentWeek() {
+            return validWeek() && request.time >= starts(0) && request.time < starts(1);
+          }
+          function totalPath() {
+            return /databases/$(database)/documents/greenside/platform/gardenSeasons/$(season)/clubOrders/$(week);
+          }
+          function memberPath(uid) {
+            return /databases/$(database)/documents/greenside/platform/gardenSeasons/$(season)/clubOrders/$(week)/members/$(uid);
+          }
+          function zero() { return {'roots':0,'flowers':0,'fruit':0}; }
+          function validCounts(data) {
+            return data.keys().hasOnly(['roots','flowers','fruit'])
+              && data.roots is int && data.roots >= 0 && data.roots <= 12
+              && data.flowers is int && data.flowers >= 0 && data.flowers <= 8
+              && data.fruit is int && data.fruit >= 0 && data.fruit <= 4;
+          }
+          function totalsBefore() { return exists(totalPath()) ? get(totalPath()).data : zero(); }
+          function memberBefore(uid) { return exists(memberPath(uid)) ? get(memberPath(uid)).data.donated : zero(); }
+          function advance(start, finish, memberStart, memberFinish) {
+            let roots = finish.roots - start.roots;
+            let flowers = finish.flowers - start.flowers;
+            let fruit = finish.fruit - start.fruit;
+            return roots >= 0 && flowers >= 0 && fruit >= 0 && roots + flowers + fruit == 1
+              && memberFinish.roots - memberStart.roots == roots
+              && memberFinish.flowers - memberStart.flowers == flowers
+              && memberFinish.fruit - memberStart.fruit == fruit;
+          }
+          allow get: if liveGarden() && signedIn() && validWeek();
+          allow create, update: if liveGarden() && signedIn() && currentWeek() && validCounts(next())
+            && advance(totalsBefore(), next(), memberBefore(request.auth.uid), getAfter(memberPath(request.auth.uid)).data.donated);
+
+          match /members/{uid} {
+            function donate() {
+              return currentWeek() && next().claimed == false
+                && advance(totalsBefore(), getAfter(totalPath()).data, memberBefore(uid), next().donated);
+            }
+            function collectPrize() {
+              let totals = get(totalPath()).data;
+              let donation = old().donated;
+              return validWeek() && request.time >= starts(0) && request.time < starts(2)
+                && !old().claimed && next().claimed && old().donated == next().donated
+                && donation.roots + donation.flowers + donation.fruit > 0
+                && totals.roots == 12 && totals.flowers == 8 && totals.fruit == 4
+                && afterGarden(uid).coins == beforeGarden(uid).coins + 450;
+            }
+            allow get: if liveGarden() && mine(uid) && validWeek();
+            allow create, update: if liveGarden() && mine(uid) && next().keys().hasOnly(['donated','claimed'])
+              && validCounts(next().donated) && next().claimed is bool && (donate() || collectPrize());
+          }
         }
 
         match /boards/{crop}/entries/{uid} {

@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {
   action, compatible, CROPS, EGGS, PETS, EXPANSIONS, fairEnd, fairWeek, gardenSnapshot, level, market,
-  newGarden, petOf, phenotype, plotCount, weather, seedGroups, previewSeed, seedInheritance, yardIds, YARD_LIMIT, pendingWeather, orders, ordersEnd, marketPayout
+  newGarden, petOf, phenotype, plotCount, weather, seedGroups, previewSeed, seedInheritance, yardIds, YARD_LIMIT, pendingWeather, orders, ordersEnd, marketPayout, seedBonusChance, breedingLesson, awayReport, clubMatch, isShiny
 } from './garden-core.mjs';
 
 const start=Date.UTC(2026,10,28,14);
@@ -54,11 +54,11 @@ test('Harvests retain lineage, mutations can be inherited, bulk sales protect mu
     g.produce=[a,b];
     const cross=action(g,{type:'cross',id:'cross-'+i,at:start+21000,a:a.id,b:b.id,label:'Copper Creek'});
     const crossed=cross.garden;
-    assert.equal(cross.payload.length,2);
-    assert.deepEqual(cross.payload,crossed.seeds.slice(-2));
+    assert.ok(cross.payload.length>=4&&cross.payload.length<=6);
+    assert.deepEqual(cross.payload,crossed.seeds.slice(-cross.payload.length));
     assert.equal(crossed.produce.length,0);
     assert.equal(crossed.seeds.at(-1).generation,2);
-    const inherited=crossed.seeds.slice(-2).find(s=>s.mutation==='vein');
+    const inherited=cross.payload.find(s=>s.mutation==='vein');
     if(!inherited)continue;
     assert.ok(inherited.parents.includes(a.id));
     assert.equal(inherited.label,'Copper Creek');
@@ -191,8 +191,8 @@ test('Seed saving uses one picked crop and leaves the other crop in a doubled ha
   const harvest=p.do('harvest',{plot:0},p.garden.slots[0].ready).result;
   p.garden.produce[0]={...harvest,count:2,value:harvest.unit*2};
   const made=p.do('saveSeed',{a:harvest.id},harvest.at);
-  assert.equal(made.length,1);
-  assert.equal(made[0].crop,harvest.crop);
+  assert.ok(made.length===2||made.length===3);
+  assert.ok(made.every(seed=>seed.crop===harvest.crop));
   assert.equal(p.garden.produce[0].count,1);
   assert.equal(p.garden.produce[0].value,harvest.unit);
 });
@@ -231,4 +231,64 @@ test('Selling a pet removes it from the yard, buys go to storage, and sellers pa
   seller.do('marketClaim',{price:23});
   assert.equal(seller.garden.coins,46+marketPayout(23));
   assert.throws(()=>seller.do('marketClaim',{price:23}),/already been handled/);
+});
+
+test('Seed output is at least two, pets improve the same bonus roll, and the lesson follows a homebred seed',()=>{
+  const p=play('sam');
+  p.do('plant',{plot:0,seed:p.garden.seeds[0].id});
+  const harvest=p.do('harvest',{plot:0},p.garden.slots[0].ready).result;
+  const g=p.garden, withPet=structuredClone(g);
+  withPet.pets.push({id:'bee',species:'bee',xp:125});withPet.pet='bee';
+  assert.equal(seedBonusChance(g),.25);
+  assert.ok(seedBonusChance(withPet)>.25);
+  let boosted=false,lucky=false;
+  for(let i=0;i<150;i++){
+    const op={type:'saveSeed',a:harvest.id,owner:'sam',id:'extraction-'+i,at:harvest.at};
+    const base=action(g,op).payload.length,petted=action(withPet,op).payload.length;
+    assert.ok(base===2||base===3);
+    assert.ok(petted>=base&&petted<=3);
+    boosted||=petted>base;lucky||=base===3;
+  }
+  assert.ok(boosted&&lucky);
+  const [seed]=p.do('saveSeed',{a:harvest.id},harvest.at);
+  assert.equal(seed.bredBy,'sam');
+  assert.ok(breedingLesson(p.garden,'save'));
+  p.do('breedingLesson',{task:'save'},harvest.at);
+  assert.throws(()=>p.do('breedingLesson',{task:'save'},harvest.at),/already/);
+  p.do('plant',{plot:0,seed:seed.id},harvest.at);
+  p.do('harvest',{plot:0},p.garden.slots[0].ready);
+  assert.ok(breedingLesson(p.garden,'grow'));
+});
+
+test('A storm hold excludes bulk picking, an away report spots ripening, and manual picking remains available',()=>{
+  const p=play();
+  p.garden.coins=500;
+  p.do('expand');
+  p.do('plant',{plot:0,seed:p.garden.seeds[0].id});
+  p.do('plant',{plot:1,seed:p.garden.seeds[0].id});
+  const now=start+125000;
+  assert.equal(awayReport(p.garden,start,now).ripe.length,2);
+  assert.ok(weather(now).upcoming[1].starts>weather(now).upcoming[0].starts);
+  p.do('holdCrop',{plot:0},now);
+  const picked=p.do('harvestReady',{},now);
+  assert.deepEqual(picked.map(x=>x.plot),[1]);
+  assert.ok(p.garden.slots[0].hold);
+  const pickedHeld=p.do('harvest',{plot:0},now).result;
+  assert.ok(clubMatch(pickedHeld,'roots'));
+});
+
+test('Shiny can hatch in an ordinary egg and stays with the pet in visits and the shop',()=>{
+  const g=newGarden(start,'gardener');
+  let shiny;
+  for(let i=0;i<1500&&!shiny;i++){
+    g.nest={id:'meadow-'+i,type:'meadow',ready:start};
+    const h=action(g,{type:'hatch',at:start,id:'hatched'});
+    if(isShiny(h.payload))shiny=h;
+  }
+  assert.ok(shiny);
+  assert.equal(gardenSnapshot(shiny.garden,'gardener','Garden').pet.variant,'shiny');
+  const sale=action(shiny.garden,{type:'marketList',kind:'pet',item:shiny.payload.id,price:15,at:start,id:'listing'});
+  let buyer=newGarden(start,'buyer');
+  buyer=action(buyer,{type:'marketBuy',kind:'pet',asset:sale.payload,price:15,at:start,id:'buy'}).garden;
+  assert.ok(isShiny(buyer.pets[0]));
 });

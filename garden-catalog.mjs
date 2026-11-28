@@ -69,7 +69,8 @@ export const WEATHER_ODDS=[18,12,15,13,11,11,7,9,3,1];
 
 const pet=(name,icon,color,rarity,effect,perk,shape)=>({name,icon,color,rarity,effect,perk,shape});
 const perks={
-  breed:'Improves the odds of passing mutations to seeds.', seeds:'Finds extra seeds and eggs during harvest.',
+  breed:'Helps pass down mutations and make extra seeds at the Seed Bench.',
+  seeds:'Finds seeds and eggs at harvest and helps make extra seeds at the Seed Bench.',
   sale:'Raises the coin value of your harvests.', water:'Makes watering cut more growing time.',
   mutation:'Improves weather mutation odds.'
 };
@@ -138,3 +139,21 @@ export const MILESTONES=[
   {id:'collection',name:'Botanical Collection',goal:'Grow 20 different crops',key:'species',target:20,coins:150000},
   {id:'master',name:'Master Gardener',goal:'Grow 32 different crops',key:'species',target:32,coins:650000}
 ];
+
+export const BREEDING_LESSONS=[
+  {id:'first',name:'Pick your first crop',steps:'Plant a seed in your bed. When the crop is ready, tap it to pick it.',coins:20,seed:'carrot'},
+  {id:'save',name:'Make seeds from a picked crop',steps:'Open Farm Stand and tap Make Seed next to a crop in your Basket.',coins:35,seed:'strawberry'},
+  {id:'grow',name:'Grow a crop from a seed you made',steps:'Select one of your new seeds. Plant it, wait, then pick its crop.',coins:60,seed:'squash'}
+];
+export const BREEDING_CONTRACTS=[
+  {id:'honey',name:'Honey in the Roots',steps:'Turn in one Honey Carrot with the Honeyglow mutation.',coins:180,egg:'meadow'},
+  {id:'lineage',name:'Garden Family Tree',steps:'Turn in one crop grown from a second-generation seed or later.',coins:120,seed:'sunflower'},
+  {id:'double',name:'Double the Surprise',steps:'Turn in one crop that has two or more mutations.',coins:320,egg:'creek'}
+];
+export const CLUB_TRACKS=[
+  {id:'roots',name:'Root crops',note:'Radish, carrot, beet, or another root crop',icon:'🥕',target:12},
+  {id:'flowers',name:'Flowers',note:'Sunflower, marigold, or another flower',icon:'🌻',target:8},
+  {id:'fruit',name:'Mutated fruit',note:'A berry or tree fruit with a mutation',icon:'🍓',target:4}
+];
+export const CLUB_PRIZE={coins:450,egg:'hedgerow'};
+export const SHINY_CHANCE=.01;

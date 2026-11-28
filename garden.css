@@ -260,3 +260,11 @@ button.bb-weather {
 .bb-board-select { display:grid; gap:3px; font-size:12px; font-weight:700; }
 .bb-board-select select { min-height:42px; min-width:0; max-width:100%; }
 .bb-tile .tile-art { object-position:50% 39%; }
+.bb-tag.shiny {
+  background:#efe1f6; color:#54356c;
+  box-shadow:inset 0 0 0 1px #cbb3de;
+}
+.bb-shiny-hatch { background:radial-gradient(ellipse at 50% 70%,#fff7dc,#d9caee 66%,#b2dddf); }
+.bb-forecast { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:5px; }
+.bb-forecast > div { display:grid; gap:3px; padding:7px; border:1px solid #ded9be; border-radius:8px; background:#f6f0dd; }
+.bb-forecast small,.bb-forecast .bb-timer { font-size:11px; color:#53634e; }

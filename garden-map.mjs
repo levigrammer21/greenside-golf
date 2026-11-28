@@ -1,4 +1,4 @@
-import {CROPS, MUTATIONS, PETS, PLOTS, DECOR_SPOTS, START, random, phenotype, plotCount, weather, yardIds, mutationKeys} from './garden-core.mjs?v=2.0.0';
+import {CROPS, MUTATIONS, PETS, PLOTS, DECOR_SPOTS, START, random, phenotype, plotCount, weather, yardIds, mutationKeys, isShiny} from './garden-core.mjs?v=2.1.0';
 
 const W=1120, H=740;
 const minmax=(n,min,max)=>Math.max(min,Math.min(max,n));
@@ -293,7 +293,9 @@ export const PET_COATS=['#fae7cb','#d2a47d','#8f715e','#aa9db8','#c0b077','#a1c3
 function companion(ctx,x,y,pet,t) {
   if(!pet)return;
   const species=PETS[pet.species], kind=species.shape;
-  const coat=species.rarity==='Mythic'||species.rarity==='Legendary'?species.color:PET_COATS[pet.coat]??species.color;
+  const shiny=isShiny(pet);
+  const palette=['#fff18e','#9cece2','#f3adeb','#add4ff','#f5be83'];
+  const coat=shiny?palette[Math.floor(random('shiny coat:'+pet.species)()*palette.length)]:species.rarity==='Mythic'||species.rarity==='Legendary'?species.color:PET_COATS[pet.coat]??species.color;
   const bob=Math.sin(t/175)*1.1, flying=['fly','wings','fish'].includes(kind);
   const py=y+(flying?-9:0)+bob;
   oval(ctx,x,y+5,8,3,'#35473055');
@@ -331,11 +333,15 @@ function companion(ctx,x,y,pet,t) {
     poly(ctx,[[x+2,py-6],[x+1,py-14],[x+7,py-7]],'#fff0c0');
     oval(ctx,x-7,py+2,5,2.4,species.color,-.15);
   }
-  if(species.rarity==='Mythic'||species.rarity==='Legendary'){
+  if(shiny||species.rarity==='Mythic'||species.rarity==='Legendary'){
     const sparkle=Math.sin(t/290+x)*2;
-    glow(ctx,x,py,15,species.color+'79');
+    glow(ctx,x,py,shiny?21:15,shiny?coat+'9b':species.color+'79');
     oval(ctx,x-9,py-9+sparkle,1.3,1.3,'#ffe7a0');
     oval(ctx,x+9,py-3-sparkle,1.2,1.2,'#fff0cf');
+    if(shiny){
+      path(ctx,[[x+11,py-13+sparkle],[x+17,py-13+sparkle]],'#fff6c7',1.05);
+      path(ctx,[[x+14,py-16+sparkle],[x+14,py-10+sparkle]],'#fff6c7',1.05);
+    }
   }
   if(kind==='shell'){
     oval(ctx,x-2,py-4,5.6,5.6,species.color);
@@ -635,6 +641,10 @@ export function mountMap(canvas, get, select, open, decorate) {
     for(const plot of PLOTS) {
       if(plot.i>=plots&&(plot.i>=plots+8||state.view))continue;
       bed(ctx,plot,plot.i<plots,state.selection===plot.i);
+      if(v.slots[plot.i]?.hold){
+        oval(ctx,plot.x-23,plot.y-18,6,6,'#526978');
+        path(ctx,[[plot.x-23,plot.y-23],[plot.x-25,plot.y-17],[plot.x-21,plot.y-17],[plot.x-23,plot.y-13]],'#fff3cc',1.15);
+      }
     }
     for(let i=0;i<DECOR_SPOTS.length;i++){
       const p=DECOR_SPOTS[i];

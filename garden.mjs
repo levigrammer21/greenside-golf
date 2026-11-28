@@ -1,10 +1,12 @@
 import {
   CROPS, MUTATIONS, EGGS, PETS, EXPANSIONS, DECOR, FAIR_CLASSES, GARDEN_VERSION, WEATHER, MILESTONES,
+  BREEDING_LESSONS, BREEDING_CONTRACTS, CLUB_PRIZE, SHINY_CHANCE,
   weather, market, orders, ordersEnd, fairWeek, fairEnd, weightLabel, saleLabel, duration,
-  level, levelTarget, plotCount, petOf, phenotype, compatible, canFair, seedGroups, previewSeed, seedInheritance, yardIds, YARD_LIMIT, mutationKeys, inheritedKeys, pendingWeather, compostCost, crossCost, marketPayout, milestoneProgress
-} from './garden-core.mjs?v=2.0.0';
-import {GardenStore} from './garden-store.mjs?v=2.0.0';
-import {mountMap, petPortrait, PET_COATS} from './garden-map.mjs?v=2.0.0';
+  level, levelTarget, plotCount, petOf, phenotype, compatible, canFair, seedGroups, previewSeed, seedInheritance, yardIds, YARD_LIMIT, mutationKeys, inheritedKeys, pendingWeather, compostCost, crossCost, marketPayout, milestoneProgress,
+  breedingLesson, breedingMatch, seedBonusChance, clubProject, clubTotal, clubComplete, clubMatch, awayReport, isShiny
+} from './garden-core.mjs?v=2.1.0';
+import {GardenStore} from './garden-store.mjs?v=2.1.0';
+import {mountMap, petPortrait, PET_COATS} from './garden-map.mjs?v=2.1.0';
 import {esc, icon, toast, modal} from './ui.mjs?v=1.2.0';
 
 const TABS=[
@@ -27,6 +29,7 @@ const hint=text=>'<p class="bb-hint">'+esc(text)+'</p>';
 const mutationTag=p=>mutationKeys(p).filter(id=>MUTATIONS[id]).map(id=>tags(MUTATIONS[id].name,'mutation')).join(' ');
 const reserve=p=>p.heritable?tags('Heritable','heritable'):'';
 const tally=(g,order)=>g.produce.filter(p=>p.crop===order.crop&&Boolean(p.mutation)===order.mutation).reduce((n,p)=>n+p.count,0);
+const shinyTag=pet=>isShiny(pet)?tags('✦ Shiny','shiny'):'';
 const shape=(name)=>glyphs[name]??icon(name);
 
 function row({art,title,sub='',actions='',cls=''}) {
@@ -45,8 +48,8 @@ function artCrop(p) {
   const species=CROPS[p.crop];
   return token(species.icon,MUTATIONS[p.mutation]?.color??species.color);
 }
-function petTitle(p) { return p.name||PETS[p.species].name; }
-function chipText(p) {return p.name?p.name+' · '+PETS[p.species].name:PETS[p.species].name;}
+function petTitle(p) { return p.name||((isShiny(p)?'Shiny ':'')+PETS[p.species].name); }
+function chipText(p) {return p.name?p.name+' · '+(isShiny(p)?'Shiny ':'')+PETS[p.species].name:petTitle(p);}
 function getPetLook(p) {return ['Cream','Copper','Umber','Lilac','Ochre','Mint'][p.coat]+' coat · '+['plain','patches','freckles','spotted'][p.mark];}
 
 let audio;
@@ -75,8 +78,13 @@ export async function mountGarden(host,{store,active,go}) {
   let lastTick='', toolsOpen=false, touchStart=null, toolTrigger=null;
   let weatherBusy=false, nextPulse=0, players=[], links=[], listings=null, listingError='', marketFilter='all';
   let boardCrop='radish', boardRows=[], boardError='', boardRequest=0;
+  let clubRows=null, clubError='', clubRequest=0, nextClubRefresh=0;
+  const seenKey=service.key+':last-visit';
+  let lastSeen;
+  try{lastSeen=Number(localStorage.getItem(seenKey));}catch{}
+  let recap=awayReport(garden,lastSeen,Date.now());
   const phone=matchMedia('(max-width: 600px) and (orientation: portrait)');
-  const navName=id=>TABS.find(t=>t[0]===id)?.[1]??({bench:'Greenhouse',catalog:'Player Shop',boards:'Crop Records'}[id]??'Garden');
+  const navName=id=>TABS.find(t=>t[0]===id)?.[1]??({bench:'Greenhouse',breeding:'Breeding Board',club:'Club Order',catalog:'Player Shop',boards:'Crop Records'}[id]??'Garden');
   const clock=()=>Date.now();
   const actor=()=>garden.seeds.find(s=>s.id===seedId)||null;
   const openNav=(id,scroll=false,trigger=null)=>{
@@ -88,6 +96,7 @@ export async function mountGarden(host,{store,active,go}) {
     if(id==='friends')loadFriends();
     if(id==='catalog')loadListings();
     if(id==='boards')loadBoard();
+    if(id==='club')loadClub();
     if(toolsOpen)shell.querySelector('.bb-tool-close').focus({preventScroll:true});
     else if(scroll&&matchMedia('(max-width: 795px)').matches)
       pane.scrollIntoView({block:'nearest',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});
@@ -164,7 +173,9 @@ export async function mountGarden(host,{store,active,go}) {
       const ready=clock()>=plot.ready;
       bed='<div class="bb-quick-bed"><div><b>'+esc(cropName(plot.seed))+'</b><small>'+
         (ready?'Ready to pick':timer(plot.ready))+'</small></div>'+
-        (ready?btn('Harvest','grow','harvest','primary'):plot.watered?tags('Watered'):btn('Water','grow','water'))+'</div>';
+        (ready?'<div class="bb-small-actions">'+btn('Harvest','grow','harvest','primary')+
+          btn(plot.hold?'✓ Held':'Storm','holdCrop',selection,'','aria-label="'+(plot.hold?'Stop holding for the storm':'Leave for the storm')+'"')+'</div>':
+          plot.watered?tags('Watered'):btn('Water','grow','water'))+'</div>';
     } else if(selection!==null&&selection>=plotCount(garden))bed='<span class="bb-quick-hint">Bed locked</span>';
     else if(garden.stats.harvests<2)bed='<span class="bb-quick-hint">Tap a bed to plant or pick</span>';
     return btn((seed?artCrop(seed):token('✿'))+'<span><b>'+esc(seed?cropName(seed):'Seed Tin')+
@@ -191,11 +202,12 @@ export async function mountGarden(host,{store,active,go}) {
     const crop=CROPS[plot.seed.crop],ready=clock()>=plot.ready;
     const p=ready?phenotype(plot,view?{pet:null,pets:[]}:garden):null;
     let controls='';
-    if(!view)controls=ready?btn('Harvest','grow','harvest','primary'):
+    if(!view)controls=ready?'<div class="bb-small-actions">'+btn('Harvest','grow','harvest','primary')+
+      btn(plot.hold?'Stop holding':'Leave for the Storm','holdCrop',selection)+'</div>':
       btn('Water','grow','water','',''+(plot.watered?'disabled':''));
     return section(number,row({art:artCrop(p||plot.seed),title:esc(cropName(plot.seed)),
       sub:(ready?esc(weightLabel(p.weight))+' · '+esc(saleLabel(p.value))+' coins':'Ready in '+timer(plot.ready))+
-        ' '+mutationTag(p||{mutations:plot.weatherHits})+' '+(p?reserve(p):''),
+        ' '+mutationTag(p||{mutations:plot.weatherHits})+' '+(p?reserve(p):'')+' '+(plot.hold?tags('Saved for the storm'):'') ,
       actions:controls})+
       (!view&&!ready?'<div class="bb-mini-line">'+
         (plot.watered?'Watered · ':'')+(plot.n+1)+' of '+crop.harvests+
@@ -207,10 +219,13 @@ export async function mountGarden(host,{store,active,go}) {
     })).join(''):empty('This gardener hasn’t put a crop on display yet.'))+
       (view.pet?section('Companion',row({art:token(PETS[view.pet.species].icon,PET_COATS[view.pet.coat]),
         title:esc(petTitle(view.pet)),sub:esc(getPetLook(view.pet))})):'' );
-    const ready=garden.slots.filter(p=>p&&clock()>=p.ready).length;
+    const ready=garden.slots.filter(p=>p&&!p.hold&&clock()>=p.ready).length;
     const expansion=EXPANSIONS[garden.expansion+1];
     const starter=garden.stats.harvests<2;
     return (starter?'<div class="bb-tip"><b>Start with one bed</b><p>Tap an empty bed to plant, tap a ripe crop to pick it, then sell it at the Farm Stand to buy more beds.</p></div>':'')+
+      (recap?section('While You Were Away',hint(recap.ripe.length?
+        recap.ripe.length+' '+(recap.ripe.length===1?'crop became':'crops became')+' ready.':recap.egg?'An egg is ready to hatch.':'The weather changed.'),
+        btn('See updates','sheet','recap')):'')+
       plotCard()+section('Seed Tin',seedStrip(),btn('View all · '+garden.seeds.length,'sheet','seeds','quiet'))+
       section('Garden Beds','<div class="bb-bed-key" aria-label="Select a garden bed">'+garden.slots.slice(0,plotCount(garden)).map((p,i)=>{
         const done=p&&clock()>=p.ready;
@@ -220,7 +235,7 @@ export async function mountGarden(host,{store,active,go}) {
       (expansion?section('Next Bed',row({art:token('↗','#dbc79c'),title:'Bed '+expansion.count+' · '+esc(expansion.name),
         sub:'Unlock one plot · Level '+expansion.level,actions:btn(saleLabel(expansion.cost)+' coins','expand','','',
           level(garden)<expansion.level?'disabled':'')})):'')+
-      section('Garden Goals',hint('Earn coins for working your way up.'),btn('View','sheet','milestones'))+
+      section('Garden Goals','<div class="bb-small-actions">'+btn('Breeding Board','tab','breeding')+btn('Milestones','sheet','milestones')+'</div>')+
       section('Make it yours',hint(decorating?'Tap a marked spot to place a decoration.':'Add flowers, path lights, a bench, or a rose arch.'),
         btn(decorating?'Done':'Decorate','decorate','','quiet'))+
       (decorating?'<div class="bb-bed-key" aria-label="Decoration spots">'+Array.from({length:8},(_,i)=>
@@ -243,7 +258,7 @@ export async function mountGarden(host,{store,active,go}) {
     const all=normal.reduce((n,p)=>n+p.value,0);
     const mode=shelf==='basket'?g.produce:g.display;
     return '<div class="bb-panel-head"><h2>Farm Stand</h2><p>Sell produce or fill orders for extra coins.</p></div>'+
-      '<div class="bb-small-actions">'+btn('Player Shop','tab','catalog','primary')+btn('Garden Goals','sheet','milestones')+'</div>'+
+      '<div class="bb-small-actions">'+btn('Player Shop','tab','catalog','primary')+btn('Garden Goals','sheet','milestones')+btn('Club Order','tab','club')+'</div>'+
       section('Stand Orders',orders(g,clock()).map(o=>{
         const c=CROPS[o.crop],have=tally(g,o);
         return row({art:token(c.icon,c.color),title:o.qty+' × '+(o.mutation?'Mutated ':'')+esc(c.name),sub:o.done?'Filled':
@@ -261,7 +276,8 @@ export async function mountGarden(host,{store,active,go}) {
   function benchPane() {
     const g=garden;
     const products=g.produce;
-    return '<div class="bb-panel-head"><h2>Greenhouse</h2><p>Pick a plant. Turn one picked crop into one seed. Plant that seed in an empty bed.</p></div>'+
+    return '<div class="bb-panel-head"><h2>Greenhouse</h2><p>Pick a crop, make 2 or 3 seeds from it, then plant one of those seeds in an empty bed.</p></div>'+
+      '<div class="bb-small-actions">'+btn('Breeding Board','tab','breeding','primary')+'</div>'+
       section('Seed Bench',products.length?products.map(p=>row({art:artCrop(p),title:esc(cropName(p)),
         sub:'Gen '+p.generation+' · '+esc(CROPS[p.crop].family)+' '+mutationTag(p)+' '+reserve(p),
         actions:btn('Make Seed','breed',p.id)})).join(''):empty('Harvest a crop to bring it to the seed bench.'))+
@@ -273,7 +289,7 @@ export async function mountGarden(host,{store,active,go}) {
     const display=p=>{
       const type=PETS[p.species],following=p.id===g.pet,roaming=outside.includes(p.id);
       return row({art:token(type.icon,PET_COATS[p.coat]),title:esc(petTitle(p)),
-        sub:(following?'Following · Bond '+current.bond:roaming?'Roaming the garden':'In storage')+' '+tags(type.rarity,type.rarity==='Mythic'||type.rarity==='Legendary'?'mutation':''),
+        sub:(following?'Following · Bond '+current.bond:roaming?'Roaming the garden':'In storage')+' '+tags(type.rarity,type.rarity==='Mythic'||type.rarity==='Legendary'?'mutation':'')+' '+shinyTag(p),
         actions:btn('Manage','pet',p.id,following?'is-selected':'')});
     };
     return '<div class="bb-panel-head"><h2>Pet Lodge</h2><p>Your follower gives its perk. Other pets out in the garden roam freely.</p></div>'+
@@ -328,7 +344,7 @@ export async function mountGarden(host,{store,active,go}) {
         (e.want&&e.status==='open'?' · Wants '+esc(CROPS[e.want].name):'')+' '+mutationTag(p),
         actions:btn(outgoing?(e.status==='open'?'Manage':'Claim'):'Open','delivery',e.id)});
     };
-    return heading+section('Players',players.length?players.map(person=>{
+    return heading+'<div class="bb-small-actions">'+btn('Club Order','tab','club','primary')+'</div>'+section('Players',players.length?players.map(person=>{
       const relation=links.find(f=>f.ids.includes(person.uid));
       const status=relation?.accepted?'Friends':relation?.from===service.uid?'Request sent':'';
       return row({art:token('♧','#c4d6a8'),title:esc(person.name),sub:status?esc(status):'',
@@ -377,7 +393,7 @@ export async function mountGarden(host,{store,active,go}) {
         title:esc(pet?chipText(item):cropName(item)+' seed'),
         sub:esc(l.status==='sold'?'Sold · Collect '+saleLabel(marketPayout(l.price))+' coins':
           saleLabel(l.price)+' coins · '+(own?'Your listing':l.name))+' '+
-          (pet?tags(PETS[item.species].rarity,'mutation'):tags(CROPS[item.crop].rarity)+' '+mutationTag(item)),
+          (pet?tags(PETS[item.species].rarity,'mutation')+' '+shinyTag(item):tags(CROPS[item.crop].rarity)+' '+mutationTag(item)),
         actions:btn(l.status==='sold'?'Collect':own?'Manage':'Buy','marketInspect',l.id,own?'':'primary')});
     }).join(''):empty('There are no listings here yet.'))+
       hint('Sellers receive 90% of the price. A purchased pet goes to your storage.');
@@ -395,7 +411,45 @@ export async function mountGarden(host,{store,active,go}) {
           sub:esc(weightLabel(entry.weight))+' '+mutationTag(entry),actions:tags(saleLabel(entry.value)+' coins','mutation')})).join(''):
           empty('Nobody has picked this crop this season.'),btn('Refresh','reloadBoard','','quiet'));
   }
-  const views={garden:gardenPane,shop:shopPane,market:marketPane,pets:petsPane,journal:journalPane,friends:friendsPane,bench:benchPane,catalog:playerShopPane,boards:boardPane};
+  const rewardText=reward=>[saleLabel(reward.coins)+' coins',
+    reward.seed?CROPS[reward.seed].name+' seed':'',reward.egg?EGGS[reward.egg].name:''].filter(Boolean).join(' + ');
+  function breedingPane() {
+    const g=garden, book=g.breeding, week=fairWeek(clock()), learned=book?.lessons??{};
+    return '<div class="bb-panel-head"><h2>Breeding Board</h2><p>Learn to make seeds and grow special crops for prizes.</p></div>'+
+      section('First Lessons',BREEDING_LESSONS.map((task,i)=>row({art:token(String(i+1)),title:esc(task.name),
+        sub:esc(task.steps)+' · '+esc(rewardText(task)),
+        actions:learned[task.id]?tags('Claimed'):btn('Claim','breedingLesson',task.id,'primary',
+          breedingLesson(g,task.id)?'':'disabled')})).join(''))+
+      section('Weekly Orders',BREEDING_CONTRACTS.map(task=>{
+        const done=book?.week===week&&book.contracts[task.id];
+        const can=g.produce.some(p=>breedingMatch(p,task.id));
+        return row({art:token('✦'),title:esc(task.name),sub:esc(task.steps)+' · '+esc(rewardText(task)),
+          actions:done?tags('Filled'):btn('Turn In','breedingPick',task.id,'primary',can?'':'disabled')});
+      }).join(''),timer(fairEnd(clock()),'New orders'));
+  }
+  function clubPane() {
+    const week=fairWeek(clock()),project=clubProject(week);
+    const intro='<div class="bb-panel-head"><h2>Club Order</h2><p>'+esc(project.name)+' <span class="bb-tag">Weekly</span></p></div>';
+    if(service.mode!=='cloud')return intro+hint('Sign in to grow and donate crops with the club.');
+    const refreshButton=btn('Refresh','reloadClub','','quiet');
+    if(clubError)return intro+empty(clubError)+refreshButton;
+    if(!clubRows||clubRows[0].week!==week)return intro+hint('Loading the club order…');
+    const current=clubRows[0],prizes=clubRows.filter(r=>clubComplete(r.totals)&&clubTotal(r.member?.donated)>0&&!r.member.claimed);
+    const donated=clubTotal(current.member?.donated);
+    return intro+hint('Everyone can pitch in. Each contributor earns '+rewardText(CLUB_PRIZE)+' when the club fills the order.')+
+      section('This Week',project.tracks.map(track=>{
+        const count=current.totals[track.id],personal=current.member?.donated[track.id]??0;
+        const available=garden.produce.some(p=>clubMatch(p,track.id));
+        return row({art:token(track.icon),title:esc(track.name)+' · '+count+' / '+track.target,
+          sub:esc(track.note)+' · You gave '+personal,
+          actions:count===track.target?tags('Filled'):btn('Donate','clubPick',track.id,'primary',available?'':'disabled')});
+      }).join(''),timer(fairEnd(clock()),'New order'))+
+      (prizes.length?section('Ready to Collect',prizes.map(r=>row({art:token('✦'),title:esc(clubProject(r.week).name),
+        sub:esc(rewardText(CLUB_PRIZE)),actions:btn('Claim Prize','claimClub',r.week,'primary')})).join('')):
+        current.member?.claimed?hint('You collected this week’s prize.'):hint(donated?'Your contributions are in. The prize unlocks when all three goals are filled.':
+          'Donate a crop to qualify for the prize.'))+refreshButton;
+  }
+  const views={garden:gardenPane,shop:shopPane,market:marketPane,pets:petsPane,journal:journalPane,friends:friendsPane,bench:benchPane,breeding:breedingPane,club:clubPane,catalog:playerShopPane,boards:boardPane};
 
   function render() {
     const g=garden, now=clock(), w=weather(now), y=level(g);
@@ -413,7 +467,9 @@ export async function mountGarden(host,{store,active,go}) {
     element('map-note').textContent=decorating?'Choose a decoration spot':view?'Visiting '+view.name:
       petOf(g)?petTitle(petOf(g))+' is with you':'Tap a bed or path';
     element('game-foot').innerHTML='<span>v'+GARDEN_VERSION+' · '+gameStatus()+'</span>'+
-      '<div>'+(service.mode==='disconnected'?btn('Reconnect','reconnect','','quiet'):'')+(!view?btn('Greenhouse','tab','bench','quiet'):'')+btn('Controls','sheet','help','quiet')+'</div>';
+      '<div>'+(service.mode==='disconnected'?btn('Reconnect','reconnect','','quiet'):'')+
+      (!view?btn('Greenhouse','tab','bench','quiet'):'')+(recap&&!view?btn('Updates','sheet','recap','quiet'):'')+
+      btn('Controls','sheet','help','quiet')+'</div>';
     shell.querySelectorAll('.bb-nav button').forEach(b=>{
       const selected=b.dataset.item===tab;
       if(selected)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');
@@ -433,12 +489,19 @@ export async function mountGarden(host,{store,active,go}) {
   }
   function tickKey() {
     const now=clock();
-    return [weather(now).end,ordersEnd(now),garden.nest&&now>=garden.nest.ready,
+    return [weather(now).end,ordersEnd(now),fairWeek(now),garden.nest&&now>=garden.nest.ready,
       ...garden.slots.map(p=>p&&now>=p.ready)].join('/');
   }
   function stepTick() {
     const now=clock();
-    if(tickKey()!==lastTick)render();
+    if(tickKey()!==lastTick){
+      render();
+      if(tab==='club'&&clubRows?.[0].week!==fairWeek(now))loadClub();
+    }
+    if(document.visibilityState==='visible'){
+      if(now-lastSeen>25_000)recordVisit(now);
+      if(tab==='club'&&!busy&&now>=nextClubRefresh)loadClub();
+    }
     updateWeather(now);
     [shell,sheet].filter(x=>x?.isConnected).forEach(root=>root.querySelectorAll('[data-until]').forEach(el=>{
       el.textContent=+el.dataset.until>now?duration(+el.dataset.until-now):el.dataset.ready;
@@ -516,6 +579,7 @@ export async function mountGarden(host,{store,active,go}) {
       outcome(r,type,plot);
       if(tab==='friends')loadFriends();
       if(tab==='catalog')loadListings();
+      if(tab==='club')loadClub();
     }catch(e){
       if(alive)toast(e?.code==='permission-denied'?'Garden access was denied. Check your Rec Club connection.':e.message);
     }finally{
@@ -523,6 +587,36 @@ export async function mountGarden(host,{store,active,go}) {
       if(alive)pane.removeAttribute('aria-busy');
     }
   }
+  function recordVisit(now=clock()) {
+    lastSeen=now;
+    try{localStorage.setItem(seenKey,String(now));}catch{}
+  }
+  function onVisibility() {
+    const now=clock();
+    if(document.visibilityState!=='visible'){
+      recordVisit(now);
+      return;
+    }
+    const update=awayReport(garden,lastSeen,now);
+    recordVisit(now);
+    if(update){
+      recap=update;render();
+      if(!sheet?.open&&!busy&&!view&&(recap.ripe.length||recap.egg))show('recap');
+    }
+    updateWeather(now);
+  }
+  async function loadClub() {
+    nextClubRefresh=clock()+30_000;
+    if(service.mode!=='cloud')return;
+    const request=++clubRequest;
+    try{
+      const rows=await service.clubOrders();
+      if(!alive||request!==clubRequest)return;
+      clubRows=rows;clubError='';
+    }catch(error){if(request!==clubRequest)return;clubError=error.message||'Couldn’t load the club order.';}
+    if(alive&&tab==='club')render();
+  }
+
   async function loadListings() {
     if(service.mode!=='cloud')return;
     try{const rows=await service.listings();if(!alive)return;listings=rows;listingError='';}
@@ -585,14 +679,38 @@ export async function mountGarden(host,{store,active,go}) {
         '<p><b>Keyboard</b><br>Focus the map and use the arrow keys or W A S D to walk. Tab to the bed and seed buttons to plant, water, or harvest.</p>'+
         '<p><b>While you’re away</b><br>Planted crops grow and incubated eggs warm up until they’re ready to collect.</p></div>');
     }
+    if(kind==='recap'){
+      if(!recap)return;
+      const head=recap.ripe[0];
+      const body=(head?'<div class="bb-tip"><b>'+esc(cropName(head))+' is ready in bed '+(head.plot+1)+'</b>'+
+        '<p>'+saleLabel(head.unit)+' coins per crop '+mutationTag(head)+'</p></div>':'')+
+        (recap.ripe.length>1?hint(recap.ripe.length+' beds have crops that ripened while you were away.'):'')+
+        (recap.egg?hint('Your '+EGGS[recap.egg].name+' is ready to hatch.'):'')+
+        (recap.weather?hint('It’s '+recap.weather.name+' now. '+recap.weather.next+' is next.'):'');
+      return newSheet('While You Were Away',body+btn('Back to the Garden','dismissRecap','','primary'));
+    }
+    if(kind==='breedingPick'||kind==='clubPick'){
+      const shared=kind==='clubPick', week=fairWeek(clock());
+      const entry=shared?clubProject(week).tracks.find(t=>t.id===id):BREEDING_CONTRACTS.find(t=>t.id===id);
+      if(!entry)return;
+      const produce=g.produce.filter(p=>shared?clubMatch(p,id):breedingMatch(p,id)).sort((a,b)=>a.unit-b.unit);
+      return newSheet(shared?'Donate One Crop':entry.name,
+        hint(shared?'Choose one crop to give to the club. You can pick which one.':entry.steps+' Reward: '+rewardText(entry))+(
+        produce.length?produce.map(p=>row({art:artCrop(p),title:esc(cropName(p)),
+          sub:esc(saleLabel(p.unit)+' coins · '+weightLabel(p.weight))+' '+mutationTag(p),
+          actions:btn(shared?'Donate 1':'Turn In 1',shared?'clubDonate':'breedingContract',p.id,'primary',
+            'data-task="'+keyOf(id)+'" data-week="'+week+'"')})).join(''):empty('You have no crops for this order in your Basket.')));
+    }
     if(kind==='weather'){
       const now=clock(), current=weather(now);
       return newSheet('Weather Guide','<div class="bb-breed-preview"><b>'+esc(current.icon+' '+current.name)+'</b>'+
-        hint('Next up: '+current.next)+timer(current.end,'Changing')+'</div>'+
+        timer(current.end,'Changing')+'</div>'+
+        '<div class="bb-forecast">'+current.upcoming.map((event,index)=>'<div><small>'+ (index===0?'Next':'After that')+
+          '</small><b>'+esc(event.icon+' '+event.name)+'</b>'+timer(event.starts,'Starting')+'</div>').join('')+'</div>'+
         hint('Play during a weather event for one extra roll per planted crop, even if it is ready to pick. Different mutations can stack. Crops also get a weather roll while they grow offline.')+
         WEATHER.map(w=>row({art:token(w.icon,MUTATIONS[w.mutation]?.color),title:esc(w.name),
           sub:esc(w.note)+' '+(w.mutation?tags(MUTATIONS[w.mutation].name,'mutation')+' '+Math.round(w.online*100)+'% while playing':'' )})).join('')+
-        hint('The listed odds are before pet bonuses. Big crops can also roll Colossal.'));
+        hint('Open the Garden tab, choose a ripe bed, and tap Leave for the Storm. The next bulk pick skips that bed. You can pick it by hand anytime. The listed odds are before pet bonuses.'));
     }
     if(kind==='milestones'){
       return newSheet('Garden Goals',MILESTONES.map(task=>{
@@ -603,14 +721,18 @@ export async function mountGarden(host,{store,active,go}) {
     }
     if(kind==='petsGuide'){
       const unlocked=new Set(g.pets.map(p=>p.species));
+      const shinies=new Set(g.pets.filter(isShiny).map(p=>p.species));
       return newSheet('Pet Collection · '+unlocked.size+' / '+Object.keys(PETS).length,
+        hint(shinies.size+' shiny species collected · '+(SHINY_CHANCE*100)+'% chance for every hatch')+
         Object.entries(PETS).map(([id,p])=>row({art:token(p.icon,p.color),title:esc(p.name),
-          sub:tags(p.rarity,'mutation')+' '+esc(p.perk)+' '+(unlocked.has(id)?tags('Owned'):'')})).join(''));
+          sub:tags(p.rarity,'mutation')+' '+esc(p.perk)+' '+(unlocked.has(id)?tags('Owned'):'')+
+            (shinies.has(id)?' '+shinyTag({variant:'shiny'}):'')})).join(''));
     }
     if(kind==='eggOdds'){
       const egg=EGGS[id];
       if(!egg)return;
-      return newSheet(egg.name+' Odds',egg.species.map((species,i)=>{
+      return newSheet(egg.name+' Odds',hint('Any pet from this egg has a '+(SHINY_CHANCE*100)+'% chance to be shiny.')+
+        egg.species.map((species,i)=>{
         const p=PETS[species];
         return row({art:token(p.icon,p.color),title:esc(p.name),sub:tags(p.rarity,'mutation')+' '+esc(p.perk),
           actions:tags(String(egg.odds[i])+'%')});
@@ -637,7 +759,7 @@ export async function mountGarden(host,{store,active,go}) {
       return newSheet(pet?chipText(item):cropName(item)+' seed',
         row({art:pet?token(PETS[item.species].icon,PET_COATS[item.coat]):artCrop(item),
           title:esc(price),sub:esc(own?'Your listing':listing.name)})+
-        (pet?hint(PETS[item.species].rarity+' · '+PETS[item.species].perk):mutationTag(item)+seedMetrics(item))+
+        (pet?shinyTag(item)+hint(PETS[item.species].rarity+' · '+PETS[item.species].perk):mutationTag(item)+seedMetrics(item))+
         (own?listing.status==='open'?btn('Cancel and Return Item','marketReturn',id,'primary'):
           btn('Collect '+saleLabel(marketPayout(listing.price))+' coins','marketClaim',id,'primary'):
           btn('Buy for '+price,'marketBuy',id,'primary',g.coins<listing.price?'disabled':'')));
@@ -696,29 +818,31 @@ export async function mountGarden(host,{store,active,go}) {
       const p=g.produce.find(c=>c.id===id);
       if(!p)return;
       const pairs=g.produce.filter(c=>compatible(p,c));
-      const bench=newSheet('Make a Seed','<div class="bb-tip"><b>One picked crop makes one seed</b>'+
-        '<p>You give up one '+esc(cropName(p))+' from your Basket. The new seed goes into your Seed Tin. Tap Use Seed after it is made, then tap an empty bed.</p></div>'+
+      const bench=newSheet('Make Seeds','<div class="bb-tip"><b>One picked crop makes 2 or 3 seeds</b>'+
+        '<p>You give up one '+esc(cropName(p))+' from your Basket. The new seeds go into your Seed Tin. Tap Use Seed on the one you want, then tap an empty bed.</p></div>'+
         row({art:artCrop(p),title:esc(cropName(p)),sub:'Gen '+p.generation+' '+mutationTag(p)+' '+reserve(p)})+
         '<form class="bb-form" data-form="breed" data-item="'+keyOf(p.id)+'"><label>Line name (optional)'+field('label',p.label?esc(p.label):'Copper Creek')+'</label>'+
         (pairs.length&&level(g)>=2?'<label>Second parent<select name="partner"><option value="">Only use the crop above</option>'+
           pairs.map(c=>'<option value="'+keyOf(c.id)+'">'+esc(cropName(c)+' · Size '+c.genes.size+' · Vigor '+c.genes.vigor+
             (c.heritable?' · Can pass down '+inheritedKeys(c).map(m=>MUTATIONS[m].name).join(', '):''))+'</option>').join('')+'</select></label>':
           hint(level(g)<2?'Crossbreeding opens at Garden Level 2.':'Harvest another plant from the same crop family to cross them.'))+
-        '<div class="bb-breed-preview" aria-live="polite"></div><button class="bb-button primary" type="submit">Save 1 seed</button></form>');
+        '<div class="bb-breed-preview" aria-live="polite"></div><button class="bb-button primary" type="submit">Make Seeds</button></form>');
       const form=bench.querySelector('form[data-form="breed"]');
       const update=()=>{
         const partner=pairs.find(c=>c.id===form.elements.partner?.value);
-        form.querySelector('[type="submit"]').textContent=partner?'Make 2 Seeds':'Make 1 Seed';
+        form.querySelector('[type="submit"]').textContent=partner?'Cross and Make Seeds':'Make Seeds';
         const {mutations,chance}=seedInheritance(p,partner,g);
         const mutationNote=mutations.length?'<p class="bb-inherited">'+Math.round(chance*100)+'% chance per seed for each of these traits: '+
           mutations.map(m=>esc(MUTATIONS[m].name)).join(', ')+'</p>':'';
-        form.querySelector('.bb-breed-preview').innerHTML=mutationNote+(partner?
-          '<b>Use 2 picked crops and '+saleLabel(crossCost(p,partner))+' coins to make 2 seeds</b>'+
+        const bonus=Math.round(seedBonusChance(g)*100);
+        const bonusNote=hint(bonus+'% chance to get an extra seed per crop.'+(bonus>25?' Your following pet boosts the chance.':''));
+        form.querySelector('.bb-breed-preview').innerHTML=bonusNote+mutationNote+(partner?
+          '<b>Use 2 picked crops and '+saleLabel(crossCost(p,partner))+' coins to make 4–6 seeds</b>'+
           (p.crop===partner.crop?hint('Both seeds will be '+CROPS[p.crop].name+'.'):
             hint('Each seed can be either '+CROPS[p.crop].name+' or '+CROPS[partner.crop].name+'.'))+
           row({art:artCrop(partner),title:esc(cropName(partner)),sub:reserve(partner)})+
           '<details><summary>See the second crop’s traits</summary>'+seedMetrics({...partner,mutation:null,mutations:[]})+'</details>':
-          '<b>Use 1 picked crop to make 1 seed</b>'+hint('Any other picked crops stay in your Basket.'));
+          '<b>Use 1 picked crop to make 2–3 seeds</b>'+hint('Any other picked crops stay in your Basket.'));
       };
       form.addEventListener('change',update);update();
       return bench;
@@ -729,11 +853,11 @@ export async function mountGarden(host,{store,active,go}) {
       const species=PETS[p.species],hatched=kind==='hatch',outside=yardIds(g);
       const following=g.pet===id, roaming=outside.includes(id), full=outside.length>=YARD_LIMIT;
       const petState=following?'Following you':roaming?'Roaming the garden':'In storage';
-      const banner=hatched?'<div class="bb-hatch" style="--coat:'+PET_COATS[p.coat]+'"><span aria-hidden="true">✦</span>'+
+      const banner=hatched?'<div class="bb-hatch '+(isShiny(p)?'bb-shiny-hatch':'')+'" style="--coat:'+PET_COATS[p.coat]+'"><span aria-hidden="true">✦</span>'+
         '<div class="bb-egg-crack">🥚</div><canvas class="bb-hatch-pet" width="192" height="154" aria-label="'+
         esc(getPetLook(p))+'"></canvas><span aria-hidden="true">✧</span></div>':'';
-      const reveal=newSheet(hatched?'Look who hatched!':petTitle(p),banner+
-        row({art:token(species.icon,PET_COATS[p.coat]),title:esc(chipText(p)),sub:esc(getPetLook(p))+' '+tags(species.rarity,'mutation')+' '+tags(petState)})+
+      const reveal=newSheet(hatched?(isShiny(p)?'A shiny pet hatched!':'Look who hatched!'):petTitle(p),banner+
+        row({art:token(species.icon,PET_COATS[p.coat]),title:esc(chipText(p)),sub:esc(getPetLook(p))+' '+tags(species.rarity,'mutation')+' '+shinyTag(p)+' '+tags(petState)})+
         hint(species.perk+' This perk applies when the pet follows you.')+
         (!roaming&&full?hint('The garden is full. Move a pet to storage to make room.'):'')+
         '<form class="bb-form" data-form="petName" data-item="'+keyOf(id)+'"><label>Nickname<input name="name" maxlength="20" value="'+esc(p.name)+'" placeholder="'+esc(species.name)+'"></label>'+
@@ -804,6 +928,11 @@ export async function mountGarden(host,{store,active,go}) {
     const event=b.dataset.bb;
     if(event==='tab')return openNav(id,true,b);
     if(event==='closeTools')return closeTools();
+    if(event==='dismissRecap'){recap=null;if(sheet?.open)sheet.close();render();return;}
+    if(event==='reloadClub')return loadClub();
+    if(event==='clubDonate')return run(()=>service.contribute(b.dataset.task,id,Number(b.dataset.week)),'clubDonate');
+    if(event==='claimClub')return run(()=>service.claimClub(Number(id)),'clubPrize');
+    if(event==='breedingContract')return run(()=>service.mutate('breedingContract',{task:b.dataset.task,crop:id}),'breedingContract');
     if(event==='zoom'){
       if(id==='reset')map.reset();else map.zoomBy(id==='in'?1.16:1/1.16);
       return;
@@ -837,13 +966,13 @@ export async function mountGarden(host,{store,active,go}) {
     if(event==='discardAsk')return newSheet('Discard this seed?',btn('Discard','discardSeed',id,'primary'));
     if(event==='releaseAsk')return newSheet('Release this pet?',hint('This companion will leave your lodge.')+
       btn('Release pet','releasePet',id,'primary'));
-    if(['seedTraits','buy','produce','breed','pet','send','delivery','fairEntry','eggOdds','marketInspect'].includes(event))return show(event,id);
+    if(['seedTraits','buy','produce','breed','pet','send','delivery','fairEntry','eggOdds','marketInspect','breedingPick','clubPick'].includes(event))return show(event,id);
     if(event==='claim'||event==='accept'||event==='decline')return run(()=>service.resolve(id,event));
     const actions={
       confirmBuy:['buy',{crop:id,qty:Number(b.dataset.qty)}],confirmClear:['clear',{plot:Number(id)}],
       placeDecor:['decorate',{slot:decorSlot,decor:id==='clear'?null:id}],fill:['order',{order:id}],
       enterFair:['fair',{contest:Number(b.dataset.contest),crop:id}],discardSeed:['discardSeed',{seed:id}],
-      milestone:['milestone',{task:id}],compost:['compost',{plot:Number(id)}],expand:['expand'],harvestReady:['harvestReady'],sellAll:['sellAll'],
+      breedingLesson:['breedingLesson',{task:id}],holdCrop:['holdCrop',{plot:Number(id)}],milestone:['milestone',{task:id}],compost:['compost',{plot:Number(id)}],expand:['expand'],harvestReady:['harvestReady'],sellAll:['sellAll'],
       sell:['sell',{crop:id}],display:['display',{crop:id}],undisplay:['undisplay',{crop:id}],
       incubate:['incubate',{egg:id}],buyEgg:['buyEgg',{egg:id}],hatch:['hatch'],equip:['equip',{pet:id}],
       letPetOut:['movePet',{pet:id,out:true}],storePet:['movePet',{pet:id,out:false}],releasePet:['releasePet',{pet:id}]
@@ -869,16 +998,21 @@ export async function mountGarden(host,{store,active,go}) {
   phone.addEventListener('change',screenChanged);
   const onBoardChange=e=>{if(e.target.id==='bb-board-crop'){boardCrop=e.target.value;loadBoard();}};
   shell.addEventListener('change',onBoardChange);
-  document.addEventListener('visibilitychange',updateWeather);
+  document.addEventListener('visibilitychange',onVisibility);
+  const saveLeave=()=>recordVisit();
+  window.addEventListener('pagehide',saveLeave);
   window.addEventListener('online',updateWeather);
   const ticker=setInterval(stepTick,1000);
-  render();
+  render();recordVisit();
+  if(recap&&(recap.ripe.length||recap.egg))show('recap');
   return ()=>{
+    recordVisit();
     alive=false;
     stop();map.destroy();clearInterval(ticker);
     shell.removeEventListener('click',handle);
     shell.removeEventListener('change',onBoardChange);
-    document.removeEventListener('visibilitychange',updateWeather);
+    document.removeEventListener('visibilitychange',onVisibility);
+    window.removeEventListener('pagehide',saveLeave);
     window.removeEventListener('online',updateWeather);
     document.removeEventListener('keydown',keyTools);
     phone.removeEventListener('change',screenChanged);

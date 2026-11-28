@@ -1,4 +1,4 @@
-import {action, gardenSnapshot, newGarden, CROPS, SEASON, pendingWeather} from './garden-core.mjs?v=2.0.0';
+import {action, gardenSnapshot, newGarden, CROPS, SEASON, pendingWeather, fairWeek, clubProject, blankClubTotals, clubTotal, clubComplete} from './garden-core.mjs?v=2.1.0';
 
 const withTimeout = (job, ms=5000) => {
   let id;
@@ -28,6 +28,9 @@ export class GardenStore {
   sceneRef(owner=this.uid) {return this.seasonDoc('gardens/'+owner);}
   exchangeRef(id) {return this.seasonDoc('exchanges/'+id);}
   listingRef(id) {return this.seasonDoc('market/'+id);}
+  clubRef(week) {return this.seasonDoc('clubOrders/'+week);}
+  memberRef(week) {return this.seasonDoc('clubOrders/'+week+'/members/'+this.uid);}
+  operation(type,detail={}) {return opFor(type,{...detail,owner:this.uid});}
 
   readLocal() {
     const json=localStorage.getItem(this.key);
@@ -86,7 +89,7 @@ export class GardenStore {
     return next;
   }
   async mutate(type, detail) {
-    const op=opFor(type,{...detail,online:this.online()});
+    const op=this.operation(type,{...detail,online:this.online()});
     return this.sequential(async()=>{
       if (this.mode==='disconnected') throw Error('Reconnect to edit your cloud garden.');
       if (this.mode==='cloud') {
@@ -146,6 +149,68 @@ export class GardenStore {
       this.f.orderBy('value','desc'),this.f.limit(25));
     return (await withTimeout(this.f.getDocs(query))).docs.map(doc=>doc.data());
   }
+  async clubOrders() {
+    this.assertCloud();
+    const week=fairWeek(Date.now());
+    return Promise.all([week,week-1].map(async w=>{
+      const [totals,member]=await Promise.all([this.clubRef(w),this.memberRef(w)].map(ref=>withTimeout(this.f.getDoc(ref))));
+      return {week:w,totals:totals.data()??blankClubTotals(),member:member.data()??null};
+    }));
+  }
+  async contribute(track,crop,expectedWeek) {
+    this.assertCloud();
+    const op=this.operation('clubDonate',{track,crop});
+    const week=fairWeek(op.at);
+    if(week!==expectedWeek)throw Error('A new club order has started. Refresh the order.');
+    const goal=clubProject(week).tracks.find(t=>t.id===track);
+    if(!goal)throw Error('Choose a kind of crop to donate.');
+    return this.sequential(async()=>{
+      const totalsRef=this.clubRef(week), memberRef=this.memberRef(week);
+      const increments=Object.fromEntries(Object.keys(blankClubTotals()).map(key=>[key,this.f.increment(key===track?1:0)]));
+      let observed=-1;
+      for(let attempt=0;attempt<4;attempt++){
+        try{
+          const result=await this.f.runTransaction(this.db,async tx=>{
+            const [totalsDoc,,saved]=await Promise.all([totalsRef,memberRef,this.saveRef()].map(ref=>tx.get(ref)));
+            const totals=totalsDoc.data()??blankClubTotals();
+            observed=clubTotal(totals);
+            if(totals[track]>=goal.target)throw Error('The club already filled this part of the order.');
+            const outcome=action(saved.exists()?saved.data():this.readLocal(),op);
+            this.write(tx,outcome.garden);
+            tx.set(totalsRef,increments,{merge:true});
+            tx.set(memberRef,{donated:increments,claimed:false},{merge:true});
+            return outcome;
+          });
+          return this.synced(result);
+        }catch(error){
+          if(error.code!=='permission-denied'||attempt===3)throw error;
+          const latest=(await withTimeout(this.f.getDocFromServer(totalsRef))).data();
+          if((latest?.[track]??0)>=goal.target)throw Error('The club already filled this part of the order.');
+          // A concurrent donation can reach the club count before the transaction rules run.
+          if(clubTotal(latest)<=observed)throw error;
+        }
+      }
+    });
+  }
+  async claimClub(week) {
+    this.assertCloud();
+    const op=this.operation('clubPrize');
+    const current=fairWeek(op.at);
+    if(![current,current-1].includes(week))throw Error('That club reward has expired.');
+    return this.sequential(async()=>{
+      const result=await this.f.runTransaction(this.db,async tx=>{
+        const memberRef=this.memberRef(week);
+        const [totalsDoc,memberDoc,saved]=await Promise.all([this.clubRef(week),memberRef,this.saveRef()].map(ref=>tx.get(ref)));
+        const member=memberDoc.data();
+        if(!member||!clubTotal(member.donated)||member.claimed||!clubComplete(totalsDoc.data()))
+          throw Error('No reward is ready to claim for that order.');
+        const outcome=action(saved.data(),op);
+        this.write(tx,outcome.garden);tx.update(memberRef,{claimed:true});
+        return outcome;
+      });
+      return this.synced(result);
+    });
+  }
   async listings() {
     this.assertCloud();
     const collection=this.seasonCollection('market');
@@ -159,7 +224,7 @@ export class GardenStore {
   }
   async listItem(kind,item,price) {
     this.assertCloud();
-    const op=opFor('marketList',{kind,item,price});
+    const op=this.operation('marketList',{kind,item,price});
     return this.sequential(async()=>{
       const result=await this.f.runTransaction(this.db,async tx=>{
         const save=await tx.get(this.saveRef());
@@ -174,7 +239,7 @@ export class GardenStore {
   }
   async settleListing(id,move) {
     this.assertCloud();
-    const op=opFor(move);
+    const op=this.operation(move);
     return this.sequential(async()=>{
       const result=await this.f.runTransaction(this.db,async tx=>{
         const ref=this.listingRef(id);
@@ -211,7 +276,7 @@ export class GardenStore {
   }
   async send(to, seed, want) {
     this.assertCloud();
-    const op=opFor('sendSeed',{seed,want});
+    const op=this.operation('sendSeed',{seed,want});
     return this.sequential(async()=>{
       const result=await this.f.runTransaction(this.db,async tx=>{
         const saved=await tx.get(this.saveRef());
@@ -228,7 +293,7 @@ export class GardenStore {
   }
   async resolve(id, move, payId) {
     this.assertCloud();
-    const op=opFor('receiveSeed');
+    const op=this.operation('receiveSeed');
     return this.sequential(async()=>{
       const result=await this.f.runTransaction(this.db,async tx=>{
         const ref=this.exchangeRef(id);
