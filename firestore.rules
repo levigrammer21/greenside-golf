@@ -169,14 +169,16 @@ service cloud.firestore {
         allow create, update: if mine(uid) && next().schema == 1
           && next().slots.size() == 24 && next().seeds.size() <= 115
           && next().produce.size() <= 145 && next().display.size() <= 16
-          && next().pets.size() <= 24 && next().eggs.size() <= 12;
+          && next().pets.size() <= 24 && next().eggs.size() <= 12
+          && next().get('yardPets', []).size() <= 6;
       }
 
       match /backyardGardens/{uid} {
         allow get: if mine(uid) || (signedIn() && acceptedGardenFriend(request.auth.uid, uid));
         allow create, update: if mine(uid) && next().owner == uid
-          && next().keys().hasOnly(['owner','name','level','expansion','slots','decor','display','fair','pet','updated'])
-          && next().display.size() <= 16 && next().slots.size() == 24;
+          && next().keys().hasOnly(['owner','name','level','expansion','slots','decor','display','fair','pet','roamingPets','updated'])
+          && next().display.size() <= 16 && next().slots.size() == 24
+          && next().get('roamingPets', []).size() <= (next().get('pet', null) == null ? 6 : 5);
       }
 
       match /backyardExchanges/{id} {

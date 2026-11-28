@@ -1,4 +1,4 @@
-import {CROPS, MUTATIONS, PETS, PLOTS, DECOR_SPOTS, START, random, phenotype, plotCount, weather} from './garden-core.mjs?v=1.0.0';
+import {CROPS, MUTATIONS, PETS, PLOTS, DECOR_SPOTS, START, random, phenotype, plotCount, weather, yardIds} from './garden-core.mjs?v=1.1.0';
 
 const W=1120, H=740;
 const minmax=(n,min,max)=>Math.max(min,Math.min(max,n));
@@ -453,6 +453,38 @@ export function mountMap(canvas, get, select, open, decorate) {
   const phenotypeCache=new Map(), events=[];
   let frame=0,tick=0,w=1,h=1,dpr=1,zoom=1,follow=true,pinch=null,moving=false,targetAction=null,pan=false,facing=1;
   let route=[];
+  const roamPoints=[[392,504],[439,253],[512,459],[572,527],[630,468],[711,487],[545,264],
+    [566,203],[358,346],[749,236],[903,513],[788,544],[436,567],[286,483],[667,601]];
+  const roaming=new Map();
+  let realm='', yardRef=null, yardSignature='', outside=[];
+  function roam(dt, t, list, beds, owner) {
+    if(realm!==owner){roaming.clear();realm=owner;}
+    const active=new Set(list.map(p=>p.id));
+    for(const id of roaming.keys())if(!active.has(id))roaming.delete(id);
+    return list.map((pet,index)=>{
+      let walker=roaming.get(pet.id);
+      if(!walker){
+        const roll=random(pet.id+' yard'), origin=roamPoints[index];
+        walker={x:origin[0],y:origin[1],speed:.028+roll()*.032,roll,route:[],pause:t+1200+roll()*3200};
+        roaming.set(pet.id,walker);
+      }
+      const next=walker.route[0];
+      if(next){
+        const d=Math.hypot(next.x-walker.x,next.y-walker.y);
+        if(d<1.5)walker.route.shift();
+        else {
+          const step=Math.min(d,dt*walker.speed);
+          walker.x+=(next.x-walker.x)*step/d;walker.y+=(next.y-walker.y)*step/d;
+        }
+      } else if(t>=walker.pause){
+        const choices=roamPoints.filter(([x,y])=>walkingSpace(x,y,beds)&&Math.hypot(x-walker.x,y-walker.y)<300);
+        const point=choices[Math.floor(walker.roll()*choices.length)];
+        if(point)walker.route=walkingRoute(walker,{x:point[0],y:point[1]},beds);
+        walker.pause=t+3200+walker.roll()*5500+walker.route.length*2100;
+      }
+      return {walker,pet};
+    });
+  }
   const clamp=()=>{center.x=minmax(center.x,240,880);center.y=minmax(center.y,174,570);};
   const scale=()=>Math.max(w/1040,h/685)*zoom;
   const wx=(x)=>center.x+(x-w/2)/scale();
@@ -539,14 +571,14 @@ export function mountMap(canvas, get, select, open, decorate) {
     moving=false;
     if(dx||dy){
       targetAction=null;route=[];
-      const step=dt*.33/Math.hypot(dx,dy);
+      const step=dt*.285/Math.hypot(dx,dy);
       if(dx&&walkingSpace(position.x+dx*step,position.y,beds)){position.x+=dx*step;facing=dx;moving=true;}
       if(dy&&walkingSpace(position.x,position.y+dy*step,beds)){position.y+=dy*step;moving=true;}
     } else if(route.length){
       const target=route[0], d=dist(target,position);
       if(d<1.2){route.shift();}
       else{
-        const step=Math.min(d,dt*.43);
+        const step=Math.min(d,dt*.365);
         if(Math.abs(target.x-position.x)>3)facing=Math.sign(target.x-position.x);
         position.x+=(target.x-position.x)*step/d;position.y+=(target.y-position.y)*step/d;
         moving=true;
@@ -564,12 +596,19 @@ export function mountMap(canvas, get, select, open, decorate) {
     }
   }
   function render(t) {
-    const dt=Math.min(t-tick,45);tick=t;
-    if(document.hidden){frame=requestAnimationFrame(render);return;}
+    const state=get(), elapsed=t-tick;
+    if(document.hidden||elapsed<(state.overlay?48:23)){frame=requestAnimationFrame(render);return;}
+    const dt=Math.min(elapsed,65);tick=t;
     move(dt);
-    const now=Date.now(), state=get(), g=state.garden, v=state.view || g;
+    const now=Date.now(), g=state.garden, v=state.view || g;
     const pet=state.view?v.pet:g.pets.find(p=>p.id===g.pet);
     const plots=[4,8,12,18,24][v.expansion];
+    const signature=state.view?state.view.owner+':'+v.updated:String(g.rev);
+    if(yardRef!==v||yardSignature!==signature){
+      yardRef=v;yardSignature=signature;
+      const yard=state.view?null:new Set(yardIds(g));
+      outside=state.view?(v.roamingPets??[]):g.pets.filter(p=>yard.has(p.id)&&p.id!==g.pet);
+    }
     ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,w,h);
     ctx.fillStyle='#3d5d47';ctx.fillRect(0,0,w,h);
     const s=scale();
@@ -606,6 +645,9 @@ export function mountMap(canvas, get, select, open, decorate) {
         return phenotypeCache.get(cacheKey);
       })});
     }
+    const roamed=roam(reduced.matches?0:dt,t,outside,visibleBeds(),state.view?v.owner:'home');
+    for(const {walker,pet} of roamed)
+      figures.push({y:walker.y,draw:()=>companion(ctx,walker.x,walker.y,pet,tm+walker.speed*12000)});
     if(pet)figures.push({y:petPos.y,draw:()=>companion(ctx,petPos.x,petPos.y,pet,tm)});
     figures.push({y:position.y,draw:()=>person(ctx,position,tm,moving,!!state.view,facing)});
     figures.sort((a,b)=>a.y-b.y).forEach(a=>a.draw());

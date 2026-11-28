@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {
   action, compatible, CROPS, EGGS, fairEnd, fairWeek, gardenSnapshot, level, market,
-  newGarden, petOf, phenotype, plotCount, weather
+  newGarden, petOf, phenotype, plotCount, weather, seedGroups, previewSeed, seedInheritance, yardIds, YARD_LIMIT
 } from './garden-core.mjs';
 
 const start=Date.UTC(2026,10,28,14);
@@ -50,7 +50,10 @@ test('Harvests retain lineage, mutations can be inherited, bulk sales protect mu
     if(a.mutation!=='vein'||!a.heritable||b.mutation)continue;
     assert.ok(compatible(a,b));
     g.produce=[a,b];
-    const crossed=action(g,{type:'cross',id:'cross-'+i,at:start+21000,a:a.id,b:b.id,label:'Copper Creek'}).garden;
+    const cross=action(g,{type:'cross',id:'cross-'+i,at:start+21000,a:a.id,b:b.id,label:'Copper Creek'});
+    const crossed=cross.garden;
+    assert.equal(cross.payload.length,2);
+    assert.deepEqual(cross.payload,crossed.seeds.slice(-2));
     assert.equal(crossed.produce.length,0);
     assert.equal(crossed.seeds.at(-1).generation,2);
     const inherited=crossed.seeds.slice(-2).find(s=>s.mutation==='vein');
@@ -88,7 +91,7 @@ test('Garden progression, egg hatching, garden snapshots, and fair weeks',()=>{
   const scene=gardenSnapshot(p.garden,'player','Backyard');
   assert.equal(scene.display[0].id,harvest.id);
   assert.equal(scene.pet.species,pet.species);
-  assert.deepEqual(Object.keys(scene).sort(),['decor','display','expansion','fair','level','name','owner','pet','slots','updated']);
+  assert.deepEqual(Object.keys(scene).sort(),['decor','display','expansion','fair','level','name','owner','pet','roamingPets','slots','updated']);
   assert.equal(plotCount(p.garden),4);
 });
 
@@ -104,4 +107,50 @@ test('Market selection rotates, and seeds keep their exact traits when gifted',(
   assert.deepEqual(b.garden.seeds.at(-1),seed);
   assert.ok(CROPS[seed.crop]);
   assert.throws(()=>b.do('receiveSeed',{seed}),/can’t be added/);
+});
+
+test('Seed counts include bred varieties and the preview comes from growth and harvest rules',()=>{
+  const p=play();
+  const plain=p.garden.seeds[0];
+  const special={...plain,id:'line-1',generation:2,mutation:'vein',genes:{size:98,yield:96,vigor:93,color:57}};
+  p.do('receiveSeed',{seed:special});
+  const group=seedGroups(p.garden.seeds).find(g=>g.crop==='radish');
+  assert.equal(group.seeds.length,5);
+  assert.equal(group.bred,1);
+  const info=previewSeed(special,p.garden);
+  assert.ok(info.growth<info.baseGrowth);
+  assert.ok(info.sizeChange>0&&info.colossal);
+  assert.equal(info.extraChance,32);
+  assert.equal(info.returnChance,79);
+  assert.deepEqual(seedInheritance({mutation:'vein',heritable:true},null,p.garden),{mutations:['vein'],chance:.6});
+  p.do('plant',{plot:0,seed:special.id});
+  assert.equal(p.garden.slots[0].ready-start,info.growth);
+});
+
+test('Older pet saves migrate, the yard holds six, and the companion stays within the cap',()=>{
+  const g=newGarden(start);
+  delete g.yardPets;
+  g.pets=Array.from({length:7},(_,i)=>({id:'pet-'+i,species:'bee',coat:i%6,mark:i%4,name:'',xp:0,hatched:start}));
+  g.pet='pet-6';
+  assert.equal(yardIds(g).length,YARD_LIMIT);
+  assert.equal(yardIds(g)[0],g.pet);
+  const mutate=(garden,type,props)=>action(garden,{type,id:type,at:start,...props}).garden;
+  assert.throws(()=>mutate(g,'equip',{pet:'pet-5'}),/Six pets/);
+  let save=mutate(g,'movePet',{pet:'pet-0',out:false});
+  save=mutate(save,'equip',{pet:'pet-5'});
+  assert.equal(save.pet,'pet-5');
+  assert.equal(yardIds(save).length,YARD_LIMIT);
+  assert.ok(yardIds(save).includes('pet-6'));
+  const snapshot=gardenSnapshot(save,'test','Garden');
+  assert.equal(snapshot.roamingPets.length,5);
+  assert.equal(snapshot.pet.id,'pet-5');
+  save=mutate(save,'movePet',{pet:'pet-5',out:false});
+  assert.equal(save.pet,null);
+  save=mutate(save,'movePet',{pet:'pet-0',out:true});
+  assert.equal(yardIds(save).length,YARD_LIMIT);
+  save=mutate(save,'incubate',{egg:save.eggs[0].id});
+  const hatched=action(save,{type:'hatch',at:save.nest.ready,id:'hatch'}).garden;
+  assert.equal(hatched.pets.length,8);
+  assert.equal(yardIds(hatched).length,6);
+  assert.equal(hatched.pet,null);
 });

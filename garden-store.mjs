@@ -1,4 +1,4 @@
-import {action, gardenSnapshot, newGarden, CROPS} from './garden-core.mjs?v=1.0.0';
+import {action, gardenSnapshot, newGarden, CROPS} from './garden-core.mjs?v=1.1.0';
 
 const withTimeout = (job, ms=5000) => {
   let id;

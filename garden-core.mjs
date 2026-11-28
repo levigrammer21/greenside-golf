@@ -1,4 +1,5 @@
-export const GARDEN_VERSION = '1.0.0';
+export const GARDEN_VERSION = '1.1.0';
+export const YARD_LIMIT = 6;
 const MINUTE = 60_000;
 const WINDOW = 12 * MINUTE;
 const DAY = 24 * 60 * MINUTE;
@@ -158,12 +159,33 @@ export function newGarden(now, owner = "guest") {
   return {
     schema:1, rev:0, coins:72, xp:0, expansion:0, born:now, slots:Array(24).fill(null),
     seeds:['radish','radish','radish','radish','carrot','carrot','strawberry','strawberry'].map((crop,i)=>starterSeed(crop,i,owner)),
-    produce:[], display:[], eggs:[{id:'starter-meadow-'+owner,type:'meadow'}], nest:null, pets:[], pet:null,
+    produce:[], display:[], eggs:[{id:'starter-meadow-'+owner,type:'meadow'}], nest:null, pets:[], pet:null, yardPets:[],
     orders:{}, shop:{slot:-1,buys:0}, decor:{}, stats:{harvests:0,spent:0,earned:0,bred:0,eggs:0,mutations:0},
     journal:{}, fair:{}, updated:now
   };
 }
 
+export function yardIds(g) {
+  const owned = new Set(g.pets.map(p => p.id));
+  const placed = g.yardPets ?? [g.pet, ...owned];
+  return [...new Set([g.pet, ...placed].filter(id => owned.has(id)))].slice(0,YARD_LIMIT);
+}
+function placePet(g, id) {
+  if (g.yardPets.includes(id)) return;
+  if (g.yardPets.length >= YARD_LIMIT) throw Error('Six pets are outside. Move one to storage first.');
+  g.yardPets.push(id);
+}
+
+export function seedGroups(seeds) {
+  const groups = new Map();
+  for (const seed of seeds) {
+    if (!groups.has(seed.crop)) groups.set(seed.crop,{crop:seed.crop,bred:0,seeds:[]});
+    const group = groups.get(seed.crop);
+    group.seeds.push(seed);
+    if (seed.generation > 1) group.bred++;
+  }
+  return [...groups.values()].sort((a,b) => CROPS[a.crop].name.localeCompare(CROPS[b.crop].name));
+}
 export function petOf(g) {
   const pet = g.pets.find(candidate => candidate.id === g.pet);
   return pet ? {...pet,...PETS[pet.species], bond:1+Math.min(4,Math.floor(Math.sqrt(pet.xp/8)))} : null;
@@ -198,18 +220,33 @@ export function phenotype(plant, g) {
   if (genes.size>=72) bound.push('giant');
   if (!conditions.has('mosaic')) bound.push('mosaic');
   let mutation = null;
-  if (plant.seed.mutation && roll() < .79 + perk(g,'breed')*.35) mutation = plant.seed.mutation;
+  if (plant.seed.mutation && roll() < retainedMutationChance(g)) mutation = plant.seed.mutation;
   else {
     for (const key of bound) {
       if (roll() < MUTATIONS[key].chance * (1+perk(g,'mutation'))) { mutation=key; break; }
     }
   }
-  const weight = Math.round(crop.weight * (.56 + genes.size/79) * (.73+roll()*.65) * (mutation==='giant'?2.8:1));
-  const count = 1 + (roll() < Math.max(0, (genes.yield-44)/165) ? 1 : 0);
+  const weight = Math.round(crop.weight * weightFactor(genes.size) * (.73+roll()*.65) * (mutation==='giant'?2.8:1));
+  const count = 1 + (roll() < doubleChance(genes.yield) ? 1 : 0);
   const heritable = !!mutation && (mutation === plant.seed.mutation || roll() < (mutation==='aurora'?.20:.37)+perk(g,'breed')*.38);
   const unit = Math.round(crop.value * (.73+weight/crop.weight*.27) * (MUTATIONS[mutation]?.value ?? 1) * (1+perk(g,'sale')));
   return {id:plant.id+'-'+plant.n,crop:plant.seed.crop,genes,weight,count,value:Math.max(1,unit)*count,
     mutation,heritable,generation:plant.seed.generation,parents:plant.seed.parents,seedId:plant.seed.id,label:plant.seed.label};
+}
+const weightFactor = size => .56 + size/79;
+const doubleChance = yieldGene => Math.max(0,(yieldGene-44)/165);
+const retainedMutationChance = garden => .79 + perk(garden,'breed')*.35;
+export function previewSeed(seed, garden) {
+  const crop = CROPS[seed.crop], genes = seed.genes;
+  const base = {...seed,genes:{...genes,vigor:50}};
+  const predicted = crop.weight*weightFactor(genes.size);
+  return {
+    growth:plantTime(seed), baseGrowth:plantTime(base),
+    lowWeight:Math.round(predicted*.73), highWeight:Math.round(predicted*1.38),
+    sizeChange:Math.round((weightFactor(genes.size)/weightFactor(50)-1)*100),
+    extraChance:Math.round(doubleChance(genes.yield)*100),
+    colossal:genes.size>=72, returnChance:seed.mutation?Math.round(retainedMutationChance(garden)*100):0
+  };
 }
 function plantTime(seed, repeat = false) {
   return Math.round(CROPS[seed.crop].time * 1000 * (1.19 - seed.genes.vigor/240) * (repeat ? .64 : 1));
@@ -244,12 +281,18 @@ function collect(g, plant, now, roll) {
   return {result,extras};
 }
 
+export function seedInheritance(a, b, garden) {
+  const mutations=[...new Set([a,b].filter(p=>p?.heritable).map(p=>p.mutation))];
+  return {mutations,chance:mutations.length?.6+perk(garden,'breed'):0};
+}
+
 export function compatible(a,b) {
   return !!a && !!b && a.id!==b.id && CROPS[a.crop].family===CROPS[b.crop].family && a.seedId!==b.seedId;
 }
 
 export function action(garden, op) {
   const g = structuredClone(garden);
+  g.yardPets = yardIds(g);
   const {type, at, id} = op;
   const roll = random(id);
   let message='', payload=null;
@@ -326,20 +369,20 @@ export function action(garden, op) {
     to.unshift(remove(from,op.crop));
     message=type==='display'?'Added to your display.':'Moved back to your basket.';
   } else if (type==='saveSeed'||type==='cross') {
-    if (g.seeds.length>113) throw Error('Your seed tin is full.');
+    const count=type==='cross'?2:1;
+    if (g.seeds.length+count>115) throw Error('Your seed tin is full.');
     const a=get(g.produce,op.a,'Your first harvest');
     const b=type==='cross'?get(g.produce,op.b,'Your second harvest'):null;
     if (b&&!compatible(a,b)) throw Error('Choose two plants from the same crop family and different original seeds.');
     if (b&&level(g)<2) throw Error('Crossbreeding unlocks at Garden Level 2.');
-    const count=b?2:1;
+    const inherited=seedInheritance(a,b,g);
     for (let i=0;i<count;i++) {
       const crop=b&&roll()<.5?b.crop:a.crop;
       const genes=Object.fromEntries(GENES.map(gene=>{
         const trait=b&&roll()<.5?b.genes[gene]:a.genes[gene];
         return [gene,clamp(trait+Math.round((roll()-.42)*(b?28:16)),0,100)];
       }));
-      const inherited=[a,b].filter(p=>p?.heritable).map(p=>p.mutation);
-      const mutation=inherited.length && roll() < .6+perk(g,'breed') ? pick(inherited,roll) : null;
+      const mutation=inherited.chance && roll()<inherited.chance?pick(inherited.mutations,roll):null;
       g.seeds.push({id:id+'-'+i,crop,genes,mutation,generation:Math.max(a.generation,b?.generation??0)+1,
         parents:[a.id,...(b?[b.id]:[])],label:String(op.label??'').trim().slice(0,24) || a.label || b?.label || ''});
     }
@@ -348,7 +391,8 @@ export function action(garden, op) {
     g.stats.bred+=count;
     addXP(g,b?12:4);
     bond(g);
-    message=b?'Two crossed seeds are in your tin.':'Saved a seed from that harvest.';
+    payload=g.seeds.slice(-count);
+    message=count===1?'1 seed saved to your tin.':'2 crossed seeds added to your tin.';
   } else if (type==='order') {
     const order=orders(g,at).find(o=>o.id===op.order);
     if (!order || order.done || order.lock) throw Error('That order is unavailable.');
@@ -396,20 +440,33 @@ export function action(garden, op) {
     const species=egg.species[index];
     const pet={id:'pet-'+g.nest.id,species,coat:Math.floor(draw()*6),mark:Math.floor(draw()*4),name:'',xp:0,hatched:at};
     g.pets.push(pet);
-    g.pet??=pet.id;
+    if (g.yardPets.length<YARD_LIMIT) {
+      g.yardPets.push(pet.id);
+      g.pet??=pet.id;
+    }
     g.nest=null;
     g.stats.eggs++;
     addXP(g,14);
     payload=pet;
     message='A '+PETS[species].name+' hatched!';
-  } else if (['equip','renamePet','releasePet'].includes(type)) {
+  } else if (['equip','movePet','renamePet','releasePet'].includes(type)) {
     const pet=get(g.pets,op.pet,'That pet');
-    if (type==='equip') {g.pet=g.pet===pet.id?null:pet.id;message=g.pet?'Companion equipped.':'Companion resting.';}
-    else if (type==='renamePet') {
+    if (type==='equip') {
+      if(g.pet===pet.id){g.pet=null;message='Your companion is roaming the garden.';}
+      else {placePet(g,pet.id);g.pet=pet.id;message='Your companion is following you.';}
+    } else if (type==='movePet') {
+      if(op.out){placePet(g,pet.id);message='Pet let out to roam.';}
+      else {
+        g.yardPets=g.yardPets.filter(id=>id!==pet.id);
+        if(g.pet===pet.id)g.pet=null;
+        message='Pet moved to storage.';
+      }
+    } else if (type==='renamePet') {
       pet.name=String(op.name??'').trim().slice(0,20);
       message='Pet name saved.';
     } else {
       remove(g.pets,pet.id);
+      g.yardPets=g.yardPets.filter(id=>id!==pet.id);
       if (g.pet===pet.id) g.pet=null;
       message='Pet released into the meadow.';
     }
@@ -455,7 +512,9 @@ export function action(garden, op) {
 }
 
 export function gardenSnapshot(g, owner, name) {
-  const pet=petOf(g);
+  const describe=({id,species,coat,mark,name})=>({id,species,coat,mark,name});
+  const pet=petOf(g), outside=new Set(yardIds(g));
   return {owner,name,level:level(g),expansion:g.expansion,slots:g.slots,decor:g.decor,
-    display:g.display,fair:g.fair,pet:pet?{species:pet.species,coat:pet.coat,mark:pet.mark,name:pet.name}:null,updated:g.updated};
+    display:g.display,fair:g.fair,pet:pet?describe(pet):null,
+    roamingPets:g.pets.filter(p=>outside.has(p.id)&&p.id!==g.pet).map(describe),updated:g.updated};
 }
