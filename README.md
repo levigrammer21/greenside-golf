@@ -1,6 +1,14 @@
-# The Rec Club — Greenside Golf 1.1.2
+# The Rec Club
 
-The Rec Club opens with Greenside Golf, a game you can play on your phone. Golf includes exhibition, a property workshop, 32-event professional seasons, and asynchronous careers and leagues.
+The Rec Club includes Greenside Golf 1.1.2 and Backyard Bounty 1.0.0. Golf includes exhibition, a property workshop, 32-event professional seasons, and asynchronous careers and leagues.
+
+## Backyard Bounty
+
+Choose a seed and tap an empty bed on the walkable map. Tap a ripe plant to harvest, or use the bed buttons for direct access. Drag to pan and pinch to zoom. On a keyboard, focus the map and use arrow keys or WASD. The **Controls** button lists these shortcuts in game.
+
+Crops and eggs advance while you’re away. Sell common produce or fill farm stand orders for coins. Take produce to the greenhouse to save seeds or cross compatible plants. Weather can change the appearance and value of a harvest, and some mutations pass to offspring. The pet lodge has a starter egg and three egg pools. Companions gain bond points as they help with gardening.
+
+Rec Club friends can visit one another’s gardens, gift or trade seeds, and submit weekly county fair entries. The same account signs into both games. Garden saves, visit snapshots, and exchange records use `backyardSaves`, `backyardGardens`, and `backyardExchanges` under `/greenside/platform`. Deploy the matching rules before enabling cloud play. Device practice is available from the sign-in screen.
 
 ## Publish from your phone
 
@@ -53,4 +61,4 @@ Publish a separate snapshot for each revision. Save private drafts while friends
 
 ## Local checks
 
-Serve the extracted files over HTTP for browser testing. On a computer with Python, run `python3 -m http.server 8080` from this folder and open `http://localhost:8080`. Choose **Practice on this device** for Lakeside Country Club, the workshop and local solo tour. Run `node --test verify.mjs` with Node 20 or newer for the golf and competition checks. See [TESTING.md](TESTING.md) for the tested release scenarios.
+Serve the extracted files over HTTP for browser testing. On a computer with Python, run `python3 -m http.server 8080` from this folder and open `http://localhost:8080`. Choose **Practice on this device** for Lakeside Country Club, the workshop and local solo tour. Run `node --test verify.mjs garden-check.mjs` with Node 20 or newer for the golf and garden checks. See [TESTING.md](TESTING.md) for the tested release scenarios.

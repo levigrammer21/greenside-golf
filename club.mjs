@@ -39,9 +39,11 @@ export function setupClub(ctx){
   const uid=()=>store.identity.uid;
   const bindTiles=()=>$$('[data-course]',host).forEach(b=>b.onclick=()=>go(courseRoute(b.dataset.course)));
   function hub(){
-    host.innerHTML='<div class="flow">'+hero('The Rec Club','Pick a sport and head out to play.',link('Enter Golf','home','flag','gold'),'Sports hub')+
-      '<section><div class="section-head"><div><h2>Sports</h2></div></div><div class="course-grid">'+
-      '<button class="course-tile" data-go="home"><img src="./img/lakeside.webp" alt="" class="tile-art"><div class="tile-body"><h3>Golf</h3><span class="tiny">Play, design and compete</span></div></button></div></section></div>';
+    host.innerHTML='<div class="flow">'+hero('The Rec Club','Choose a game and head out to play.','','The Rec Club')+
+      '<section><div class="section-head"><div><h2>Games</h2></div></div><div class="course-grid club-game-grid">'+
+      '<button class="course-tile" data-go="home"><img src="./img/lakeside.webp" alt="" class="tile-art"><div class="tile-body"><h3>Greenside Golf</h3><span class="tiny">Play Lakeside, build courses, and compete</span></div></button>'+
+      '<button class="course-tile bb-tile" data-go="garden"><img src="./img/backyard-bounty.webp" alt="" class="tile-art"><div class="tile-body"><h3>Backyard Bounty</h3><span class="tiny">Grow unusual crops, breed seeds, and hatch pets</span></div></button>'+
+      '</div></section></div>';
   }
   async function home(){
     const rounds=await store.rounds(false);

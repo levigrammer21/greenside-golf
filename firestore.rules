@@ -156,6 +156,48 @@ service cloud.firestore {
         allow delete: if signedIn() && request.auth.uid in old().ids;
       }
 
+      function acceptedGardenFriend(a, b) {
+        let forward = /databases/$(database)/documents/greenside/platform/friends/$(a + '_' + b);
+        let reverse = /databases/$(database)/documents/greenside/platform/friends/$(b + '_' + a);
+        return signedIn() && a != b
+          && ((exists(forward) && get(forward).data.accepted == true)
+          || (exists(reverse) && get(reverse).data.accepted == true));
+      }
+
+      match /backyardSaves/{uid} {
+        allow get: if mine(uid);
+        allow create, update: if mine(uid) && next().schema == 1
+          && next().slots.size() == 24 && next().seeds.size() <= 115
+          && next().produce.size() <= 145 && next().display.size() <= 16
+          && next().pets.size() <= 24 && next().eggs.size() <= 12;
+      }
+
+      match /backyardGardens/{uid} {
+        allow get: if mine(uid) || (signedIn() && acceptedGardenFriend(request.auth.uid, uid));
+        allow create, update: if mine(uid) && next().owner == uid
+          && next().keys().hasOnly(['owner','name','level','expansion','slots','decor','display','fair','pet','updated'])
+          && next().display.size() <= 16 && next().slots.size() == 24;
+      }
+
+      match /backyardExchanges/{id} {
+        function recipientDecision() {
+          return mine(old().to) && old().status == 'open'
+            && ((next().status == 'declined' && next().payment == null)
+            || (next().status == 'accepted' && old().want is string && next().payment.crop == old().want)
+            || (next().status == 'closed' && old().want == null && next().payment == null));
+        }
+        function senderClose() {
+          return mine(old().from) && old().status in ['open','accepted','declined']
+            && next().status == 'closed' && next().payment == old().payment;
+        }
+        allow read: if signedIn() && (mine(old().from) || mine(old().to));
+        allow create: if mine(next().from) && acceptedGardenFriend(next().from, next().to)
+          && next().keys().hasOnly(['from','to','fromName','seed','want','status','payment','updated'])
+          && next().seed is map && next().status == 'open' && next().payment == null
+          && (next().want == null || next().want is string);
+        allow update: if changed(['status','payment','updated']) && (recipientDecision() || senderClose());
+      }
+
       match /golf/{id} {
         function inField(data) { return signedIn() && request.auth.uid in data.memberIds; }
         function activeMember() { return inField(old()) && !old().members[request.auth.uid].get('removed', false); }
