@@ -1,0 +1,29 @@
+# Release verification
+
+## Automated golf model
+
+`node --test verify.mjs` passed seven suites of scenarios.
+
+| Area | Verified |
+|---|---|
+| Starter layouts | All four par-72 properties and 72 legal tees and cups. A simulated golfer completed every hole under the seeded test conditions. |
+| Shots | Club carry, growing dispersion, fairway and rough, sand, one-stroke water relief, out of bounds, trees, putting pace and tap-ins. |
+| Rounds | Deterministic shot outcomes and completed nine- and eighteen-hole scoring fixtures. |
+| Publishing | Eight-hole rejection, nine-hole publication, selection and order for fifteen-hole drafts, eighteen-hole publication, and cosmetic versus gameplay record categories. |
+| Solo tour | Persistent fifteen-pro field, cuts, all 32 events, champion, history and the start of season two. |
+| Multiplayer | Two-player gate, fourteen persistent NPCs, frozen conditions and deterministic NPC cards, duplicate submission rejection. |
+| Leagues | Working stroke, match and Stableford scoring. Two scramble teams completed nine holes with asynchronous teammate shots. |
+
+## Browser and Firebase emulator
+
+- At a 390 px phone viewport, exercised touch swing power, shot release, round reload and resume, terrain and elevation painting, tree placement, undo and redo, draft reload, hole validation and playtest.
+- With two separate Chromium sessions, exercised account creation, sign-out and sign-in, username setup, friend requests, course publishing and lookup, featuring, course revision history, record notifications, private-account access denial and saved golfer progression.
+- One human score left the next round locked. The second opened it. A simultaneous pair of submissions advanced the shared event once. A duplicate submission left standings unchanged.
+- Official player records and notifications survived reload and duplicate save attempts. The course revision reopened using its original version.
+
+## Live Firebase and launch checks
+
+- Confirmed the live project and Google sign-in display name are **Greenside Sports**. The web app nickname is **Greenside Golf**.
+- Confirmed the email/password and Google sign-in providers were enabled. Published and verified the live Greenside rules.
+- The production GitHub Pages URL and its authorized Firebase hostname depend on the repository you publish. Live Google OAuth and a complete round on a physical phone are launch checks.
+- The alternate league formats were verified at the scoring and round-state level. A full hosted four-person scramble remains a launch check.

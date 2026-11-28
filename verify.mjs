@@ -1,0 +1,150 @@
+import assert from 'node:assert/strict';
+import {test} from 'node:test';
+import {STARTERS,blankCourse,competitiveCategory,publishLayout,holeProblem,distance,invalidate,surface} from './courses.mjs';
+import {BAG,preview,solveShot,weatherFor,newRound,takeShot,nextHole,summarize,level,earnedXP,relief} from './golf.mjs';
+import {NPCS,CALENDAR,npcRound,makeCompetition,startSeason,startEvent,addMember,ifReadyNpc,postResult,canPlay,
+  competitionKey,advanceEvent,standings,stablePoints,matchup,scrambleKey,submitCandidate,scrambleState,continuationForCut} from './tour.mjs';
+const start=STARTERS[0], field=STARTERS[3];
+const u=id=>({id,name:id,npc:false,handicap:0}), golf=(type='solo',format='stroke',extras={})=>
+  makeCompetition({id:'TEST'+type+format,owner:'a',user:u('a'),name:'Test Club',type,format,championship:false,...extras});
+const profile={xp:{}}, fairWeather={x:0,y:0,angle:0,speed:0,condition:'Clear',wet:false,greenSpeed:1};
+const tiny=(count,theme='magnolia')=>{
+  const c=blankCourse('test','Test Golf',theme);
+  for(let i=0;i<count;i++){
+    const y=65+Math.floor(i/3)*200,x=65+i%3*400;
+    const h={id:'h'+(i+1),tee:[x,y],cup:[x+170,y],par:3,name:'Hole '+(i+1),route:[[x,y],[x+170,y]]};
+    c.holes.push(h);c.paint.push({type:'fair',pts:[h.tee,h.cup],r:18},{type:'green',pts:[h.cup],r:13});
+  }
+  c.version='1';c.category=competitiveCategory(c);return c;
+};
+test('Four original routings, 72 valid tees and cups, stable deterministic conditions',()=>{
+  assert.equal(STARTERS.length,4);
+  for(const c of STARTERS){
+    assert.equal(c.holes.length,18);
+    assert.equal(c.holes.reduce((s,h)=>s+h.par,0),72);
+    for(const h of c.holes){
+      assert.equal(holeProblem(c,h),'',c.id+': '+h.name);
+      assert.equal(surface(c,h.tee),'tee');
+      assert.equal(surface(c,h.cup),'green');
+      assert.ok(h.dist>=110&&h.dist<=530);
+    }
+    assert.deepEqual(weatherFor(c,'shared'),weatherFor(c,'shared'));
+    const card=npcRound(c,c.holes.map(h=>h.id),NPCS[0],weatherFor(c,'test'),'test');
+    assert.equal(card.length,18);
+    assert.ok(card.every((n,i)=>n>=1&&n<c.holes[i].par+6));
+    assert.deepEqual(card,npcRound(c,c.holes.map(h=>h.id),NPCS[0],weatherFor(c,'test'),'test'));
+  }
+});
+test('Course publication counts, selected order and immutable gameplay category',()=>{
+  assert.throws(()=>publishLayout(tiny(8)));
+  assert.equal(publishLayout(tiny(9)).length,9);
+  const c=tiny(15), order=c.holes.slice(5,14).reverse().map(h=>h.id);
+  assert.deepEqual(publishLayout(c,order).map(h=>h.id),order);
+  assert.throws(()=>publishLayout(c,Array(9).fill('h1')));
+  assert.equal(publishLayout(tiny(18)).length,18);
+  const key=competitiveCategory(c);c.description='Revised';c.objects.push({kind:'flowers',p:[1,2],a:0,s:1});
+  assert.equal(competitiveCategory(c),key);
+  c.paint.push({type:'flower',pts:[c.holes[0].cup],r:3});invalidate(c);
+  assert.equal(competitiveCategory(c),key);assert.equal(surface(c,c.holes[0].cup),'green');
+  c.elev.push({pts:[[20,20]],r:25,delta:5});assert.notEqual(competitiveCategory(c),key);
+});
+test('Carry uncertainty, bag distinctions, lies, sand recovery and penalties',()=>{
+  const c=tiny(9),h=c.holes[0];
+  const a=preview(c,h.tee,'D',0,.31,fairWeather,profile),b=preview(c,h.tee,'D',0,.95,fairWeather,profile);
+  assert.ok(BAG.length>=14&&b.radius>a.radius&&b.carry>a.carry);
+  const ball=[155,65], base=preview(c,ball,'7I',0,1,fairWeather,profile);
+  c.paint.push({type:'rough',pts:[ball],r:7});invalidate(c);
+  const rough=preview(c,ball,'7I',0,1,fairWeather,profile);
+  assert.ok(rough.carry<base.carry&&rough.radius>base.radius);
+  c.paint.push({type:'sand',pts:[ball],r:8});invalidate(c);
+  assert.equal(preview(c,ball,'SW',0,.9,fairWeather,profile).lie,'sand');
+  const spot=preview(c,h.tee,'7I',0,.55,fairWeather,profile).landing;
+  c.paint.push({type:'water',pts:[spot],r:22});invalidate(c);
+  const water=solveShot(c,h,h.tee,'7I',0,.55,fairWeather,profile,'water');
+  assert.equal(water.penalty,1);assert.equal(water.hazard,'Water hazard · relief');assert.notEqual(surface(c,water.finish),'water');
+  const out=solveShot(c,h,h.tee,'D',Math.PI,1,fairWeather,profile,'out');
+  assert.equal(out.penalty,1);assert.deepEqual(out.finish,h.tee);
+  c.objects.push({kind:'oak',p:[82,65],a:0,s:1.8});invalidate(c);
+  assert.equal(solveShot(c,h,h.tee,'D',0,.92,fairWeather,profile,'tree').tree,true);
+  for(let i=0;i<15;i++){
+    const s=solveShot(start,start.holes[0],start.holes[0].tee,'D',0,.9,fairWeather,profile,'safe'+i);
+    if(!s.tree)assert.ok(distance(s.landing,preview(start,start.holes[0].tee,'D',0,.9,fairWeather,profile).landing)<=s.radius);
+  }
+});
+test('Putt power and tap-ins, deterministic replay, complete nine and eighteen-hole scorecards',()=>{
+  const h=field.holes[16], p=[h.cup[0]-4,h.cup[1]];
+  const low=solveShot(field,h,p,'PT',0,.03,fairWeather,profile,'short');
+  const fast=solveShot(field,h,p,'PT',0,.8,fairWeather,profile,'fast');
+  assert.equal(low.holed,false);assert.equal(fast.holed,false);
+  assert.ok(distance(p,fast.roll.at(-1))>distance(p,low.roll.at(-1)));
+  assert.deepEqual(low,solveShot(field,h,p,'PT',0,.03,fairWeather,profile,'short'));
+  for(const n of [9,18]){
+    const round=newRound(start,{id:'test'+n,order:start.holes.slice(0,n).map(x=>x.id),conditionKey:'fixed'});
+    for(let i=0;i<n;i++){
+      const h=start.holes[i];
+      round.ball=[h.cup[0]-.22,h.cup[1]];
+      assert.equal(takeShot(round,start,'PT',0,.014,profile).result.holed,true);
+      assert.equal(round.pending,true);nextHole(round,start);
+    }
+    assert.equal(round.complete,true);assert.equal(summarize(round.cards).strokes,n);
+    assert.equal(Object.keys(earnedXP(round.cards[0])).includes('Putting'),true);
+  }
+  assert.ok(level(500)-level(0)>level(10500)-level(10000));
+  assert.ok(level(100000)<100);
+});
+test('Tour structure, two-player round gate, retried result and NPC stability',()=>{
+  assert.equal(CALENDAR.length,32);assert.equal(CALENDAR.filter(x=>x.kind==='Major').length,4);
+  const c=golf('multi');addMember(c,u('b'));startSeason(c);assert.equal(c.field.length,14);startEvent(c,start);
+  const key=competitionKey(c), card=c.event.pars.map(n=>n+1), sims=ifReadyNpc(c,start);
+  assert.deepEqual(sims,ifReadyNpc(structuredClone(c),start));
+  assert.equal(postResult(c,'a',key,card,sims),true);assert.equal(c.round,0);
+  assert.equal(canPlay(c,'a'),false);assert.equal(canPlay(c,'b'),true);
+  assert.equal(postResult(c,'a',key,card,sims),false);assert.equal(postResult(c,'b',key,card,sims),true);
+  assert.equal(c.round,1);assert.equal(canPlay(c,'a'),true);
+  assert.equal(postResult(c,'b',key,card,sims),false);
+  assert.equal(c.event.rows.a.rounds.length,1);assert.equal(c.event.rows.b.rounds.length,1);
+});
+test('Solo field, cuts and full season with history and continued progression',()=>{
+  const c=golf();startSeason(c);assert.equal(c.field.length,15);let archive;
+  for(let e=0;e<CALENDAR.length;e++){
+    startEvent(c,STARTERS[CALENDAR[e].course]);
+    for(let i=0;c.status==='playing'&&i<4;i++){
+      const p=c.event.pars, npc=Object.fromEntries(Object.values(c.event.rows).filter(x=>x.npc&&!x.cut).map(x=>[x.id,p]));
+      if(e===0&&i===1)c.event.future=continuationForCut(c,start);
+      postResult(c,'a',competitionKey(c),p.map(n=>n+(e===0?2:-1)),npc);
+    }
+    assert.equal(c.status,'eventEnd');
+    if(e===0)assert.equal(c.event.rows.a.cut,true);
+    advanceEvent(c);
+  }
+  assert.equal(c.history.length,32);assert.equal(c.status,'seasonEnd');assert.ok(c.champion);archive=c.history;
+  const roster=c.field.slice();
+  startSeason(c);assert.equal(c.season,2);assert.equal(c.archives[0].events,32);
+  assert.deepEqual(c.field,roster);assert.equal(archive.length,32);
+});
+test('Stableford, match play and asynchronous team shot selection',()=>{
+  for(const format of ['stroke','stableford','match']){
+    const c=golf('league',format,{holes:9,events:1,rounds:1});
+    addMember(c,u('b'));startSeason(c);startEvent(c,start);
+    const key=competitionKey(c),pars=c.event.pars;
+    postResult(c,'a',key,pars.map(x=>x-1));postResult(c,'b',key,pars.map(x=>x+1));
+    assert.equal(c.history[0].results[0].id,'a');assert.equal(c.history[0].results[0].rank,1);
+    if(format==='stableford')assert.equal(stablePoints(c.event.rows.a,c.event,c),27);
+    if(format==='match')assert.equal(matchup(c.event.rows.a,c.event.rows.b,c).lead,9);
+  }
+  const c=golf('league','scramble',{holes:9,events:1,rounds:1});
+  for(const uid of ['b','c','d'])addMember(c,u(uid));
+  startSeason(c);startEvent(c,start);
+  for(let i=0;i<9;i++){
+    const h=start.holes[i];
+    const key=scrambleKey(c,'a'), near={finish:h.cup,holed:true,penalty:0},far={finish:h.tee,holed:false,penalty:1};
+    submitCandidate(c,'a',key,far,start);
+    assert.equal(scrambleState(c,'a').ball.hole,i);
+    assert.equal(canPlay(c,'a'),false);assert.equal(submitCandidate(c,'a',key,near,start),false);
+    submitCandidate(c,'c',key,near,start);
+    submitCandidate(c,'b',scrambleKey(c,'b'),near,start);
+    submitCandidate(c,'d',scrambleKey(c,'d'),far,start);
+  }
+  assert.equal(c.status,'eventEnd');assert.equal(c.event.rows['team-0'].rounds[0].scores.length,9);
+  assert.equal(c.event.rows['team-0'].rounds[0].scores[0],1);
+});

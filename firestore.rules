@@ -1,0 +1,192 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /greenside/platform {
+      function signedIn() { return request.auth != null; }
+      function mine(uid) { return signedIn() && request.auth.uid == uid; }
+      function old() { return resource.data; }
+      function next() { return request.resource.data; }
+      function changed(keys) { return next().diff(old()).affectedKeys().hasOnly(keys); }
+      function coursePath(id) {
+        return /databases/$(database)/documents/greenside/platform/clubs/$(id);
+      }
+      function clubOwner(id) { return signedIn() && get(coursePath(id)).data.owner == request.auth.uid; }
+      function competitionPath(id) {
+        return /databases/$(database)/documents/greenside/platform/golf/$(id);
+      }
+      function roundPath(board, key) {
+        return /databases/$(database)/documents/greenside/platform/boards/$(board)/rounds/$(key);
+      }
+
+      match /handles/{handle} {
+        allow get: if signedIn();
+        allow create: if mine(next().id) && handle.matches('^[a-z0-9_]{3,20}$')
+          && next().keys().hasOnly(['id', 'name']) && next().name.lower() == handle;
+      }
+
+      match /people/{uid} {
+        allow read: if signedIn();
+        allow create, update: if mine(uid) && next().id == uid
+          && next().keys().hasOnly(['id', 'name', 'lower', 'featured'])
+          && next().lower == next().name.lower()
+          && getAfter(/databases/$(database)/documents/greenside/platform/accounts/$(uid)).data.name == next().name
+          && (next().featured == '' || (clubOwner(next().featured)
+            && get(coursePath(next().featured)).data.visible && get(coursePath(next().featured)).data.holes == 18));
+      }
+
+      match /accounts/{uid} {
+        allow read: if mine(uid);
+        allow create: if mine(uid) && next().id == uid
+          && next().lower.matches('^[a-z0-9_]{3,20}$') && next().lower == next().name.lower()
+          && getAfter(/databases/$(database)/documents/greenside/platform/handles/$(next().lower)).data.id == uid
+          && next().keys().hasOnly(['id','name','lower','outfit','sound','favorites','seen','featured','updated']);
+        allow update: if mine(uid) && changed(['outfit','sound','favorites','seen','featured','updated'])
+          && next().updated >= old().updated && next().favorites.size() <= 150;
+        match /rounds/{round} {
+          allow read: if mine(uid);
+          allow create: if mine(uid) && next().id == round && next().order.size() <= 18;
+          allow update: if mine(uid) && next().id == round && next().courseId == old().courseId
+            && next().category == old().category && next().version == old().version && next().order == old().order
+            && next().mode == old().mode && next().updated >= old().updated
+            && (!old().complete || changed(['recorded','dismissed','updated']));
+        }
+        match /drafts/{slot} {
+          allow read: if mine(uid);
+          allow create: if mine(uid) && slot in ['1','2','3'] && next().count > 0 && next().count <= 48;
+          allow update: if mine(uid) && next().id == old().id && next().updated >= old().updated
+            && next().count > 0 && next().count <= 48;
+          match /revisions/{revision}/chunks/{chunk} {
+            allow read: if mine(uid);
+            allow create: if mine(uid) && slot in ['1','2','3']
+              && next().keys().hasOnly(['payload']) && next().payload is string && next().payload.size() < 254000;
+            allow delete: if mine(uid);
+          }
+        }
+      }
+
+      match /clubs/{id} {
+        function validClub() {
+          return signedIn() && next().owner == request.auth.uid && next().id == id
+            && next().slot in ['1','2','3'] && next().holes in [9,18]
+            && get(/databases/$(database)/documents/greenside/platform/accounts/$(request.auth.uid)/drafts/$(next().slot)).data.id == id
+            && next().count > 0 && next().count <= 48;
+        }
+        allow get: if signedIn();
+        allow create: if validClub() && getAfter(/databases/$(database)/documents/greenside/platform/clubs/$(id)/versions/$(next().version)).data == next();
+        allow update: if mine(old().owner) && validClub()
+          && (changed(['visible']) || getAfter(/databases/$(database)/documents/greenside/platform/clubs/$(id)/versions/$(next().version)).data == next());
+        match /versions/{version} {
+          allow read: if signedIn();
+          allow create: if validClub() && next().version == version
+            && getAfter(coursePath(id)).data == next();
+          match /chunks/{chunk} {
+            allow get: if signedIn();
+            allow create: if signedIn() && getAfter(coursePath(id)).data.owner == request.auth.uid
+              && getAfter(coursePath(id)).data.version == version
+              && getAfter(coursePath(id)).data.updated == getAfter(/databases/$(database)/documents/greenside/platform/clubs/$(id)/versions/$(version)).data.updated
+              && next().keys().hasOnly(['payload']) && next().payload is string && next().payload.size() < 254000;
+          }
+        }
+        match /ratings/{uid} {
+          allow read: if signedIn();
+          allow create, update: if mine(uid) && next().owner == uid && next().keys().hasOnly(['owner','value'])
+            && next().value is int && next().value >= 1 && next().value <= 5;
+        }
+      }
+
+      match /boards/{board} {
+        match /rounds/{key} {
+          allow read: if signedIn();
+          allow create: if mine(next().owner) && key == request.auth.uid + '_' + next().roundId
+            && next().score.size() in [9,18] && next().strokes is int && next().strokes >= next().score.size()
+            && getAfter(/databases/$(database)/documents/greenside/platform/accounts/$(request.auth.uid)/rounds/$(next().roundId)).data.recorded == true;
+        }
+        match /players/{uid} {
+          allow read: if signedIn();
+          function recentResult() {
+            return getAfter(roundPath(board, uid + '_' + next().latestRound)).data;
+          }
+          allow create: if mine(uid) && next().owner == uid && next().rounds == 1
+            && next().personal == recentResult() && next().strokes == recentResult().strokes;
+          allow update: if mine(uid) && next().owner == uid && next().latestRound != old().latestRound
+            && next().rounds == old().rounds + 1 && next().strokes == old().strokes + recentResult().strokes
+            && (next().personal == old().personal || (next().personal == recentResult() && next().personal.strokes < old().personal.strokes));
+        }
+        match /best/current {
+          function result() {
+            return getAfter(roundPath(board, next().owner + '_' + next().roundId)).data;
+          }
+          allow read: if signedIn();
+          allow create: if mine(next().owner)
+            && next().diff(result()).affectedKeys().hasOnly(['previousOwner','previousName']);
+          allow update: if mine(next().owner) && next().strokes < old().strokes && next().previousOwner == old().owner
+            && next().diff(result()).affectedKeys().hasOnly(['previousOwner','previousName']);
+        }
+      }
+
+      match /inbox/{uid}/items/{item} {
+        function clientSignal() {
+          let data = next();
+          let result = getAfter(roundPath(data.board, data.owner + '_' + data.roundId)).data;
+          return result.owner == data.owner && result.courseId == data.courseId && result.completed == data.at
+            && ((data.kind == 'record'
+              && getAfter(/databases/$(database)/documents/greenside/platform/boards/$(data.board)/best/current).data.previousOwner == uid
+              && getAfter(/databases/$(database)/documents/greenside/platform/boards/$(data.board)/best/current).data.roundId == data.roundId)
+            || (data.kind == 'ace' && result.aces > 0 && get(coursePath(data.courseId)).data.owner == uid));
+        }
+        function eventSignal() {
+          let data = next();
+          let event = getAfter(competitionPath(data.competition)).data;
+          return get(coursePath(data.courseId)).data.owner == uid && event.status == 'eventEnd'
+            && event.event.course.id == data.courseId && event.event.plan.name == data.event
+            && request.auth.uid in event.memberIds && event.updated == data.at;
+        }
+        allow read: if mine(uid);
+        allow create: if mine(next().owner) && next().recipient == uid
+          && (next().kind == 'event' ? eventSignal() : clientSignal());
+      }
+
+      match /friends/{id} {
+        allow get: if signedIn() && (resource == null || request.auth.uid in old().ids);
+        allow list: if signedIn() && request.auth.uid in old().ids;
+        allow create: if mine(next().from) && next().from != next().to && next().accepted == false
+          && next().ids.size() == 2 && next().from in next().ids && next().to in next().ids
+          && (id == next().from + '_' + next().to || id == next().to + '_' + next().from);
+        allow update: if mine(old().to) && changed(['accepted','updated']) && !old().accepted && next().accepted;
+        allow delete: if signedIn() && request.auth.uid in old().ids;
+      }
+
+      match /golf/{id} {
+        function inField(data) { return signedIn() && request.auth.uid in data.memberIds; }
+        function activeMember() { return inField(old()) && !old().members[request.auth.uid].get('removed', false); }
+        function joinLobby() {
+          return signedIn() && old().status == 'lobby' && old().type in ['multi','league']
+            && !inField(old()) && inField(next()) && next().memberIds.size() <= 16
+            && next().memberIds.size() == old().memberIds.size() + 1 && next().memberIds.hasAll(old().memberIds)
+            && changed(['members','memberIds','updated']) && next().members.diff(old().members).affectedKeys().hasOnly([request.auth.uid])
+            && next().members[request.auth.uid].id == request.auth.uid && next().members[request.auth.uid].npc == false;
+        }
+        function submitRound() {
+          return activeMember() && old().status == 'playing' && next().status in ['playing','eventEnd']
+            && changed(['status','round','event','points','career','history','updated'])
+            && next().round >= old().round && next().round <= old().round + 1
+            && next().event.course == old().event.course && next().event.order == old().event.order
+            && next().event.plan == old().event.plan;
+        }
+        allow get: if signedIn() && (resource == null || inField(old()) || (old().status == 'lobby' && old().type in ['multi','league']));
+        allow list: if inField(old());
+        allow create: if mine(next().owner) && next().id == id && next().memberIds == [request.auth.uid]
+          && next().members.keys().hasOnly([request.auth.uid]) && next().type in ['solo','multi','league']
+          && next().format in ['stroke','match','stableford','scramble'];
+        allow update: if (mine(old().owner) && next().owner == old().owner && next().id == old().id && next().type == old().type)
+          || joinLobby() || submitRound();
+
+        match /seasons/{season} {
+          allow read: if inField(get(competitionPath(id)).data);
+          allow create: if mine(get(competitionPath(id)).data.owner)
+            && get(competitionPath(id)).data.status == 'seasonEnd';
+        }
+      }
+    }
+  }
+}

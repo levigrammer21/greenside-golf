@@ -1,2 +1,56 @@
-# greenside-golf
-Greenside Golf, a mobile-first golf game with custom courses and asynchronous play.
+# Greenside Golf 1.0.0
+
+Greenside Sports opens with a golf club you can play on your phone. Golf includes exhibition, a property workshop, 32-event professional seasons, and asynchronous careers and leagues.
+
+## Publish from your phone
+
+1. Extract the ZIP and create a GitHub repository. Upload the contents of the ZIP to the repository root. Keep the images inside `img/`.
+2. In your repository, open **Settings → Pages**. Choose **Deploy from a branch**, select `main` and **/(root)**, then save.
+3. Open the Pages URL GitHub provides. The root page is `index.html`. There is no build step.
+4. In the [existing Firebase project](https://console.firebase.google.com/project/micrommo-77c6e/settings/general), open **Authentication → Settings → Authorized domains**. Add the hostname from your Pages URL, such as `your-username.github.io`. For a custom domain, add its hostname as well. The authorized domain field takes the hostname without the repository path.
+5. Verify sign-in with two accounts. Use one to create a multiplayer career and the second to join by invite code. The commissioner opens the first event when both golfers are in the lobby.
+
+[GitHub Pages deployment instructions](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site) · [Firebase Google sign-in instructions](https://firebase.google.com/docs/auth/web/google-signin)
+
+## Firebase
+
+The project display name is **Greenside Sports**. The registered web app is **Greenside Golf**. The project ID is `micrommo-77c6e`. Email/password and Google are enabled in Authentication.
+
+Cloud data lives under `/greenside/platform`. The client uses the web app configuration in `store.mjs`. The web configuration identifies the project. Firestore Security Rules enforce access. Existing Firebase sign-in accounts can create a Greenside username using their existing credentials.
+
+The Greenside rules are already published on this project. For future updates, replace the `match /greenside/platform { ... }` block inside the existing database-level rules. A clean project can use the entire `firestore.rules` file. Firestore’s automatic single-field indexes are sufficient for the shipped queries. `firestore.indexes.json` lists the custom index requirements.
+
+[Firestore rules structure](https://firebase.google.com/docs/firestore/security/rules-structure)
+
+## Play
+
+- Tap the course to aim. Select a club from the bag or use the plus and minus buttons.
+- Pull on the shot control toward either screen edge. Release to strike. A short movement cancels the pull. The crosshair shows carry, the circle shows dispersion, and the gold extension estimates rollout.
+- On a green, the putter and break grid appear automatically. Look for the downhill chevrons. Tap the shot control inside tap-in range.
+- The keyboard also supports arrow keys for power, Enter to strike and Escape to cancel while the power control has focus.
+- A completed shot saves on the device before the animation. Signed-in rounds sync to Firebase when connected. Local practice saves belong to that device and browser.
+- Previous layouts stay available to saved rounds and events. Front-nine, back-nine and eighteen-hole records are separate. Practice and picked-up exhibition rounds are ineligible for official records.
+
+## Starter layouts
+
+[Open the four-property course atlas](img/starter-atlas.webp) or select a hole in any course overview to inspect its tee, fairway and green.
+
+## Build a course
+
+Create up to three properties under **My Courses**. Choose a terrain brush and paint with one finger. Pinch to zoom or use the Map tool to pan. Add a tee and cup under **Holes**, set par and check the publishing preview. Nine through seventeen valid holes can open as a selected nine-hole layout. Eighteen valid holes open the full layout. A published eighteen-hole property can be your featured course.
+
+Publish a separate snapshot for each revision. Save private drafts while friends play a published version. Gameplay changes receive a new record category. Course name changes and decorative items that leave the playing surface and obstructions intact retain the existing category.
+
+## Compete
+
+- **Professional tour.** Twenty-four regular events, four majors, three playoffs and the Tour Championship. The field starts at sixteen. Majors and selected regular events use a cut after round two. In multiplayer, real friends remain in the field.
+- **Stroke play.** Lowest eligible total wins. First-place stroke ties use final nine, six, three and one-hole countback, with exact ties shared.
+- **Match play.** Each entrant plays every other entrant hole by hole. A match win earns one point and a tied match earns half a point.
+- **Stableford.** Net par earns two points, net birdie earns three, net bogey earns one and net double bogey or worse earns zero.
+- **Team scramble.** Each teammate submits one shot from the same lie. The round waits for all active teammates. A holed shot wins, followed by the closest no-penalty finish. Two teams are assigned by alternating join order. Scramble team results count toward league standings.
+- **Handicap option.** A field snapshot uses the best 40% of each golfer’s last 20 eligible rounds, scaled to 18 holes. Strokes are distributed in publication order.
+- **Private group.** Firebase Auth gates community and competition data. Share competition invite codes with your group. The client simulates golf and trusts the scores submitted by signed-in participants.
+
+## Local checks
+
+Serve the extracted files over HTTP for browser testing. On a computer with Python, run `python3 -m http.server 8080` from this folder and open `http://localhost:8080`. Choose **Practice on this device** for the starter courses, workshop and local solo tour. Run `node --test verify.mjs` with Node 20 or newer for the golf and competition checks. See [TESTING.md](TESTING.md) for the tested release scenarios.

@@ -1,0 +1,256 @@
+import {clamp,distance,mix,hash,rng,height,slope,surface,obstruction,STYLES} from './courses.mjs';
+
+export const BAG=[
+ {id:'D',name:'Driver',yd:250,loft:11,roll:24,spread:14,skill:'Driving'},
+ {id:'3W',name:'3 Wood',yd:223,loft:16,roll:19,spread:12,skill:'Woods'},
+ {id:'5W',name:'5 Wood',yd:207,loft:21,roll:15,spread:11,skill:'Woods'},
+ {id:'4H',name:'4 Hybrid',yd:190,loft:25,roll:12,spread:9,skill:'Woods'},
+ {id:'4I',name:'4 Iron',yd:181,loft:25,roll:12,spread:9,skill:'Irons'},
+ {id:'5I',name:'5 Iron',yd:171,loft:28,roll:10,spread:8,skill:'Irons'},
+ {id:'6I',name:'6 Iron',yd:160,loft:31,roll:9,spread:8,skill:'Irons'},
+ {id:'7I',name:'7 Iron',yd:150,loft:35,roll:8,spread:7,skill:'Irons'},
+ {id:'8I',name:'8 Iron',yd:138,loft:39,roll:6,spread:7,skill:'Irons'},
+ {id:'9I',name:'9 Iron',yd:124,loft:43,roll:5,spread:6,skill:'Irons'},
+ {id:'PW',name:'Pitching Wedge',yd:109,loft:47,roll:4,spread:5,skill:'Wedges'},
+ {id:'GW',name:'Gap Wedge',yd:91,loft:51,roll:3,spread:5,skill:'Wedges'},
+ {id:'SW',name:'Sand Wedge',yd:72,loft:56,roll:2,spread:4,skill:'Wedges'},
+ {id:'LW',name:'Lob Wedge',yd:54,loft:60,roll:1.8,spread:4,skill:'Wedges'},
+ {id:'PT',name:'Putter',yd:34,loft:0,roll:0,spread:.37,skill:'Putting'}
+];
+export const SKILLS=['Strength','Driving','Woods','Irons','Wedges','Recovery','Putting'];
+export const clubById=id=>BAG.find(c=>c.id===id)||BAG[7];
+export const level=(xp=0)=>Math.min(96,25+71*(1-Math.exp(-Math.sqrt(xp/520))));
+const LIES={
+ tee:[1.02,.86,.92],fair:[1,1,.92],green:[1,.9,1.25],light:[.93,1.18,.55],
+ rough:[.77,1.55,.25],forest:[.71,1.66,.22],sand:[.61,1.62,.13],dirt:[.89,1.25,.63],
+ path:[.95,1.27,1.4],flower:[.85,1.37,.32],water:[0,1,0],ob:[0,1,0]
+};
+export const unplayable=lie=>lie==='ob'||lie==='water';
+export function weatherFor(course,seed){
+  const random=rng(hash(seed)), w=random(), a=random()*Math.PI*2;
+  const speed=Math.round((1+11*w)*STYLES[course.theme].wind);
+  const wet=random()<.17, gray=random()<.27;
+  return {x:Math.cos(a)*speed,y:Math.sin(a)*speed,speed,angle:a,wet,condition:wet?'Light rain':speed>12?'Strong wind':gray?'Overcast':speed>5?'Breezy':'Clear',greenSpeed:wet?.85:.94+random()*.22};
+}
+const at=(p,a,d)=>[p[0]+Math.cos(a)*d,p[1]+Math.sin(a)*d];
+const angleTo=(a,b)=>Math.atan2(b[1]-a[1],b[0]-a[0]);
+const skill=(profile,key)=>profile?.levels?.[key]??level(profile?.xp?.[key]);
+const playable=p=>!unplayable(p);
+const shortPutt=.38;
+
+export function recommendation(course,hole,ball,weather,profile,strokeCount=0){
+  const d=distance(ball,hole.cup), lie=surface(course,ball);
+  let target=hole.cup;
+  if(lie!=='green'&&d>210&&hole.route?.length&&strokeCount<9){
+    const forward=hole.route.filter(p=>distance(p,hole.cup)<d-52&&distance(ball,p)<247&&playable(surface(course,p)));
+    if(forward.length) target=forward.sort((a,b)=>distance(a,hole.cup)-distance(b,hole.cup))[0];
+  }
+  const carry=distance(ball,target);
+  let club=lie==='green'?'PT':lie==='sand'&&d<95?'SW':carry>227?'D':'LW';
+  if(lie!=='green'&&lie!=='sand'&&carry<=227){
+    const choices=BAG.slice(0,-1).filter(c=>c.id!=='D'||d>210);
+    const efficiency=LIES[lie]?.[0]||1;
+    club=(choices.filter(c=>c.yd*efficiency>=carry*.98).at(-1)||choices[0]).id;
+  }
+  if(lie==='sand'&&d>=95)club='8I';
+  if(lie==='rough'&&club==='D')club='4H';
+  const angle=angleTo(ball,target);
+  const max=preview(course,ball,club,angle,1,weather,profile).carry||1;
+  const green=weather.greenSpeed||1;
+  return {club,angle,power:club==='PT'?clamp(d/(BAG.at(-1).yd*green),.02,1):clamp((carry-(d<200?clubById(club).roll*.48:0))/max,.07,1),target};
+}
+
+export function preview(course,ball,id,angle,power,weather,profile){
+  const c=clubById(id), lie=surface(course,ball), p=clamp(power,0,1), putt=id==='PT';
+  const [eff,variance]=LIES[lie];
+  const control=skill(profile,c.skill), recovery=skill(profile,'Recovery');
+  const [sx,sy]=slope(course,ball);
+  if(putt){
+    const carry=c.yd*p*(weather.greenSpeed||1)*(lie==='green'?1:lie==='fair'?.64:.33);
+    const radius=.08+carry*Math.hypot(.13-control*.0008,.064-control*.0004)*.97;
+    const trace=puttTrace(course,ball,angle,carry,null,weather);
+    return {club:c,lie,carry,radius,landing:trace.points.at(-1),rollEnd:trace.points.at(-1),path:trace.points,z:0,putt:true};
+  }
+  const launchGrade=sx*Math.cos(angle)+sy*Math.sin(angle);
+  const strength=.91+skill(profile,'Strength')*.0025;
+  const recoveryFactor=variance>1.1?.9+recovery*.0017:1;
+  const loftPenalty=lie==='sand'?(c.loft>=43?1.22:.70):lie==='rough'&&c.loft<20?.83:1;
+  const flat=c.yd*Math.pow(p,1.06)*eff*strength*recoveryFactor*loftPenalty;
+  const nominal=at(ball,angle,flat);
+  const deltaH=height(course,nominal)-height(course,ball);
+  const carry=Math.max(0,flat-clamp(deltaH*1.18,-flat*.14,flat*.19)-launchGrade*flat*.22);
+  const air=clamp((c.loft/42+.28)*Math.sqrt(p),0,1.65);
+  const landing=at(ball,angle,carry);
+  landing[0]+=weather.x*air*2.0; landing[1]+=weather.y*air*2.0;
+  const radius=(.55+c.spread*(.21*p+.98*p*p))*variance*(1.18-control*.0072)*(1+Math.abs(launchGrade)*1.9+weather.speed*.017)/(variance>1.1?.80+recovery*.005:1);
+  const roll=c.roll*p*p*(LIES[surface(course,landing)]?.[2]||0)*(weather.wet?.67:1);
+  return {club:c,lie,carry,radius,landing,rollEnd:at(landing,angle,roll),roll,putt:false,z:Math.max(.4,carry*Math.sin(c.loft*Math.PI/180)*.34)};
+}
+
+function puttTrace(course,start,angle,length,cup,weather){
+  const points=[start]; let p=start, vx=Math.cos(angle),vy=Math.sin(angle), left=length, holed=false;
+  if(cup&&distance(start,cup)<=shortPutt){points.push(cup);return {points,holed:true};}
+  for(let i=0;i<165&&left>0.025;i++){
+    const step=Math.min(.42,left);
+    const [gx,gy]=slope(course,p,1.5);
+    const factor=.085+(.09*(1-left/(length||1)));
+    vx-=gx*factor;vy-=gy*factor;
+    const mag=Math.hypot(vx,vy)||1;vx/=mag;vy/=mag;
+    const next=[p[0]+vx*step,p[1]+vy*step];
+    const ring=cup?distance(next,cup):Infinity, cross=cup?distance(p,cup)+ring-step:Infinity;
+    if(cup&&(ring<.23||cross<.12)&&left<5.0*(weather.greenSpeed||1)){
+      points.push(cup);holed=true;break;
+    }
+    points.push(next);p=next;
+    if(unplayable(surface(course,next)))break;
+    left-=step*(surface(course,next)==='green'?1:1.55);
+  }
+  return {points,holed};
+}
+
+function playableRelief(course,origin,from,tee){
+  const a=angleTo(origin,from);
+  for(let d=2;d<=32;d+=2){
+    for(const turn of [0,.44,-.44,.9,-.9,1.57,-1.57,3.14]){
+      const p=at(origin,a+turn,d);
+      if(playable(surface(course,p))&&!obstruction(course,p,1))return p;
+    }
+  }
+  return playable(surface(course,from))?from:tee;
+}
+export function solveShot(course,hole,ball,id,angle,power,weather,profile,seed){
+  const p=preview(course,ball,id,angle,power,weather,profile);
+  const random=rng(hash(seed));let landing=p.landing,finish,points=[],flight=[],roll=[],holed=false,tree=false,penalty=0,hazard='';
+  if(p.putt){
+    const error=(random()+random()-1),speed=1+error*(.13-skill(profile,'Putting')*.0008);
+    const trace=puttTrace(course,ball,angle+(random()+random()-1)*(.064-skill(profile,'Putting')*.0004),p.carry*speed,hole.cup,weather);
+    points=trace.points;roll=trace.points;finish=points.at(-1);holed=trace.holed;landing=finish;
+  }else{
+    const r=(random()+random()+random())/3, a=random()*Math.PI*2;
+    landing=at(p.landing,a,p.radius*r);
+    const steps=Math.max(21,Math.ceil(distance(ball,landing)/5));
+    for(let j=0;j<=steps;j++){
+      const t=j/steps, spot=mix(ball,landing,t);
+      const z=Math.max(0,4*p.z*t*(1-t)+(height(course,ball)-height(course,spot))*.7*Math.sin(Math.PI*t));
+      if(j>1&&obstruction(course,spot,z)){
+        landing=spot;tree=true;flight.push({p:spot,z});break;
+      }
+      flight.push({p:spot,z});
+    }
+    finish=landing;roll=[landing];
+    const lie=surface(course,landing);
+    const initial=tree?2:p.club.roll*power*power*LIES[lie][2]*(weather.wet?.65:1);
+    const dir=angleTo(ball,landing), n=Math.ceil(initial);
+    let vx=Math.cos(dir),vy=Math.sin(dir);
+    for(let j=0;j<n&&!unplayable(surface(course,finish));j++){
+      const [gx,gy]=slope(course,finish);
+      vx-=gx*.12;vy-=gy*.12;
+      const m=Math.hypot(vx,vy)||1, step=Math.min(1,initial-j)*Math.min(1.6,LIES[surface(course,finish)][2]+.34);
+      const next=[finish[0]+vx/m*step,finish[1]+vy/m*step];
+      if(obstruction(course,next,.7)&&!tree)break;
+      finish=next;roll.push(finish);
+      if(distance(finish,hole.cup)<.26&&initial-j<4){holed=true;finish=hole.cup;roll.push(finish);break;}
+    }
+    if(distance(finish,hole.cup)<.27&&!unplayable(surface(course,finish))){holed=true;finish=hole.cup;}
+  }
+  const rest=surface(course,finish);
+  if(!holed&&unplayable(rest)){
+    penalty=1;hazard=rest==='ob'?'Out of bounds · stroke and distance':'Water hazard · relief';
+    finish=rest==='ob'?ball:playableRelief(course,finish,ball,hole.tee);
+  }
+  return {...p,landing,finish,flight,roll,points,holed,tree,penalty,hazard,finalLie:surface(course,finish),distance:distance(ball,finish)};
+}
+
+export const activeHole=(round,course)=>course.holes.find(h=>h.id===round.order[round.index]);
+export function newRound(course,{order,mode='exhibition',id,competition=null,conditionKey}={}){
+  id ||= crypto.randomUUID();
+  order ||= course.holes.map(h=>h.id);
+  if(!order.length)throw Error('This layout has no playable holes.');
+  const first=course.holes.find(h=>h.id===order[0]);
+  return {id,courseId:course.id,courseName:course.name,version:course.version||'draft',category:course.category||'practice',
+    order,mode,competition,conditions:weatherFor(course,conditionKey||id),index:0,ball:first.tee,strokes:0,
+    holeShots:[],cards:[],seed:hash(id),seq:0,created:Date.now(),updated:Date.now(),complete:false,pending:false};
+}
+export function takeShot(round,course,id,angle,power,profile){
+  if(round.complete||round.pending)throw Error('Advance the scorecard before playing another stroke.');
+  const hole=activeHole(round,course);
+  const result=solveShot(course,hole,round.ball,id,angle,power,round.conditions,profile,round.seed+':'+round.seq);
+  const shot={club:id,from:round.ball,landing:result.landing,to:result.finish,lie:result.lie,endLie:result.finalLie,
+    penalty:result.penalty,dist:result.distance,toPin:distance(result.finish,hole.cup),fromPin:distance(round.ball,hole.cup),power,holed:result.holed};
+  round.ball=result.finish;round.strokes+=1+result.penalty;round.seq++;round.holeShots.push(shot);round.updated=Math.max(Date.now(),round.updated+1);
+  if(result.holed) finishHole(round,hole);
+  else if(round.strokes>=hole.par+16)finishHole(round,hole,true);
+  return {result,shot};
+}
+function finishHole(round,hole,picked=false){
+  round.cards.push({id:hole.id,name:hole.name,number:round.index+1,par:hole.par,strokes:round.strokes,picked,shots:round.holeShots});
+  round.pending=true;
+  if(round.index===round.order.length-1){round.complete=true;round.completed=round.updated;}
+}
+export function relief(round,course){
+  if(round.pending||round.complete)return;
+  const hole=activeHole(round,course);
+  const to=round.holeShots.at(-1)?.from||hole.tee;
+  round.holeShots.push({club:'relief',from:round.ball,to,lie:surface(course,round.ball),endLie:surface(course,to),penalty:1,dist:0,toPin:distance(to,hole.cup),power:0,holed:false});
+  round.ball=to;round.strokes++;round.seq++;round.updated=Math.max(Date.now(),round.updated+1);
+}
+export function pickup(round,course){
+  if(round.pending||round.complete)return;
+  const hole=activeHole(round,course);
+  round.strokes=Math.max(round.strokes+1,hole.par+5);round.updated=Math.max(Date.now(),round.updated+1);
+  finishHole(round,hole,true);
+}
+export function nextHole(round,course){
+  if(!round.pending||round.complete)return;
+  round.index++;round.ball=activeHole(round,course).tee;round.holeShots=[];round.strokes=0;round.pending=false;round.updated=Math.max(Date.now(),round.updated+1);
+}
+export function earnedXP(card){
+  const gains={};
+  if(card.picked)return gains;
+  const weight=card.strokes<=card.par+2?1:.63;
+  const add=(key,n)=>gains[key]=(gains[key]||0)+n*weight;
+  for(const shot of card.shots.slice(0,card.par+3)){
+    const c=BAG.find(x=>x.id===shot.club);
+    if(!c)continue;
+    add(c.skill,shot.penalty?1:2.45);
+    if(shot.power>=.62&&c.loft<44)add('Strength',1.25);
+    if(['light','rough','sand','forest'].includes(shot.lie))add('Recovery',shot.penalty?1:2.2);
+  }
+  return gains;
+}
+export function summarize(card){
+  const sum={strokes:0,par:0,holes:card.length,putts:0,ones:0,threes:0,longPutt:0,drives:0,driveYds:0,longDrive:0,fairways:0,fairwaysAtt:0,gir:0,approaches:0,proximity:0,sand:0,sandSave:0,scramble:0,scrambleSave:0,penalties:0,eagles:0,birdies:0,pars:0,bogeys:0,doubles:0,albatross:0,aces:0,clubs:{},puttBands:{}};
+  for(const h of card){
+    sum.strokes+=h.strokes;sum.par+=h.par;
+    const delta=h.strokes-h.par,st=h.shots||[];
+    if(h.strokes===1)sum.aces++;
+    if(delta<=-3)sum.albatross++;else if(delta===-2)sum.eagles++;else if(delta===-1)sum.birdies++;else if(delta===0)sum.pars++;else if(delta===1)sum.bogeys++;else sum.doubles++;
+    const putts=st.filter(s=>s.club==='PT');sum.putts+=putts.length;sum.ones+=+(putts.length===1);sum.threes+=+(putts.length>=3);
+    for(const s of putts){
+      const yd=s.fromPin??distance(s.from,s.to)+(s.holed?0:s.toPin);
+      const band=yd<2?'Inside 6 ft':yd<5?'6–15 ft':yd<10?'15–30 ft':'30+ ft';
+      const p=sum.puttBands[band]||={attempts:0,made:0};
+      p.attempts++;p.made+=+s.holed;
+      if(s.holed)sum.longPutt=Math.max(sum.longPutt,distance(s.from,s.to));
+    }
+    if(h.par>3&&st.length){sum.fairwaysAtt++;if(st[0].endLie==='fair')sum.fairways++;}
+    if(h.par>3&&st[0]&&st[0].club!=='relief'&&!st[0].penalty){
+      sum.drives++;sum.driveYds+=st[0].dist;sum.longDrive=Math.max(sum.longDrive,st[0].dist);
+    }
+    const green=st.findIndex(s=>s.endLie==='green'||s.holed);
+    const onTime=green>=0&&green+1+st.slice(0,green+1).reduce((a,s)=>a+s.penalty,0)<=h.par-2;
+    if(onTime)sum.gir++;
+    else{sum.scramble++;sum.scrambleSave+=+(delta<=0);}
+    const bunker=st.findIndex(s=>s.lie==='sand');
+    if(bunker>=0){sum.sand++;sum.sandSave+=+(st.length-bunker+st.slice(bunker).reduce((a,s)=>a+s.penalty,0)<=2&&!h.picked);}
+    const approach=st.find((s,i)=>s.club!=='PT'&&(i>0||h.par===3)&&s.toPin<=65);
+    if(approach){sum.approaches++;sum.proximity+=approach.toPin;}
+    sum.penalties+=st.reduce((a,s)=>a+s.penalty,0);
+    for(const s of st.filter(s=>s.club!=='relief')){
+      const c=sum.clubs[s.club]||={shots:0,yd:0,green:0,penalties:0};
+      c.shots++;c.yd+=s.dist;c.green+=+(s.endLie==='green');c.penalties+=s.penalty;
+    }
+  }
+  return sum;
+}
+export const relative=n=>n===0?'E':n>0?'+'+n:String(n).replace('-','−');
