@@ -339,3 +339,23 @@ button.bb-weather {
 @media(max-width:600px) and (orientation:portrait) {
   .bb-button.bb-sound { right:6px; top:6px; }
 }
+
+.bb-herd-filters { display:grid; grid-template-columns:1fr .75fr 1.2fr; gap:6px; }
+.bb-herd-filters > div { display:grid; gap:4px; min-width:0; }
+.bb-herd-filters label { color:#506348; font-size:11px; font-weight:700; }
+.bb-herd-filters select { min-width:0; padding:5px; min-height:40px; border:1px solid #cfcdb6; border-radius:7px; background:#faf7e9; color:#2f4c38; font-size:13px; }
+.bb-herd-list { display:grid; gap:7px; }
+.bb-herd-card { display:grid; gap:5px; padding:6px 8px; border:1px solid #ded9bf; border-radius:10px; background:#fffcf0; }
+.bb-herd-card > .bb-row { min-height:36px; padding:0; }
+.bb-herd-card .bb-button.quiet { min-height:36px; }
+.bb-herd-score { display:flex; align-items:center; justify-content:space-between; gap:6px; padding:4px 0; color:#4d6045; font-size:11px; }
+.bb-herd-score b { color:#2f543f; font-size:17px; }
+.bb-herd-score small { font-size:10px; }
+.bb-herd-card .bb-genes > span { padding:4px 5px; }
+.bb-herd-card .bb-genes b { font-size:17px; }
+.bb-herd-card-foot { display:flex; justify-content:space-between; align-items:center; }
+.bb-herd-pick { display:flex; align-items:center; gap:6px; min-height:40px; color:#465a41; font-size:12px; font-weight:700; }
+.bb-herd-pick input { width:18px; height:18px; margin:0 2px; accent-color:#4e714f; }
+.bb-herd-pick input:disabled + span { color:#756957; }
+.bb-herd-footer { position:sticky; bottom:-1px; display:flex; justify-content:space-between; align-items:center; gap:8px;
+  padding:6px 1px 0; background:#f8f5e6; border-top:1px solid #e5dec6; color:#506348; font-size:12px; }

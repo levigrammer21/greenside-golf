@@ -1,9 +1,9 @@
-import {applyCrew,compareSeeds,handActive} from './garden-crew.mjs?v=3.2.0';
-import {HOMESTEAD_ACTIONS,applyHomestead,farmScene} from './garden-homestead.mjs?v=3.2.0';
-import {CROPS,MUTATIONS,WEATHER,WEATHER_ODDS,EGGS,PETS,EXPANSIONS,MILESTONES, BREEDING_LESSONS, BREEDING_CONTRACTS, CLUB_TRACKS, CLUB_PRIZE, SHINY_CHANCE} from './garden-catalog.mjs?v=3.2.0';
+import {applyCrew,compareSeeds,handActive} from './garden-crew.mjs?v=3.3.0';
+import {HOMESTEAD_ACTIONS,applyHomestead,farmScene} from './garden-homestead.mjs?v=3.3.0';
+import {CROPS,MUTATIONS,WEATHER,WEATHER_ODDS,EGGS,PETS,EXPANSIONS,MILESTONES, BREEDING_LESSONS, BREEDING_CONTRACTS, CLUB_TRACKS, CLUB_PRIZE, SHINY_CHANCE} from './garden-catalog.mjs?v=3.3.0';
 export {CROPS,MUTATIONS,WEATHER,EGGS,PETS,EXPANSIONS,MILESTONES, BREEDING_LESSONS, BREEDING_CONTRACTS, CLUB_TRACKS, CLUB_PRIZE, SHINY_CHANCE};
 export const SEASON='long-haul-2026';
-export const GARDEN_VERSION='3.2.0';
+export const GARDEN_VERSION='3.3.0';
 export const YARD_LIMIT=6;
 export const PET_CAPACITY=64;
 export const MARKET_LIMIT=12;

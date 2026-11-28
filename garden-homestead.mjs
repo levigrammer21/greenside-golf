@@ -49,9 +49,10 @@ export const stockAmount=(h,id)=>Object.entries(h.stock).reduce((n,[key,count])=
 export const productGrade=a=>a.genes.quality>=82?2:a.genes.quality>=58?1:0;
 export const GRADE_NAMES=['Standard','Fine','Prize'];
 export const productWorth=(id,grade)=>Math.round(LIVESTOCK[id].value*[1,1.32,1.85][grade]);
+export const animalGenetics=a=>GENES.reduce((sum,key)=>sum+a.genes[key],0)/GENES.length;
+export const animalSaleBlock=a=>a.kept?'Kept':a.pregnancy?'Expecting':'';
 export function animalWorth(a,now) {
-  const genes=GENES.reduce((sum,key)=>sum+a.genes[key],0)/GENES.length;
-  const size=.63+genes*.007;
+  const size=.63+animalGenetics(a)*.007;
   const age=adult(a,now)?.83:.60;
   return Math.max(5,Math.round(LIVESTOCK[a.species].base*size*age*(a.shiny?3.6:1)));
 }
@@ -139,7 +140,7 @@ function takeFish(h,ids) {
   h.fish=h.fish.filter(f=>!selected.has(f.id));
 }
 export const HOMESTEAD_ACTIONS=new Set([
-  'buyAnimal','expandPen','breedAnimal','birthAnimal','collectAnimal','sellAnimal','nameAnimal',
+  'buyAnimal','expandPen','breedAnimal','birthAnimal','collectAnimal','sellAnimal','sellAnimals','keepAnimal','nameAnimal',
   'collectBarn','sellStock','catchFish','sellFish','sellCreel','fillTown'
 ]);
 
@@ -174,7 +175,24 @@ export function applyHomestead(g,op,roll) {
       h.animals.push(payload);h.purchases[species]=(h.purchases[species]??0)+1;
       message='Your '+spec[op.sex].toLowerCase()+' arrived at the farm.';
     }
-  }else if(['breedAnimal','birthAnimal','sellAnimal','nameAnimal','collectAnimal'].includes(type)){
+  }else if(type==='sellAnimal'||type==='sellAnimals'){
+    const ids=type==='sellAnimal'?[op.animal]:op.animals;
+    if(!Array.isArray(ids)||!ids.length||ids.length>LIVESTOCK_LIMIT||new Set(ids).size!==ids.length)
+      throw Error('Choose which animals to sell.');
+    const animals=ids.map(id=>findAnimal(h,id));
+    if(animals.some(a=>a.kept))throw Error('Remove Keep protection before selling that animal.');
+    if(animals.some(a=>a.pregnancy))throw Error('Wait until the baby is born to sell this animal.');
+    const keys=new Set(ids);
+    const value=animals.reduce((total,a)=>total+animalWorth(a,at),0);
+    h.animals=h.animals.filter(a=>!keys.has(a.id));
+    credit(g,value);
+    message='Sold '+(animals.length===1?animalTitle(animals[0]):animals.length+' animals')+' for '+value.toLocaleString()+' coins.';
+  }else if(type==='keepAnimal'){
+    if(typeof op.kept!=='boolean')throw Error('Choose whether to keep this animal.');
+    const a=findAnimal(h,op.animal);
+    a.kept=op.kept;
+    message=animalTitle(a)+(a.kept?' is protected from sale.':' is now available for sale.');
+  }else if(['breedAnimal','birthAnimal','nameAnimal','collectAnimal'].includes(type)){
     const a=findAnimal(h,op.animal), spec=LIVESTOCK[a.species];
     if(type==='breedAnimal'){
       const father=breedingMales(h,a,at).find(m=>m.id===op.father);
@@ -204,11 +222,6 @@ export function applyHomestead(g,op,roll) {
     } else if(type==='nameAnimal'){
       a.name=String(op.name??'').trim().slice(0,20);
       message='Animal name saved.';
-    } else {
-      if(a.pregnancy)throw Error('Wait until the baby is born to sell this animal.');
-      const value=animalWorth(a,at);
-      h.animals=h.animals.filter(x=>x.id!==a.id);credit(g,value);
-      message='Sold '+animalTitle(a)+' for '+value.toLocaleString()+' coins.';
     }
   }else if(type==='collectBarn'){
     const count=collectLivestock(h,h.animals,at);

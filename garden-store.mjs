@@ -1,7 +1,7 @@
-import {pendingCrew} from './garden-crew.mjs?v=3.2.0';
-import {action, gardenSnapshot, newGarden, CROPS, SEASON, pendingWeather, fairWeek, clubProject, blankClubTotals, clubTotal, clubComplete} from './garden-core.mjs?v=3.2.0';
+import {pendingCrew} from './garden-crew.mjs?v=3.3.0';
+import {action, gardenSnapshot, newGarden, CROPS, SEASON, pendingWeather, fairWeek, clubProject, blankClubTotals, clubTotal, clubComplete} from './garden-core.mjs?v=3.3.0';
 
-import {FISH,homestead} from './garden-homestead.mjs?v=3.2.0';
+import {FISH,homestead} from './garden-homestead.mjs?v=3.3.0';
 
 const withTimeout = (job, ms=5000) => {
   let id;

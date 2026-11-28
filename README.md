@@ -1,6 +1,6 @@
 # The Rec Club
 
-[Play The Rec Club](https://levigrammer21.github.io/therecclub/). The club includes Greenside Golf 1.2.0 and Backyard Bounty 3.2.0. Golf includes exhibition, a property workshop, 32-event professional seasons, and asynchronous careers and leagues.
+[Play The Rec Club](https://levigrammer21.github.io/therecclub/). The club includes Greenside Golf 1.2.0 and Backyard Bounty 3.3.0. Golf includes exhibition, a property workshop, 32-event professional seasons, and asynchronous careers and leagues.
 
 ## Backyard Bounty
 
@@ -10,7 +10,7 @@ Each player starts with one bed and can buy the next bed individually. Sell prod
 
 Crops and eggs advance while you’re away. Open the Weather Guide from the weather badge. While you’re in the garden, each weather window can add a mutation even to a ripe plant. Mutations can stack. The Weather Guide previews the next two windows. Mark a ripe bed **Leave for the Storm** to protect it from bulk pickup. A return summary highlights newly ripe crops and ready eggs. Open the Pet Lodge for egg odds and the collection panel. Each hatch has an independent 1% chance of a shiny variant. Up to six pets can be outside, and the follower provides its perk.
 
-Open the **Barnyard** from the map or garden tools to buy animals, collect products, and breed adults of the same species. The creek dock has a timing-based fishing game with ten species, personal catch records, and shared leaderboards for both weight extremes. Sell your catches and animal products or turn them in at **Town Orders**.
+Open the **Barnyard** from the map or garden tools to buy animals, collect products, and breed adults of the same species. Open **Manage herd** to compare traits and sale prices, protect favorites with Keep, and review sales of selected livestock. The creek dock has a timing-based fishing game with ten species, personal catch records, and shared leaderboards for both weight extremes. Sell your catches and animal products or turn them in at **Town Orders**.
 
 Open **Sell seeds** in the Seed Tin or Seed Shed. Use the spare-common shortcut to keep the best plain seed of each crop, or select seeds by crop. The planting menu lists every seed and its mutations. Toggle sound effects with the speaker button on the map. Apply fertilizer from a growing crop’s details for a higher mutation chance on that harvest. Hire farmhands in the Garden or Barnyard tools and pay hourly wages while your garden is open. Pause any hand from the Farmhands panel, and choose which pens the breeder can work in.
 

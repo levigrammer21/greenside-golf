@@ -1,5 +1,5 @@
 import {HANDS,handActive,pendingCrew} from "./garden-crew.mjs";
-import {FISH,LIVESTOCK,animalPrice,animalWorth,applyHomestead,homestead,penOccupancy,productReady,townOrders} from './garden-homestead.mjs';
+import {FISH,LIVESTOCK,animalPrice,animalWorth,animalGenetics,applyHomestead,homestead,penOccupancy,productReady,townOrders} from './garden-homestead.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -457,4 +457,28 @@ test('Spare common selection keeps the best plain seed per crop and preserves sp
   assert.deepEqual(batch.filter(ordinarySeed).map(seed=>seed.id),[first.id,carrot.id,better.id]);
   assert.deepEqual([...spareSeedIds(batch)],[first.id]);
   assert.deepEqual([...spareSeedIds(['w','x','y'].map(id=>({...first,id})))],['x','y']);
+});
+
+
+test('Herd genetics describe the same traits used in pricing and protected sales are atomic',()=>{
+  const p=play('herd');
+  p.garden.coins=20000;
+  const [hen,rooster,goat,pig]=[['chicken','female'],['chicken','male'],['goat','female'],['pig','female']].map(
+    ([species,sex])=>p.do('buyAnimal',{species,sex}));
+  p.garden.homestead.animals[0].genes={size:91,yield:72,quality:88,fertility:82};
+  assert.equal(animalGenetics(p.garden.homestead.animals[0]),83.25);
+  p.do('keepAnimal',{animal:hen.id,kept:true});
+  p.do('breedAnimal',{animal:hen.id,father:rooster.id});
+  assert.throws(()=>p.do('sellAnimal',{animal:hen.id}),/Keep protection/);
+  const before=p.garden.coins;
+  assert.throws(()=>p.do('sellAnimals',{animals:[pig.id,hen.id]}),/Keep protection/);
+  p.do('keepAnimal',{animal:hen.id,kept:false});
+  assert.throws(()=>p.do('sellAnimals',{animals:[pig.id,hen.id]}),/until the baby is born/);
+  assert.throws(()=>p.do('sellAnimals',{animals:[goat.id,'sold-elsewhere']}),/no longer/);
+  assert.throws(()=>p.do('sellAnimals',{animals:[goat.id,goat.id]}),/Choose which/);
+  assert.equal(p.garden.coins,before);
+  assert.equal(p.garden.homestead.animals.length,4);
+  p.do('sellAnimals',{animals:[goat.id,pig.id]});
+  assert.equal(p.garden.coins,before+animalWorth(goat,start)+animalWorth(pig,start));
+  assert.deepEqual(p.garden.homestead.animals.map(a=>a.id),[hen.id,rooster.id]);
 });
