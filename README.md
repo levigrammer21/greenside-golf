@@ -1,6 +1,6 @@
 # The Rec Club
 
-The Rec Club includes Greenside Golf 1.1.2 and Backyard Bounty 1.1.0. Golf includes exhibition, a property workshop, 32-event professional seasons, and asynchronous careers and leagues.
+[Play The Rec Club](https://levigrammer21.github.io/therecclub/). The club includes Greenside Golf 1.2.0 and Backyard Bounty 1.1.0. Golf includes exhibition, a property workshop, 32-event professional seasons, and asynchronous careers and leagues.
 
 ## Backyard Bounty
 
@@ -33,15 +33,20 @@ The Greenside rules are already published on this project. For future updates, r
 ## Play
 
 - Select a club from the bag or use the plus and minus buttons.
-- Start on your golfer or ball and drag backward, directly on the course. Aim opposite the drag. The flight arc and landing area appear while you pull. Release to hit, or drag back to the starting point to cancel.
+- Start on your golfer or ball and drag backward, directly on the course. Aim opposite the drag. The guide shows the flight, landing spread and roll. The cup is ringed while you aim. The tree risk estimate shows how often the selected shot may clip a branch.
+- Use wedges to tighten the landing spread and limit roll on short approaches. A shot that rolls through the cup drops in.
 - On the green, pull back until the guide reaches the cup and time your release as it sways across the opening. Longer putts sway farther to the side. Tap your golfer inside tap-in range.
 - The keyboard also supports arrow keys for power, Enter to strike and Escape to cancel while the course canvas has focus.
 - A completed shot saves on the device before the animation. Signed-in rounds sync to Firebase when connected. Local practice saves belong to that device and browser.
 - Previous layouts stay available to saved rounds and events. Front-nine, back-nine and eighteen-hole records are separate. Practice and picked-up exhibition rounds are ineligible for official records.
 
-## Lakeside Country Club
+## Greenside courses
 
-Open the full-course map during a round to see all 18 holes, or select a hole from the course overview. Lakeside’s front and back nines wind around one property.
+Open the full-course map during a round or select a hole from the course overview. All three courses offer front-nine, back-nine and full rounds.
+
+- **Lakeside Country Club** follows wooded ridges, a creek valley and the lake.
+- **Cypress Coast Golf Links** runs past Pacific bluffs, tight greens and a finishing hole along the surf.
+- **Aurora Headlands** plays across exposed Arctic links, with beach bunkers and a par-three carry to a skerry.
 
 ## Build a course
 

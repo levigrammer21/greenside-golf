@@ -1,3 +1,5 @@
+import {COASTAL_COURSES} from './coastal.mjs?v=1.2.0';
+
 export const WIDTH = 1620, HEIGHT = 1430;
 export const TYPES = {
   fair: 'Fairway', green: 'Green', light: 'Light rough', rough: 'Heavy rough', sand: 'Bunker',
@@ -25,6 +27,7 @@ export function segmentDistance(x,y,a,b) {
 export const STYLES = {
   magnolia:{label:'Woodland parkland',base:'#466c38',light:'#5d8648',fair:'#81ac56',green:'#a6c471',dark:'#284c34',water:'#377b81',accent:'#edb0ba',wind:0.8,slope:1.25},
   pebble:{label:'Pacific coast',base:'#777e47',light:'#8c9956',fair:'#a4b968',green:'#bfcc83',dark:'#485735',water:'#377e93',accent:'#f1d3a3',wind:1.55,slope:1.05},
+  arctic:{label:'Arctic links',base:'#72785e',light:'#889265',fair:'#a0ad75',green:'#bbc78b',dark:'#4b5c53',water:'#35637b',accent:'#b99eb8',wind:1.82,slope:1.08},
   andrew:{label:'Scottish links',base:'#827d4c',light:'#939250',fair:'#a5aa60',green:'#c2c477',dark:'#575c37',water:'#558583',accent:'#deb67b',wind:1.65,slope:1.15},
   lakeside:{label:'Lakeside parkland',base:'#58783e',light:'#71904a',fair:'#8fa459',green:'#b1c480',dark:'#2b523d',water:'#387d83',accent:'#e8be8a',wind:1,slope:.95},
   sawgrass:{label:'Wetland stadium',base:'#466d41',light:'#638849',fair:'#8bb15a',green:'#acc97a',dark:'#254c3d',water:'#366f73',accent:'#c1cf8f',wind:1,slope:0.65}
@@ -274,6 +277,54 @@ function makeLakeCourse(){
   return course;
 }
 
+function makeCoastalCourse(spec){
+  const {id,name,theme,description,clubhouse}=spec,seed=hash(id),random=rng(seed);
+  const arctic=theme==='arctic', holes=[], rough=[], fair=[], paths=[], greens=[], sand=[], objects=[];
+  for(const [i,[name,par,width,green,route]] of spec.holes.entries()){
+    const tee=route[0],cup=route.at(-1);
+    const front=route.at(-2),angle=Math.atan2(cup[1]-front[1],cup[0]-front[0]);
+    const local=(x,y)=>[cup[0]+x*Math.cos(angle)-y*Math.sin(angle),cup[1]+x*Math.sin(angle)+y*Math.cos(angle)];
+    const shoulders=ribbon('light',route,width+(arctic?18:12),.28,i*1.7);
+    const mowing=par===3?[mix(front,cup,.45),cup]:[mix(tee,route[1],.47),...route.slice(1)];
+    rough.push(shoulders);
+    fair.push(ribbon('fair',mowing,width,.31,i*1.7));
+    const side=i%3===1?-1:1;
+    sand.push(ellipse('sand',local(-6,side*(green+6)),12+i%6,6+i%4,angle-.23));
+    if(par===5||i%4===3){
+      const p=route[2], a=route[1], b=route[3]||cup,k=Math.atan2(b[1]-a[1],b[0]-a[0]);
+      const offset=(width+3)*side;
+      sand.push(ellipse('sand',[p[0]-Math.sin(k)*offset,p[1]+Math.cos(k)*offset],12+i%7,arctic?5:9,k+.37));
+    }
+    const greenOutline=Array.from({length:9},(_,j)=>{
+      const a=j*2*Math.PI/9, lobes=1+.13*Math.sin(j*2+i);
+      return local(green*lobes*Math.cos(a),(arctic?.81:.73)*green*lobes*Math.sin(a));
+    });
+    greens.push(ellipse('light',cup,green+4,green*.78+4,angle),ring('green',greenOutline));
+    greens.push(ellipse('tee',tee,12,7,Math.atan2(route[1][1]-tee[1],route[1][0]-tee[0])));
+    const next=spec.holes[(i+1)%spec.holes.length][4][0];
+    paths.push(stroke('path',[cup,next],2.15));
+    const extension=shoulders.pts.filter((p,k)=>k%3===0&&distance(p,tee)>52&&distance(p,cup)>28);
+    holes.push({id:'h'+(i+1),name,par,tee,cup,route:[tee,...extension,cup],dist:Math.round(distance(tee,cup))});
+  }
+  const base=[...spec.banks.map(region=>ring('forest',region)),...rough,...fair,...paths,
+    ...spec.fringes.map(edge=>ribbon(arctic?'sand':'dirt',edge,arctic?19:12,.47,2.1)),
+    ...[...spec.seas,...spec.wetland].map(region=>ring('water',region)),
+    ...spec.outcrops.map(([p,rx,ry])=>ellipse('dirt',p,rx,ry,.24)),...sand,...greens];
+  const elev=spec.highlands.map(([x,y,rx,ry,delta])=>({p:[x,y],rx,ry,delta,angle:.17}));
+  const course={id,name,theme,description,w:1820,h:1470,seed,version:'1',category:id+'1',starter:true,base,paint:[],elev,objects,holes};
+  for(let y=25;y<course.h-24;y+=24)for(let x=25;x<course.w-24;x+=24){
+    const p=point(x+(random()-.5)*21,y+(random()-.5)*21),lie=surface(course,p);
+    if(lie!=='forest'&&lie!=='rough'&&lie!=='dirt')continue;
+    const chance=arctic?(lie==='forest'?.50:lie==='dirt'?.45:.035):(lie==='forest'?.62:lie==='dirt'?.28:.032);
+    if(random()>chance||distance(p,clubhouse)<54||holes.some(h=>distance(p,h.tee)<26||distance(p,h.cup)<30))continue;
+    const kind=arctic?(random()<.73?'rock':'bush'):(lie==='dirt'?'rock':random()<.78?'cypress':'oak');
+    objects.push(object(kind,p,.52+random()*.84,random()*6.28));
+  }
+  objects.push(object('clubhouse',clubhouse,2.1,.25));
+  invalidate(course);
+  return course;
+}
+
 export const blankCourse=(id,name,theme='magnolia')=>({id,name,theme,description:'',w:WIDTH,h:HEIGHT,seed:hash(id),paint:[],elev:[],objects:[],holes:[]});
 
 const compiled=new WeakMap();
@@ -338,8 +389,18 @@ export function surface(course,p){
   for(let i=nearby.length-1;i>=0;i--) if(nearby[i].type!=='flower'&&shapeDistance(nearby[i],x,y)<=1) return nearby[i].type;
   return course.theme==='andrew'?'light':'rough';
 }
-export function obstruction(course,p,z){
-  return getCompiled(course).objects(...p).find(o=>distance(p,o.p)<o.r*.68&&surface(course,o.p)!=='water'&&z<(['rock','fence'].includes(o.kind)?2:14)*o.s);
+const treeHeight={oak:13,pine:17,palm:13,bloom:9,cypress:12};
+export function obstruction(course,p,z,flight=false){
+  return getCompiled(course).objects(...p).find(o=>{
+    const d=distance(p,o.p), radius=o.r*.68, tree=treeHeight[o.kind];
+    if(d>=radius)return false;
+    if(flight&&tree){
+      const h=z/(tree*o.s);
+      const canopy=h>.24&&h<1?Math.sqrt(1-((h-.62)/.38)**2):0;
+      if(d>=radius*Math.max(h<.64?.19:0,canopy))return false;
+    }else if(z>=(['rock','fence'].includes(o.kind)?2:14)*o.s)return false;
+    return surface(course,o.p)!=='water';
+  });
 }
 export function height(course,p){
   const [x,y]=p, f=STYLES[course.theme].slope;
@@ -389,5 +450,5 @@ export function competitiveCategory(course){
   return hash(JSON.stringify([course.theme,course.paint.filter(x=>x.type!=='flower'),course.elev,course.objects.filter(o=>['oak','pine','palm','bloom','cypress','rock','clubhouse','shelter','fence'].includes(o.kind)),course.holes.map(h=>[h.id,h.tee,h.cup,h.par])])).toString(36);
 }
 
-export const STARTERS=[makeLakeCourse()];
+export const STARTERS=[makeLakeCourse(),...COASTAL_COURSES.map(makeCoastalCourse)];
 export const BUILT_INS=[...STARTERS,...configs.map(makeStarter)];

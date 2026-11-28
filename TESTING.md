@@ -2,12 +2,12 @@
 
 ## Automated golf model
 
-`node --test verify.mjs` passed seven suites of scenarios.
+`node --test verify.mjs garden-check.mjs` covers the golf release and the shared Rec Club app.
 
 | Area | Verified |
 |---|---|
-| Starter layouts | Lakeside has 18 legal tees and cups and short transitions between holes. The test also covers the original layouts available to saved rounds. |
-| Shots | Club carry, growing dispersion, fairway and rough, sand, one-stroke water relief, out of bounds, trees, putting pace and tap-ins. |
+| Starter layouts | All three courses have 18 legal tees and cups and short transitions between holes. The test also covers the original layouts available to saved rounds. |
+| Shots | Club carry and dispersion, full and partial wedges, cup capture between roll updates, Lakeside 18 tree risk and clearance, lie effects, water relief, out of bounds, putting pace and tap-ins. |
 | Rounds | Deterministic shot outcomes and completed nine- and eighteen-hole scoring fixtures. |
 | Publishing | Eight-hole rejection, nine-hole publication, selection and order for fifteen-hole drafts, eighteen-hole publication, and cosmetic versus gameplay record categories. |
 | Solo tour | Persistent fifteen-pro field, cuts, all 32 events, champion, history and the start of season two. |

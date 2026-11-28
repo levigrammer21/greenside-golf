@@ -1,5 +1,5 @@
-import {STYLES,hash,rng,distance,clamp,mix,height,slope,surface} from './courses.mjs?v=1.1.2';
-import {PUTT_CUP_RADIUS} from './golf.mjs?v=1.1.2';
+import {STYLES,hash,rng,distance,clamp,mix,height,slope,surface} from './courses.mjs?v=1.2.0';
+import {PUTT_CUP_RADIUS} from './golf.mjs?v=1.2.0';
 const TWO=Math.PI*2;
 const colors={sand:'#e6c894',dirt:'#aa8561',path:'#c5b99a',flower:'#6a864c',tee:'#92b666',ob:'#313b30'};
 const worldCache=new WeakMap();
@@ -374,18 +374,18 @@ export function gameOverlay(ctx,z,t,view,g){
       drawPath(ctx,plan.path,'#fff3bd',2.1/z);
       if(!plan.holed)disc(ctx,...plan.landing,2.6/z,'#fff3bd');
     }else{
-      const curve=[];
-      for(let i=0;i<=30;i++){
-        const t=i/30,pos=mix(ball,plan.landing,t);
-        curve.push(airbornePoint(view,pos,4*plan.z*t*(1-t)));
-      }
+      const curve=plan.flight.map(({p,z})=>airbornePoint(view,p,z));
       drawPath(ctx,curve,'#122e2a9e',5/z);
-      drawPath(ctx,curve,'#fff1b5',2.7/z);
-      drawPath(ctx,[plan.landing,plan.rollEnd],'#ffdf8ddd',1.65/z,[3/z,4/z]);
+      drawPath(ctx,curve,plan.treeRisk>=30?'#ffbc83':'#fff1b5',2.7/z);
+      if(plan.rollPath.length>1)drawPath(ctx,plan.rollPath,'#ffdf8ddd',1.65/z,[3/z,4/z]);
       const r=Math.max(3.2/z,plan.radius);
       ctx.beginPath();ctx.arc(...plan.landing,r,0,TWO);ctx.fillStyle='#eec26728';ctx.fill();ctx.strokeStyle='#ffdb85e0';ctx.lineWidth=1.2/z;ctx.stroke();
       line(ctx,[plan.landing[0]-3/z,plan.landing[1]],[plan.landing[0]+3/z,plan.landing[1]],'#fff9d7',1.1/z);
       line(ctx,[plan.landing[0],plan.landing[1]-3/z],[plan.landing[0],plan.landing[1]+3/z],'#fff9d7',1.1/z);
+      const rPin=Math.max(7/z,.54), [x,y]=hole.cup;
+      ctx.beginPath();ctx.arc(x,y,rPin,0,TWO);ctx.lineWidth=(plan.holed?2.4:1.6)/z;
+      ctx.strokeStyle=plan.holed?'#fff0a3':'#ffffe2';ctx.stroke();
+      disc(ctx,x,y,1.6/z,plan.holed?'#fff7cf':'#133832');
     }
   }
   const playerBall=animation?.from||ball;

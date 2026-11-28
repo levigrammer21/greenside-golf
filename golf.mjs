@@ -1,20 +1,20 @@
-import {clamp,distance,mix,hash,rng,height,slope,surface,obstruction,segmentDistance,STYLES} from './courses.mjs?v=1.1.2';
+import {clamp,distance,mix,hash,rng,height,slope,surface,obstruction,segmentDistance,STYLES} from './courses.mjs?v=1.2.0';
 
 export const BAG=[
  {id:'D',name:'Driver',yd:250,loft:11,roll:24,spread:14,skill:'Driving'},
- {id:'3W',name:'3 Wood',yd:223,loft:16,roll:19,spread:12,skill:'Woods'},
- {id:'5W',name:'5 Wood',yd:207,loft:21,roll:15,spread:11,skill:'Woods'},
- {id:'4H',name:'4 Hybrid',yd:190,loft:25,roll:12,spread:9,skill:'Woods'},
- {id:'4I',name:'4 Iron',yd:181,loft:25,roll:12,spread:9,skill:'Irons'},
- {id:'5I',name:'5 Iron',yd:171,loft:28,roll:10,spread:8,skill:'Irons'},
- {id:'6I',name:'6 Iron',yd:160,loft:31,roll:9,spread:8,skill:'Irons'},
- {id:'7I',name:'7 Iron',yd:150,loft:35,roll:8,spread:7,skill:'Irons'},
- {id:'8I',name:'8 Iron',yd:138,loft:39,roll:6,spread:7,skill:'Irons'},
- {id:'9I',name:'9 Iron',yd:124,loft:43,roll:5,spread:6,skill:'Irons'},
- {id:'PW',name:'Pitching Wedge',yd:109,loft:47,roll:4,spread:5,skill:'Wedges'},
- {id:'GW',name:'Gap Wedge',yd:91,loft:51,roll:3,spread:5,skill:'Wedges'},
- {id:'SW',name:'Sand Wedge',yd:72,loft:56,roll:2,spread:4,skill:'Wedges'},
- {id:'LW',name:'Lob Wedge',yd:54,loft:60,roll:1.8,spread:4,skill:'Wedges'},
+ {id:'3W',name:'3 Wood',yd:223,loft:16,roll:19,spread:12.5,skill:'Woods'},
+ {id:'5W',name:'5 Wood',yd:207,loft:21,roll:15,spread:11.6,skill:'Woods'},
+ {id:'4H',name:'4 Hybrid',yd:190,loft:25,roll:12,spread:10.3,skill:'Woods'},
+ {id:'4I',name:'4 Iron',yd:181,loft:25,roll:12,spread:9.7,skill:'Irons'},
+ {id:'5I',name:'5 Iron',yd:171,loft:28,roll:10,spread:9,skill:'Irons'},
+ {id:'6I',name:'6 Iron',yd:160,loft:31,roll:9,spread:8.3,skill:'Irons'},
+ {id:'7I',name:'7 Iron',yd:150,loft:35,roll:8,spread:7.5,skill:'Irons'},
+ {id:'8I',name:'8 Iron',yd:138,loft:39,roll:6,spread:6.8,skill:'Irons'},
+ {id:'9I',name:'9 Iron',yd:124,loft:43,roll:5,spread:6.2,skill:'Irons'},
+ {id:'PW',name:'Pitching Wedge',yd:109,loft:47,roll:4,spread:5.35,skill:'Wedges'},
+ {id:'GW',name:'Gap Wedge',yd:91,loft:51,roll:3,spread:4.55,skill:'Wedges'},
+ {id:'SW',name:'Sand Wedge',yd:72,loft:56,roll:2,spread:3.85,skill:'Wedges'},
+ {id:'LW',name:'Lob Wedge',yd:54,loft:60,roll:1.8,spread:3.1,skill:'Wedges'},
  {id:'PT',name:'Putter',yd:34,loft:0,roll:0,spread:.37,skill:'Putting'}
 ];
 export const SKILLS=['Strength','Driving','Woods','Irons','Wedges','Recovery','Putting'];
@@ -38,6 +38,7 @@ const skill=(profile,key)=>profile?.levels?.[key]??level(profile?.xp?.[key]);
 const playable=p=>!unplayable(p);
 const shortPutt=.38;
 export const PUTT_CUP_RADIUS=.34;
+export const SHOT_CUP_RADIUS=.29;
 const PUTT_SWAY_PERIOD=1600;
 const MAX_PUTT_ROLL_PAST=7;
 
@@ -70,7 +71,7 @@ export function recommendation(course,hole,ball,weather,profile,strokeCount=0){
   return {club,angle,power:club==='PT'?clamp(d/(BAG.at(-1).yd*green),.02,1):clamp((carry-(d<200?clubById(club).roll*.48:0))/max,.07,1),target};
 }
 
-export function preview(course,ball,id,angle,power,weather,profile,cup=null){
+export function preview(course,ball,id,angle,power,weather,profile,cup=null,showTreeRisk=false){
   const c=clubById(id), lie=surface(course,ball), p=clamp(power,0,1), putt=id==='PT';
   if(putt){
     const carry=c.yd*p*(weather.greenSpeed||1)*(lie==='green'?1:lie==='fair'?.64:.33);
@@ -89,13 +90,75 @@ export function preview(course,ball,id,angle,power,weather,profile,cup=null){
   const nominal=at(ball,angle,flat);
   const deltaH=height(course,nominal)-height(course,ball);
   const carry=Math.max(0,flat-clamp(deltaH*1.18,-flat*.14,flat*.19)-launchGrade*flat*.22);
-  const air=clamp((c.loft/42+.28)*Math.sqrt(p),0,1.65);
+  const z=Math.max(.4,Math.min(33,carry*(.10+c.loft*.0045)));
+  const air=Math.sqrt(z/30)*(.65+c.loft*.019);
   const landing=at(ball,angle,carry);
-  landing[0]+=weather.x*air*2.0; landing[1]+=weather.y*air*2.0;
-  const baseline=(.55+c.spread*(.21*p+.98*p*p))*variance*(1.18-control*.0072)*(1+Math.abs(launchGrade)*1.9+weather.speed*.017)/(variance>1.1?.80+recovery*.005:1);
-  const radius=baseline*(1+.8*p**6);
-  const roll=c.roll*p*p*(LIES[surface(course,landing)]?.[2]||0)*(weather.wet?.67:1);
-  return {club:c,lie,carry,radius,landing,rollEnd:at(landing,angle,roll),roll,putt:false,z:Math.max(.4,carry*Math.sin(c.loft*Math.PI/180)*.34)};
+  landing[0]+=weather.x*air*.92; landing[1]+=weather.y*air*.92;
+  const tempo=.05*Math.pow(c.yd/54,1.9)*(1-p)*Math.min(1,p/.12);
+  const baseline=(.20+c.spread*(tempo+.21*p+.92*p*p))*variance*(1.18-control*.0072)*(1+Math.abs(launchGrade)*1.9+weather.speed*.012)/(variance>1.1?.80+recovery*.005:1);
+  const radius=p?baseline*(1+.88*p**10):0;
+  const runout=c.roll*p*p*LIES[surface(course,landing)][2]*(weather.wet?.65:1);
+  const ground=cup?rollShot(course,ball,landing,runout,cup):null;
+  const plan={club:c,lie,carry,radius,landing,rollEnd:ground?.finish??at(landing,angle,runout),runout,rollPath:ground?.points,holed:ground?.holed,putt:false,z};
+  if(showTreeRisk){
+    const nominal=traceFlight(course,ball,landing,z,true);
+    plan.flight=nominal.points;
+    plan.treeRisk=Math.max(nominal.impact?5:0,estimateTreeRisk(course,ball,plan));
+    if(nominal.impact){plan.rollPath=[];plan.holed=false;}
+  }
+  return plan;
+}
+
+// The preview and the shot share the same terrain-relative height and obstruction checks.
+function traceFlight(course,start,landing,apex,record=false){
+  const d=distance(start,landing), steps=Math.max(1,Math.ceil(d/2.15));
+  const fromHeight=height(course,start), toHeight=height(course,landing);
+  const points=record?[{p:start,z:0}]:null;
+  const origin=d>2?obstruction(course,start,0):null;
+  for(let j=1;j<=steps;j++){
+    const t=j/steps, p=mix(start,landing,t);
+    const z=Math.max(0,4*apex*t*(1-t)+fromHeight+(toHeight-fromHeight)*t-height(course,p));
+    points?.push({p,z});
+    const impact=d>2&&obstruction(course,p,z,true);
+    // Give a golfer playing from under a branch room to swing away from its trunk.
+    if(impact&&!(origin?.p===impact.p&&j*2.15<4&&distance(p,impact.p)>distance(start,impact.p)))return {impact,p,points};
+  }
+  return {impact:null,p:landing,points};
+}
+
+function estimateTreeRisk(course,ball,plan){
+  if(!course.objects.length||plan.carry<2)return 0;
+  const random=rng(5421), count=16;
+  let hits=0;
+  for(let i=0;i<count;i++){
+    const target=dispersedLanding(plan,random);
+    if(traceFlight(course,ball,target,plan.z*(.85+random()*.30)).impact)hits++;
+  }
+  return hits===count?100:Math.round(hits/count*20)*5;
+}
+
+function dispersedLanding(plan,random){
+  const offset=(random()+random()+random())/3;
+  return at(plan.landing,random()*Math.PI*2,plan.radius*offset);
+}
+
+function rollShot(course,from,landing,runout,cup,hitObstacle=false){
+  const points=[landing];
+  let finish=landing;
+  const drop=()=>({finish:cup,points:[...points,cup],holed:true});
+  if(distance(landing,cup)<=SHOT_CUP_RADIUS&&surface(course,landing)==='green')return drop();
+  const dir=angleTo(from,landing), n=Math.ceil(runout);
+  let vx=Math.cos(dir),vy=Math.sin(dir);
+  for(let j=0;j<n&&!unplayable(surface(course,finish));j++){
+    const [gx,gy]=slope(course,finish);
+    vx-=gx*.12;vy-=gy*.12;
+    const m=Math.hypot(vx,vy)||1, step=Math.min(1,runout-j)*Math.min(1.6,LIES[surface(course,finish)][2]+.34);
+    const next=[finish[0]+vx/m*step,finish[1]+vy/m*step];
+    if(obstruction(course,next,.35)&&!hitObstacle)break;
+    if(segmentDistance(cup[0],cup[1],finish,next)<=SHOT_CUP_RADIUS)return drop();
+    finish=next;points.push(finish);
+  }
+  return {finish,points,holed:false};
 }
 
 function puttTrace(course,start,angle,length,cup,lie){
@@ -131,45 +194,26 @@ function playableRelief(course,origin,from,tee){
   return playable(surface(course,from))?from:tee;
 }
 export function solveShot(course,hole,ball,id,angle,power,weather,profile,seed){
-  const p=preview(course,ball,id,angle,power,weather,profile,hole.cup);
-  let landing=p.landing,finish,points=[],flight=[],roll=[],holed=p.holed??false,tree=false,penalty=0,hazard='';
+  const p=preview(course,ball,id,angle,power,weather,profile,id==='PT'?hole.cup:null);
+  let landing=p.landing,finish,points=[],flight=[],roll=[],holed=p.holed??false,impact='',penalty=0,hazard='';
   if(p.putt){
     points=p.path;roll=p.path;finish=p.landing;
   }else{
     const random=rng(hash(seed));
-    const r=(random()+random()+random())/3, a=random()*Math.PI*2;
-    landing=at(p.landing,a,p.radius*r);
-    const steps=Math.max(21,Math.ceil(distance(ball,landing)/5));
-    for(let j=0;j<=steps;j++){
-      const t=j/steps, spot=mix(ball,landing,t);
-      const z=Math.max(0,4*p.z*t*(1-t)+(height(course,ball)-height(course,spot))*.7*Math.sin(Math.PI*t));
-      if(j>1&&obstruction(course,spot,z)){
-        landing=spot;tree=true;flight.push({p:spot,z});break;
-      }
-      flight.push({p:spot,z});
-    }
-    finish=landing;roll=[landing];
-    const lie=surface(course,landing);
-    const initial=tree?2:p.club.roll*power*power*LIES[lie][2]*(weather.wet?.65:1);
-    const dir=angleTo(ball,landing), n=Math.ceil(initial);
-    let vx=Math.cos(dir),vy=Math.sin(dir);
-    for(let j=0;j<n&&!unplayable(surface(course,finish));j++){
-      const [gx,gy]=slope(course,finish);
-      vx-=gx*.12;vy-=gy*.12;
-      const m=Math.hypot(vx,vy)||1, step=Math.min(1,initial-j)*Math.min(1.6,LIES[surface(course,finish)][2]+.34);
-      const next=[finish[0]+vx/m*step,finish[1]+vy/m*step];
-      if(obstruction(course,next,.7)&&!tree)break;
-      finish=next;roll.push(finish);
-      if(distance(finish,hole.cup)<.26&&initial-j<4){holed=true;finish=hole.cup;roll.push(finish);break;}
-    }
-    if(distance(finish,hole.cup)<.27&&!unplayable(surface(course,finish))){holed=true;finish=hole.cup;}
+    const target=dispersedLanding(p,random);
+    const trace=traceFlight(course,ball,target,p.z*(.85+random()*.30),true);
+    landing=trace.p;impact=trace.impact?.kind||'';flight=trace.points;
+    const runout=impact?1.8:p.club.roll*clamp(power,0,1)**2*LIES[surface(course,landing)][2]*(weather.wet?.65:1);
+    const ground=rollShot(course,ball,landing,runout,hole.cup,!!impact);
+    finish=ground.finish;roll=ground.points;holed=ground.holed;
   }
   const rest=surface(course,finish);
   if(!holed&&unplayable(rest)){
     penalty=1;hazard=rest==='ob'?'Out of bounds · stroke and distance':'Water hazard · relief';
     finish=rest==='ob'?ball:playableRelief(course,finish,ball,hole.tee);
   }
-  return {...p,landing,finish,flight,roll,points,holed,tree,penalty,hazard,finalLie:surface(course,finish),distance:distance(ball,finish)};
+  const tree=['oak','pine','palm','bloom','cypress'].includes(impact);
+  return {...p,landing,finish,flight,roll,points,holed,impact,tree,penalty,hazard,landingLie:surface(course,landing),finalLie:surface(course,finish),distance:distance(ball,finish)};
 }
 
 export const activeHole=(round,course)=>course.holes.find(h=>h.id===round.order[round.index]);

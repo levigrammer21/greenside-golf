@@ -1,8 +1,8 @@
-import {STARTERS,BUILT_INS,STYLES,distance,holeProblem} from './courses.mjs?v=1.1.2';
-import {newRound,relative,summarize,SKILLS,level,BAG} from './golf.mjs?v=1.1.2';
-import {overview} from './render.mjs?v=1.1.2';
-import {handicapFor,humanError,VERSION,defaultOutfit,layoutId,boardId} from './store.mjs?v=1.1.2';
-import {$,$$,btn,esc,heading,icon,htmlTable,modal,working,toast,listen,stats,scoreCard,formatDate,yd,pct,avg} from './ui.mjs?v=1.1.2';
+import {STARTERS,BUILT_INS,STYLES,distance,holeProblem} from './courses.mjs?v=1.2.0';
+import {newRound,relative,summarize,SKILLS,level,BAG} from './golf.mjs?v=1.2.0';
+import {overview} from './render.mjs?v=1.2.0';
+import {handicapFor,humanError,VERSION,defaultOutfit,layoutId,boardId} from './store.mjs?v=1.2.0';
+import {$,$$,btn,esc,heading,icon,htmlTable,modal,working,toast,listen,stats,scoreCard,formatDate,yd,pct,avg} from './ui.mjs?v=1.2.0';
 
 export const hero=(head,copy,buttons='',tag='Greenside Golf')=>'<section class="hero"><img class="art" src="./img/lakeside-hero.webp" alt="">'+
  '<div class="hero-copy"><span class="eyebrow">'+esc(tag)+'</span><h1>'+head+'</h1>'+(copy?'<p>'+esc(copy)+'</p>':'')+
@@ -41,7 +41,7 @@ export function setupClub(ctx){
   function hub(){
     host.innerHTML='<div class="flow">'+hero('The Rec Club','Choose a game and head out to play.','','The Rec Club')+
       '<section><div class="section-head"><div><h2>Games</h2></div></div><div class="course-grid club-game-grid">'+
-      '<button class="course-tile" data-go="home"><img src="./img/lakeside.webp" alt="" class="tile-art"><div class="tile-body"><h3>Greenside Golf</h3><span class="tiny">Play Lakeside, build courses, and compete</span></div></button>'+
+      '<button class="course-tile" data-go="home"><img src="./img/lakeside.webp" alt="" class="tile-art"><div class="tile-body"><h3>Greenside Golf</h3><span class="tiny">Play 3 courses, build your own, and compete</span></div></button>'+
       '<button class="course-tile bb-tile" data-go="garden"><img src="./img/backyard-bounty.webp" alt="" class="tile-art"><div class="tile-body"><h3>Backyard Bounty</h3><span class="tiny">Grow unusual crops, breed seeds, and hatch pets</span></div></button>'+
       '</div></section></div>';
   }
@@ -51,7 +51,7 @@ export function setupClub(ctx){
     const resume=rounds.find(r=>r.mode!=='practice'&&!r.complete&&!r.dismissed);
     host.innerHTML='<div class="flow">'+hero('Lakeside<br>Country Club','Eighteen holes from the clubhouse through the pine ridges and back along the lake.',
       link('Play golf','play','flag','gold')+(resume?btn('Resume round','resume-home',{style:'ghost',icon:'clock'}):link('My courses','workshop','brush','ghost')))+
-      '<section><div class="section-head"><div><h2>Explore the property</h2></div>'+link('Explore','explore','right','mini')+'</div><div class="course-grid single-course">'+STARTERS.map(tile).join('')+'</div></section>'+
+      '<section><div class="section-head"><div><h2>Greenside courses</h2></div>'+link('Explore','explore','right','mini')+'</div><div class="course-grid starter-courses">'+STARTERS.map(tile).join('')+'</div></section>'+
       '<section><div class="section-head"><div><h2>The clubhouse</h2></div></div><div class="three-col">'+
       jump('cup','Pro Career','Season calendar and majors','career')+jump('people','Multiplayer','A shared tour with friends','multi')+
       jump('flag','Leagues','Run your own season','leagues')+jump('person','My Golfer','Skills and outfits','golfer')+
@@ -71,7 +71,7 @@ export function setupClub(ctx){
     host.innerHTML=heading('Play Golf','Choose a course for an exhibition round or return to a saved scorecard.')+
       '<div class="flow">'+(open.length?panel('Saved rounds',open.map(x=>'<div class="list-row"><div><b>'+esc(x.courseName)+'</b><div class="tiny muted">'+esc(x.mode)+' · Hole '+(x.index+1)+' of '+x.order.length+'</div></div>'+
       '<div class="group"><button class="button mini" data-resume="'+esc(x.id)+'">Resume</button><button class="button mini danger" data-dismiss="'+esc(x.id)+'">Retire</button></div></div>').join('')):'')+
-      '<section><div class="section-head"><div><h2>Featured course</h2></div>'+link('Find a course','explore','map','mini')+'</div><div class="course-grid single-course">'+STARTERS.map(tile).join('')+'</div></section></div>';
+      '<section><div class="section-head"><div><h2>Greenside courses</h2></div>'+link('Find a course','explore','map','mini')+'</div><div class="course-grid starter-courses">'+STARTERS.map(tile).join('')+'</div></section></div>';
     bindTiles();
     $$('[data-resume]').forEach(b=>b.onclick=()=>working(b,()=>resumeRound(open.find(x=>x.id===b.dataset.resume))));
     $$('[data-dismiss]').forEach(b=>b.onclick=()=>{
@@ -82,9 +82,9 @@ export function setupClub(ctx){
   }
   async function explore(){
     const route='explore';
-    host.innerHTML=heading('Explore Courses','Explore Lakeside, find a friend’s property, or browse featured tour courses.')+
+    host.innerHTML=heading('Explore Courses','Browse Greenside’s courses or find a friend’s property.')+
       '<div class="flow"><div class="group">'+link('My Courses','workshop','brush','primary')+'</div><section class="panel stack"><h3>Find a friend’s course</h3><form id="find-course" class="inline-form"><label>Course code<input name="code" required placeholder="Enter course code" maxlength="28" autocapitalize="characters"></label><button class="button primary">Find course</button></form></section>'+
-      '<section><div class="section-head"><div><h2>Featured course</h2></div></div><div class="course-grid single-course">'+STARTERS.map(tile).join('')+'</div></section>'+
+      '<section><div class="section-head"><div><h2>Greenside courses</h2></div></div><div class="course-grid starter-courses">'+STARTERS.map(tile).join('')+'</div></section>'+
       '<section id="favorites"></section><section id="featured"></section></div>';
     $('#find-course').onsubmit=e=>{
       e.preventDefault();const form=e.currentTarget,key=String(new FormData(form).get('code')).trim();
@@ -118,7 +118,7 @@ export function setupClub(ctx){
       (c.holes.length===18?btn('Play 18 holes','start-full',{style:'primary',icon:'flag'})+btn('Back nine','start-back',{style:'mini'}):'')+
       btn(favor?'Favorited':'Favorite','favorite-course',{style:favor?'selected':'',icon:'star'})+
       (!c.starter?btn('Copy code','share-course',{icon:'right'}):'')+'</div>'+
-      '<div class="'+(c.id==='lakeside'?'flow':'two-col')+'"><section class="panel map-panel"><canvas class="course-map'+(c.id==='lakeside'?' lakeside-map':'')+'" id="course-preview" aria-label="Course map"></canvas>'+
+      '<div class="'+(STARTERS.includes(c)?'flow':'two-col')+'"><section class="panel map-panel"><canvas class="course-map'+(STARTERS.includes(c)?' lakeside-map':'')+'" id="course-preview" aria-label="Course map"></canvas>'+
       '<div class="stack map-controls"><div class="spread"><b id="course-spot">Property overview</b>'+btn('Overview','overview-course',{style:'mini',icon:'map'})+'</div>'+
       '<div class="hole-pills">'+c.holes.map((h,i)=>'<button aria-label="Preview hole '+(i+1)+'" data-hole="'+i+'">'+(i+1)+'</button>').join('')+'</div></div></section>'+
       '<section class="panel stack"><div class="spread"><h3>Course scorecard</h3><span class="pill">'+esc(c.starter?'Starter layout':'Code '+id)+'</span></div>'+
@@ -376,7 +376,7 @@ export function setupClub(ctx){
       '<div class="flow">'+panel('Account','<div class="list-row"><div><b>'+esc(store.user.name)+'</b><p class="muted tiny">'+
       esc(store.identity.email|| (store.offline?'Local practice profile':'Signed-in golfer'))+'</p></div>'+
       btn(store.offline?'Return to sign-in':'Sign out','signout',{style:'mini'})+'</div>')+
-      panel('Game','<div class="list-row"><div><b>Sound effects</b><div class="muted tiny">Swing, landing and cup</div></div><label class="row"><input id="sound-toggle" type="checkbox" '+(store.user.sound?'checked':'')+'> On</label></div>'+
+      panel('Game','<div class="list-row"><div><b>Sound effects</b><div class="muted tiny">Club strikes, hazards and the cup</div></div><label class="row"><input id="sound-toggle" type="checkbox" '+(store.user.sound?'checked':'')+'> On</label></div>'+
       '<div class="list-row"><b>Version</b><span class="pill">'+VERSION+'</span></div>'+
       '<div class="list-row"><b>Saved data</b><span id="settings-sync" class="muted small">'+esc(ctx.status())+'</span></div>'+
       '<div class="group">'+(!store.offline?btn('Sync now','sync-now',{style:'mini'}):'')+link('Sports hub','hub','grid','mini')+'</div>')+'</div>';

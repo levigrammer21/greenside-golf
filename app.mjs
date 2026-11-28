@@ -1,11 +1,11 @@
-import {Store,VERSION,humanError} from './store.mjs?v=1.1.2';
-import {newRound} from './golf.mjs?v=1.1.2';
-import {surface} from './courses.mjs?v=1.1.2';
-import {mountGame} from './play.mjs?v=1.1.2';
-import {mountEditor} from './editor.mjs?v=1.1.2';
-import {setupClub,hero} from './club.mjs?v=1.2.0';
-import {setupCompetition} from './competition.mjs?v=1.1.2';
-import {$,btn,icon,esc,routeButton,toast,listen,working,heading} from './ui.mjs?v=1.1.2';
+import {Store,VERSION,humanError} from './store.mjs?v=1.2.0';
+import {newRound} from './golf.mjs?v=1.2.0';
+import {surface} from './courses.mjs?v=1.2.0';
+import {mountGame} from './play.mjs?v=1.2.0';
+import {mountEditor} from './editor.mjs?v=1.2.0';
+import {setupClub,hero} from './club.mjs?v=1.3.0';
+import {setupCompetition} from './competition.mjs?v=1.2.0';
+import {$,btn,icon,esc,routeButton,toast,listen,working,heading} from './ui.mjs?v=1.2.0';
 
 const host=$('#app'), top=$('#top'), bottom=$('#bottom');
 const GARDEN_HASH='#backyard-bounty';
@@ -72,7 +72,7 @@ async function go(route){
     if(route==='auth'){drawAuth();return;}
     if(route==='profile'){drawProfile();return;}
     if(route==='garden'){
-      const {mountGarden}=await import('./garden.mjs?v=1.1.0');
+      const {mountGarden}=await import('./garden.mjs?v=1.3.0');
       if(stamp!==t)return;
       const unmount=await mountGarden(host,{store,active:()=>stamp===t,go});
       if(stamp===t)cleanup=unmount;

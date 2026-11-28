@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {STARTERS,BUILT_INS,blankCourse,competitiveCategory,publishLayout,holeProblem,distance,invalidate,surface} from './courses.mjs?v=1.1.2';
-import {BAG,PUTT_CUP_RADIUS,puttSway,preview,solveShot,weatherFor,newRound,takeShot,nextHole,summarize,level,earnedXP,relief} from './golf.mjs?v=1.1.2';
-import {NPCS,CALENDAR,npcRound,makeCompetition,startSeason,startEvent,addMember,ifReadyNpc,postResult,canPlay,
-  competitionKey,advanceEvent,standings,stablePoints,matchup,scrambleKey,submitCandidate,scrambleState,continuationForCut} from './tour.mjs?v=1.1.2';
+import {STARTERS,BUILT_INS,blankCourse,competitiveCategory,publishLayout,holeProblem,distance,invalidate,surface,mix} from './courses.mjs?v=1.2.0';
+import {BAG,PUTT_CUP_RADIUS,SHOT_CUP_RADIUS,puttSway,preview,solveShot,weatherFor,newRound,takeShot,nextHole,summarize,level,earnedXP,relief} from './golf.mjs?v=1.2.0';
+import {NPCS,CALENDAR,npcRound,makeCompetition,startSeason,startEvent,pickCourse,addMember,ifReadyNpc,postResult,canPlay,
+  competitionKey,advanceEvent,standings,stablePoints,matchup,scrambleKey,submitCandidate,scrambleState,continuationForCut} from './tour.mjs?v=1.2.0';
 const start=STARTERS[0], field=BUILT_INS.find(c=>c.id==='sawgrass');
 const u=id=>({id,name:id,npc:false,handicap:0}), golf=(type='solo',format='stroke',extras={})=>
   makeCompetition({id:'TEST'+type+format,owner:'a',user:u('a'),name:'Test Club',type,format,championship:false,...extras});
@@ -17,10 +17,11 @@ const tiny=(count,theme='magnolia')=>{
   }
   c.version='1';c.category=competitiveCategory(c);return c;
 };
-test('One connected Lakeside layout, archived courses and deterministic play',()=>{
-  assert.equal(STARTERS.length,1);assert.equal(BUILT_INS.length,5);
-  assert.equal(start.id,'lakeside');
-  assert.ok(start.holes.every((h,i)=>distance(h.cup,start.holes[(i+1)%18].tee)<160));
+test('Three connected starter layouts, archived courses and deterministic play',()=>{
+  assert.deepEqual(STARTERS.map(c=>c.id),['lakeside','cypress-coast','aurora-links']);
+  assert.equal(BUILT_INS.length,7);
+  for(const c of STARTERS)assert.ok(c.holes.every((h,i)=>distance(h.cup,c.holes[(i+1)%18].tee)<160));
+  assert.deepEqual([0,1,2].map(eventIndex=>pickCourse({...golf(),eventIndex}).id),STARTERS.map(c=>c.id));
   assert.ok(start.holes.some(h=>h.dist>530));
   for(const c of BUILT_INS){
     assert.equal(c.holes.length,18);
@@ -37,6 +38,35 @@ test('One connected Lakeside layout, archived courses and deterministic play',()
     assert.ok(card.every((n,i)=>n>=1&&n<c.holes[i].par+6));
     assert.deepEqual(card,npcRound(c,c.holes.map(h=>h.id),NPCS[0],weatherFor(c,'test'),'test'));
   }
+});
+test('Normal shots use the swept roll and pitches give wedges a real advantage',()=>{
+  const c=blankCourse('pitch','Pitch test'), tee=[200,500], cup=[232,500];
+  c.paint.push({type:'fair',pts:[tee,[500,500]],r:35},{type:'green',pts:[cup],r:12},
+    {type:'green',pts:[[260,500],[480,500]],r:16});
+  const long=solveShot(c,{tee,cup:[500,500]},tee,'D',0,1,fairWeather,profile,'swept');
+  const crossed=mix(long.roll[2],long.roll[3],.5);
+  assert.ok(long.roll.length>10&&distance(crossed,long.roll[2])>SHOT_CUP_RADIUS);
+  const holed=solveShot(c,{tee,cup:crossed},tee,'D',0,1,fairWeather,profile,'swept');
+  assert.equal(holed.holed,true);
+  assert.deepEqual(holed.finish,crossed);
+  const underFlight=long.flight[Math.floor(long.flight.length/2)].p;
+  c.paint.push({type:'green',pts:[underFlight],r:2});invalidate(c);
+  assert.equal(solveShot(c,{tee,cup:underFlight},tee,'D',0,1,fairWeather,profile,'swept').holed,false);
+  for(const [a,b] of BAG.slice(0,-2).map((club,i)=>[club,BAG[i+1]])){
+    assert.ok(preview(c,tee,a.id,0,1,fairWeather,profile).radius>preview(c,tee,b.id,0,1,fairWeather,profile).radius);
+  }
+  const h={tee,cup}, pitch=preview(c,tee,'LW',0,.609,fairWeather,profile,cup), bunt=preview(c,tee,'D',0,.145,fairWeather,profile,cup);
+  assert.ok(pitch.radius<bunt.radius/4);
+  const makes=Array.from({length:80},(_,i)=>solveShot(c,h,tee,'LW',0,.609,fairWeather,profile,'pitch'+i)).filter(s=>s.holed).length;
+  assert.ok(makes>0&&makes<32,'a deliberate wedge line sometimes holes out');
+});
+test('Lakeside 18 driver can clear the trees and has an estimated risk for the tougher line',()=>{
+  const h=start.holes[17], direct=Math.atan2(h.cup[1]-h.tee[1],h.cup[0]-h.tee[0]), aim=direct-.45;
+  const guide=preview(start,h.tee,'D',aim,1,fairWeather,profile,h.cup,true);
+  assert.ok(guide.treeRisk>0&&guide.treeRisk<100);
+  const shots=Array.from({length:40},(_,i)=>solveShot(start,h,h.tee,'D',aim,1,fairWeather,profile,'L'+i));
+  assert.ok(shots.some(s=>s.tree));
+  assert.ok(shots.filter(s=>!s.tree&&s.distance>220).length>=20);
 });
 test('Course publication counts, selected order and immutable gameplay category',()=>{
   assert.throws(()=>publishLayout(tiny(8)));

@@ -53,6 +53,10 @@ body.immersive #app{padding-top:12px;padding-bottom:8px;max-width:1350px}body.im
 .single-course .course-tile{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(190px,1fr);align-items:center}
 .single-course .tile-art{height:235px;object-fit:cover}
 .single-course .tile-body{padding:20px}.single-course .tile-body h3{font-size:26px}
+.course-grid.starter-courses{grid-template-columns:repeat(3,minmax(0,1fr))}
+.starter-courses .tile-art{height:clamp(94px,17vw,198px)}
+.tree-risk{color:#8b441f}
+@media(max-width:540px){.course-grid.starter-courses{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .lakeside-map{height:clamp(290px,56vw,560px)}
 
 .editbar{display:grid;gap:7px;padding:8px;background:#fdfcf4;border:1px solid var(--line);border-radius:12px}.editbar .tool-row{display:flex;gap:5px;align-items:center;overflow:auto;padding:1px 1px 2px}.editbar .tool-row>*{flex:none}.editbar select{min-height:36px;font-size:12px}.editbar input[type=range]{width:92px}.editbar .edit-slider{display:flex;align-items:center;gap:5px;font-size:11px}.terrain-dot{width:12px;height:12px;border-radius:50%;border:1px solid #0002;display:inline-block}

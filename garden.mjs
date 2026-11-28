@@ -5,7 +5,7 @@ import {
 } from './garden-core.mjs?v=1.1.0';
 import {GardenStore} from './garden-store.mjs?v=1.1.0';
 import {mountMap, petPortrait, PET_COATS} from './garden-map.mjs?v=1.1.0';
-import {esc, icon, toast, modal} from './ui.mjs?v=1.1.2';
+import {esc, icon, toast, modal} from './ui.mjs?v=1.2.0';
 
 const TABS=[
   ['garden','Garden','map'],['shop','Seed Shed','bag'],['market','Farm Stand','coins'],

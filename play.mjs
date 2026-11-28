@@ -1,7 +1,7 @@
-import {BAG,clubById,preview,puttSway,recommendation,activeHole,takeShot,relief,pickup,nextHole,relative,summarize} from './golf.mjs?v=1.1.2';
-import {View,gameOverlay,courseMapOverlay,golferPosition,airbornePoint} from './render.mjs?v=1.1.2';
-import {distance,clamp,mix,height,surface,TYPES} from './courses.mjs?v=1.1.2';
-import { $,btn,esc,modal,scoreCard,sound,toast,stats,yd,working } from './ui.mjs?v=1.1.2';
+import {BAG,clubById,preview,puttSway,recommendation,activeHole,takeShot,relief,pickup,nextHole,relative,summarize} from './golf.mjs?v=1.2.0';
+import {View,gameOverlay,courseMapOverlay,golferPosition,airbornePoint} from './render.mjs?v=1.2.0';
+import {distance,clamp,mix,height,surface,TYPES} from './courses.mjs?v=1.2.0';
+import { $,btn,esc,modal,scoreCard,sound,toast,stats,yd,working } from './ui.mjs?v=1.2.0';
 
 export function mountGame(container,{course,round,profile,outfit,audio,save,onComplete,onBack,onScramble}){
   const first=activeHole(round,course);
@@ -29,7 +29,7 @@ export function mountGame(container,{course,round,profile,outfit,audio,save,onCo
       const s=animation.result, flight=s.flight, roll=s.roll;
       let source, fraction;
       if(flight.length&&age<animation.flightMs){
-        source=flight;fraction=clamp((age-85)/animation.flightMs,0,1);
+        source=flight;fraction=clamp((age-65)/(animation.flightMs-65),0,1);
         const step=fraction*(source.length-1),k=Math.floor(step),n=Math.min(k+1,source.length-1);
         animation.position=mix(source[k].p,source[n].p,step-k);
         animation.z=source[k].z+(source[n].z-source[k].z)*(step-k);
@@ -37,7 +37,8 @@ export function mountGame(container,{course,round,profile,outfit,audio,save,onCo
         source=roll;fraction=clamp((age-animation.flightMs)/animation.rollMs,0,1);
         const step=(1-(1-fraction)**1.65)*(source.length-1),k=Math.floor(step),n=Math.min(k+1,source.length-1);
         animation.position=mix(source[k]||s.landing,source[n]||s.landing,step-k);
-        animation.z=s.putt?0:Math.abs(Math.sin(fraction*16))*((1-fraction)**3)*2.4;
+        animation.z=s.putt?0:s.impact?(flight.at(-1)?.z||0)*(1-fraction)**3:
+          Math.abs(Math.sin(fraction*16))*((1-fraction)**3)*(s.landingLie==='green'?.8:1.8);
       }
       if(animation.trace.length<70&&age-animation.lastTrace>28){
         animation.trace.push(airbornePoint(v,animation.position,animation.z));animation.lastTrace=age;
@@ -47,7 +48,8 @@ export function mountGame(container,{course,round,profile,outfit,audio,save,onCo
         v.set(animation.position[0],animation.position[1],v.goal.z);
       }
       if(!animation.landed&&age>=animation.flightMs&&flight.length){
-        animation.landed=true;sound(s.hazard.includes('Water')?'water':s.finalLie==='sand'?'sand':'land',audio);
+        animation.landed=true;
+        sound(s.tree?'tree':s.impact?'rock':s.landingLie==='water'?'water':s.landingLie==='sand'?'sand':s.landingLie==='green'?'green':'land',audio);
       }
       if(age>animation.flightMs+animation.rollMs+70){
         finishAnimation(s);
@@ -86,7 +88,7 @@ export function mountGame(container,{course,round,profile,outfit,audio,save,onCo
     view.set(ball[0]-ox,ball[1]-oy,z,instant);
   }
   function aimPreview(angle,power){
-    return preview(course,round.ball,club,angle,power,round.conditions,profile,hole.cup);
+    return preview(course,round.ball,club,angle,power,round.conditions,profile,hole.cup,true);
   }
   function puttRelease(now){
     const since=pull?.since??keyboardSince??now;
@@ -114,7 +116,8 @@ export function mountGame(container,{course,round,profile,outfit,audio,save,onCo
     const tap=club==='PT'&&d<=.38;
     const msg=$('#swing-info');
     if(viewingMap)msg.textContent='Course map · Drag to pan';
-    else if(plan)msg.innerHTML='<b>'+Math.round(power*100)+'%</b> · '+(plan.putt?(plan.carry*3).toFixed(1)+' ft roll':yd(plan.carry)+' carry');
+    else if(plan)msg.innerHTML='<b>'+Math.round(power*100)+'%</b> · '+(plan.putt?(plan.carry*3).toFixed(1)+' ft roll':yd(plan.carry)+' carry')+
+      (plan.treeRisk?' · <b class="tree-risk">'+plan.treeRisk+'% '+(course.theme==='arctic'?'obstacle':'tree')+' risk</b>':!plan.putt&&plan.holed?' · On cup line':'');
     else if(tap)msg.textContent='Tap your golfer to putt';
     else msg.textContent=club==='PT'?'Pull back and time the release':'Pull back from your golfer';
   }
@@ -269,7 +272,8 @@ export function mountGame(container,{course,round,profile,outfit,audio,save,onCo
     if(committing||animation||round.pending||dead)return;
     committing=true;
     const from=round.ball,previous=structuredClone(round);
-    sound('swing',audio);
+    const group=clubById(club).skill;
+    sound(club==='PT'?'putt':group==='Driving'||group==='Woods'?'drive':group==='Wedges'?'wedge':'iron',audio);
     try{
       const {result,shot}=takeShot(round,course,club,timing?.angle??aim,timing?.power??power,profile);
       if(onScramble)await onScramble({finish:result.finish,holed:result.holed,penalty:result.penalty},shot);
@@ -277,16 +281,18 @@ export function mountGame(container,{course,round,profile,outfit,audio,save,onCo
       if(dead)return;
       const rollMs=result.putt?(distance(from,result.finish)<2?330:590):460;
       animation={from,t:performance.now(),position:from,z:0,trace:[from],lastTrace:0,
-        result,flightMs:result.putt?0:Math.min(1450,530+result.carry*3.3),rollMs,landed:false};
+        result,flightMs:result.putt?0:Math.min(1450,425+distance(from,result.landing)*3.7),rollMs,landed:false};
     }catch(e){Object.assign(round,previous);toast(e.message||'The shot could not be saved.');update();}
     finally{committing=false;}
   }
   function finishAnimation(result){
     animation=null;
     if(result.holed)sound('cup',audio);
+    else if(result.hazard.startsWith('Water')&&result.landingLie!=='water')sound('water',audio);
     if(onScramble){onBack();return;}
     if(round.pending){showHole();return;}
-    resultLabel.innerHTML='<span class="chip">'+esc(result.hazard||(result.tree?'Branches clipped · ':'')+yd(result.distance)+' · '+TYPES[result.finalLie])+'</span>';
+    const hit=result.tree?'Branches clipped · ':result.impact?'Obstacle hit · ':'';
+    resultLabel.innerHTML='<span class="chip">'+esc(result.hazard||hit+yd(result.distance)+' · '+TYPES[result.finalLie])+'</span>';
     setTimeout(()=>{if(!dead&&resultLabel.isConnected)resultLabel.innerHTML='';},3300);
     reset(true);
   }

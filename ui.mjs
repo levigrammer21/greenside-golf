@@ -1,4 +1,4 @@
-import {relative,summarize} from './golf.mjs?v=1.1.2';
+import {relative,summarize} from './golf.mjs?v=1.2.0';
 const glyph={
  flag:'<path d="M5 21V3m0 1h13l-3 4 3 4H5m-3 9h8"/>',
  home:'<path d="M3 11 12 3l9 8v9h-6v-6H9v6H3z"/>',
@@ -60,18 +60,52 @@ export async function working(el,fn,onError=toast){
   try{return await fn();}catch(e){onError(e.message||String(e));}finally{if(el?.isConnected)el.disabled=false;}
 }
 export function listen(sel,event,cb,root=document){const el=$(sel,root);if(el)el.addEventListener(event,cb);return el;}
-export const TONES={
-  swing:[124,.17,'triangle'],land:[109,.09,'sine'],sand:[70,.14,'triangle'],water:[230,.27,'sine'],cup:[670,.19,'triangle']
+const effects={
+  drive:{noise:[[850,.09,.22,0],[3350,.036,.30,.045]],tones:[[226,112,.10,.14,.045],[1370,980,.065,.050,.048]]},
+  iron:{noise:[[1220,.067,.16,0],[2850,.028,.26,.030]],tones:[[640,320,.074,.10,.030]]},
+  wedge:{noise:[[770,.102,.18,0],[1940,.029,.18,.033]],tones:[[390,180,.070,.10,.034]]},
+  putt:{noise:[[2400,.018,.09,0]],tones:[[1150,720,.044,.094,0]]},
+  land:{noise:[[440,.067,.10,0]],tones:[[115,64,.10,.12,0]]},
+  green:{noise:[[1200,.031,.072,0]],tones:[[297,148,.055,.077,0]]},
+  sand:{noise:[[680,.19,.19,0],[1950,.095,.05,.014]]},
+  tree:{noise:[[1470,.17,.18,0],[2900,.23,.072,.027]],tones:[[285,115,.058,.085,0]]},
+  rock:{noise:[[2700,.069,.16,0]],tones:[[750,360,.09,.10,0]]},
+  water:{noise:[[1060,.23,.21,0],[410,.27,.10,.032]],tones:[[282,130,.18,.055,.028],[449,205,.13,.04,.095]]},
+  cup:{noise:[[2450,.043,.09,0]],tones:[[817,610,.072,.13,0],[525,317,.12,.12,.040],[1020,690,.09,.055,.116]]}
 };
-let audio;
+let audio,noiseBuffer;
 export function sound(key,on){
-  if(!on)return;
+  const effect=effects[key];
+  if(!on||!effect)return;
   try{
-    audio||=new (window.AudioContext||window.webkitAudioContext)();
+    const AudioContext=window.AudioContext||window.webkitAudioContext;
+    if(!AudioContext)return;
+    audio||=new AudioContext();
     if(audio.state==='suspended')audio.resume().catch(()=>{});
-    const [hz,len,type]=TONES[key], t=audio.currentTime,o=audio.createOscillator(),g=audio.createGain();
-    o.type=type;o.frequency.setValueAtTime(hz,t);o.frequency.exponentialRampToValueAtTime(key==='cup'?hz*1.47:hz*.41,t+len);
-    g.gain.setValueAtTime(.0002,t);g.gain.exponentialRampToValueAtTime(.12,t+.015);
-    g.gain.exponentialRampToValueAtTime(.0001,t+len);o.connect(g);g.connect(audio.destination);o.start(t);o.stop(t+len);
+    const now=audio.currentTime+.006;
+    function play(source,output,at,length,volume){
+      const gain=audio.createGain(),end=at+length;
+      gain.gain.setValueAtTime(.0001,at);
+      gain.gain.exponentialRampToValueAtTime(volume,at+Math.min(.007,length*.22));
+      gain.gain.exponentialRampToValueAtTime(.0001,end);
+      output.connect(gain);gain.connect(audio.destination);
+      source.start(at);source.stop(end);
+    }
+    if(effect.noise&&!noiseBuffer){
+      noiseBuffer=audio.createBuffer(1,Math.ceil(audio.sampleRate*.35),audio.sampleRate);
+      const samples=noiseBuffer.getChannelData(0);
+      for(let i=0;i<samples.length;i++)samples[i]=Math.random()*2-1;
+    }
+    for(const [frequency,length,volume,delay] of effect.noise||[]){
+      const source=audio.createBufferSource(),filter=audio.createBiquadFilter(),at=now+delay;
+      source.buffer=noiseBuffer;filter.type='bandpass';filter.frequency.value=frequency;filter.Q.value=.65;
+      source.connect(filter);play(source,filter,at,length,volume);
+    }
+    for(const [frequency,end,length,volume,delay] of effect.tones||[]){
+      const source=audio.createOscillator(),at=now+delay;
+      source.frequency.setValueAtTime(frequency,at);
+      source.frequency.exponentialRampToValueAtTime(end,at+length);
+      play(source,source,at,length,volume);
+    }
   }catch{}
 }

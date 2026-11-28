@@ -1,10 +1,10 @@
-import {STARTERS,BUILT_INS,distance,STYLES} from './courses.mjs?v=1.1.2';
-import {relative,newRound,summarize} from './golf.mjs?v=1.1.2';
+import {STARTERS,BUILT_INS,distance,STYLES} from './courses.mjs?v=1.2.0';
+import {relative,newRound,summarize} from './golf.mjs?v=1.2.0';
 import {CALENDAR,makeCompetition,addMember,startSeason,startEvent,pickCourse,eventPlan,advanceEvent,canPlay,
   competitionKey,requiredPlayers,roundIdFor,standings,stablePoints,totalRows,worldRank,matchup,scrambleState,scrambleKey,
-  postResult,ifReadyNpc,continuationForCut,removeMember,submitCandidate} from './tour.mjs?v=1.1.2';
-import {code,handicapFor,humanError} from './store.mjs?v=1.1.2';
-import {$,$$,btn,esc,heading,htmlTable,modal,working,toast,listen,formatDate,stats} from './ui.mjs?v=1.1.2';
+  postResult,ifReadyNpc,continuationForCut,removeMember,submitCandidate} from './tour.mjs?v=1.2.0';
+import {code,handicapFor,humanError} from './store.mjs?v=1.2.0';
+import {$,$$,btn,esc,heading,htmlTable,modal,working,toast,listen,formatDate,stats} from './ui.mjs?v=1.2.0';
 
 const formatNames={stroke:'Stroke play',match:'Match play',stableford:'Stableford',scramble:'Team scramble'};
 const typeNames={solo:'Solo professional career',multi:'Multiplayer career',league:'League'};
