@@ -3,7 +3,7 @@ import {newRound} from './golf.mjs?v=1.2.0';
 import {surface} from './courses.mjs?v=1.2.0';
 import {mountGame} from './play.mjs?v=1.2.0';
 import {mountEditor} from './editor.mjs?v=1.2.0';
-import {setupClub,hero} from './club.mjs?v=1.3.0';
+import {setupClub,hero} from './club.mjs?v=1.4.0';
 import {setupCompetition} from './competition.mjs?v=1.2.0';
 import {$,btn,icon,esc,routeButton,toast,listen,working,heading} from './ui.mjs?v=1.2.0';
 
@@ -45,7 +45,7 @@ function chrome(){
     (ready&&!immersive&&!hub?'<div class="top-nav">'+menu.slice(1).map(([label,key])=>'<button data-go="'+key+'">'+esc(label)+'</button>').join('')+'</div>':'')+
     '<div class="top-right">'+(ready&&!immersive?'<button class="top-icon" aria-label="Notifications" id="alert-button" data-go="notifications">'+icon('bell')+(unread?'<span class="dot"></span>':'')+'</button>'+
       '<button class="top-icon" aria-label="Settings" data-go="settings">'+icon('settings')+'</button>':
-      '<span class="label-tab">v'+(garden?'1.1.0':VERSION)+'</span>')+'</div></div>';
+      '<span class="label-tab">v'+(garden?'2.0.0':VERSION)+'</span>')+'</div></div>';
   bottom.innerHTML=ready&&!hub&&!immersive?menu.map(x=>routeButton(...x)).join(''):'';
   [...top.querySelectorAll('[data-go]'),...bottom.querySelectorAll('[data-go]')].forEach(el=>{
     if(navCurrent(el.dataset.go))el.setAttribute('aria-current','page');
@@ -72,7 +72,7 @@ async function go(route){
     if(route==='auth'){drawAuth();return;}
     if(route==='profile'){drawProfile();return;}
     if(route==='garden'){
-      const {mountGarden}=await import('./garden.mjs?v=1.3.0');
+      const {mountGarden}=await import('./garden.mjs?v=2.0.0');
       if(stamp!==t)return;
       const unmount=await mountGarden(host,{store,active:()=>stamp===t,go});
       if(stamp===t)cleanup=unmount;

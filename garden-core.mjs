@@ -1,75 +1,21 @@
-export const GARDEN_VERSION = '1.1.0';
-export const YARD_LIMIT = 6;
-const MINUTE = 60_000;
-const WINDOW = 12 * MINUTE;
-const DAY = 24 * 60 * MINUTE;
-const WEEK = 7 * DAY;
-const MOD = 4_294_967_296;
-
-export const CROPS = {
-  radish:     { name: 'Cherry Radish',  icon: '🌱', color: '#d85472', family: 'root',  tier: 1, price: 5,   value: 9,   time: 18,   weight: 85,  harvests: 1 },
-  carrot:     { name: 'Honey Carrot',   icon: '🥕', color: '#f2994e', family: 'root',  tier: 1, price: 11,  value: 19,  time: 42,   weight: 180, harvests: 1 },
-  strawberry: { name: 'Strawberry',    icon: '🍓', color: '#e94c58', family: 'berry', tier: 1, price: 32,  value: 24,  time: 72,   weight: 105, harvests: 3 },
-  sunflower:  { name: 'Sunflower',     icon: '🌻', color: '#f4b94d', family: 'bloom', tier: 2, price: 48,  value: 79,  time: 145,  weight: 320, harvests: 1 },
-  squash:     { name: 'Butter Squash', icon: '🍐', color: '#ffc97b', family: 'vine',  tier: 2, price: 63,  value: 67,  time: 180,  weight: 990, harvests: 2 },
-  blueberry:  { name: 'Blueberry',     icon: '🫐', color: '#766ac9', family: 'berry', tier: 3, price: 102, value: 86,  time: 235,  weight: 130, harvests: 3 },
-  pumpkin:    { name: 'Cider Pumpkin', icon: '🎃', color: '#e5793c', family: 'vine',  tier: 3, price: 129, value: 226, time: 350,  weight: 3860,harvests: 1 },
-  peach:      { name: 'Orchard Peach', icon: '🍑', color: '#f2a58a', family: 'tree',  tier: 4, price: 193, value: 160, time: 480,  weight: 475, harvests: 3 },
-  moonbloom:  { name: 'Moonbell',      icon: '🌙', color: '#c7b1f1', family: 'bloom', tier: 4, price: 238, value: 438, time: 530,  weight: 260, harvests: 1, rare: true },
-  frostberry: { name: 'Frostberry',    icon: '❄️', color: '#93d8eb', family: 'berry', tier: 4, price: 286, value: 255, time: 660,  weight: 148, harvests: 3, rare: true },
-  lantern:    { name: 'Lantern Gourd', icon: '🏮', color: '#f6a060', family: 'vine',  tier: 5, price: 388, value: 392, time: 820,  weight: 2850,harvests: 2, rare: true },
-  sunpeach:   { name: 'Sunspun Peach', icon: '☀️', color: '#ffe181', family: 'tree',  tier: 6, price: 540, value: 424, time: 1080, weight: 650, harvests: 3, rare: true },
-  starfruit:  { name: 'Starleaf',      icon: '✦',  color: '#ffdb97', family: 'root',  tier: 7, price: 668, value: 1240,time: 1510, weight: 840, harvests: 1, rare: true }
-};
-
-export const MUTATIONS = {
-  dew:    { name: 'Pearldew',    color: '#abedee', value: 1.55, chance: .27 },
-  vein:   { name: 'Coppervein', color: '#ffd28b', value: 2.8,  chance: .38 },
-  ice:    { name: 'Glassfrost', color: '#bdf2ff', value: 2.4,  chance: .46 },
-  gold:   { name: 'Honeyglow',  color: '#ffdc70', value: 1.9,  chance: .26 },
-  aurora: { name: 'Aurorabloom',color: '#eaa1ff', value: 4.7,  chance: .5 },
-  giant:  { name: 'Colossal',   color: '#fbab8b', value: 2.1,  chance: .055 },
-  mosaic: { name: 'Petalmosaic',color: '#fea4b3', value: 3.15, chance: .039 }
-};
-
-const WEATHER = [
-  { name: 'Sunbreak', icon: '☀', mutation: 'gold' },
-  { name: 'Overcast', icon: '☁', mutation: 'mosaic' },
-  { name: 'Silver Rain', icon: '☂', mutation: 'dew' },
-  { name: 'Golden Hour', icon: '✦', mutation: 'gold' },
-  { name: 'Thunder Shower', icon: 'ϟ', mutation: 'vein' },
-  { name: 'Frostfall', icon: '❄', mutation: 'ice' },
-  { name: 'Aurora Night', icon: '✧', mutation: 'aurora' }
-];
-const WEATHER_ODDS = [0,0,0,0,1,1,2,2,2,3,3,4,4,5,6,2,4,5,3,6];
-export const EGGS = {
-  meadow: { name: 'Meadow Egg', icon: '🥚', color: '#ead4ad', price: 115, time: 105, species: ['bee','rabbit','snail','duck','frog'], odds: [29,28,19,14,10] },
-  creek:  { name: 'Riverstone Egg', icon: '🪺', color: '#89c9c4', price: 285, time: 360, species: ['duck','frog','otter','moth','bee'], odds: [26,29,18,17,10] },
-  dusk:   { name: 'Twilight Egg', icon: '🌙', color: '#b99ddf', price: 620, time: 840, species: ['moth','otter','fox','bee'], odds: [30,25,25,20] }
-};
-export const PETS = {
-  bee:    { name: 'Bumblebee', icon: '🐝', color: '#f5c558', perk: 'Improves inherited mutations at the seed bench.', effect: 'breed' },
-  rabbit: { name: 'Cottontail', icon: '🐇', color: '#e7c0aa', perk: 'Finds spare seeds during harvest.', effect: 'seeds' },
-  snail:  { name: 'Garden Snail', icon: '🐌', color: '#bf9e73', perk: 'Raises the selling price of harvested produce.', effect: 'sale' },
-  duck:   { name: 'Puddle Duck', icon: '🦆', color: '#f4d695', perk: 'Makes watering more effective.', effect: 'water' },
-  frog:   { name: 'Moss Frog', icon: '🐸', color: '#91bd74', perk: 'Improves the chance of weather mutations.', effect: 'mutation' },
-  otter:  { name: 'Creek Otter', icon: '🦦', color: '#b8907f', perk: 'Finds eggs and spare seeds more often.', effect: 'seeds' },
-  moth:   { name: 'Luna Moth', icon: '🦋', color: '#bdccc4', perk: 'Improves mutations and breeding.', effect: 'mutation' },
-  fox:    { name: 'Fox Kit', icon: '🦊', color: '#df936c', perk: 'Finds rare seeds and raises produce prices.', effect: 'sale' }
-};
-export const EXPANSIONS = [
-  { name: 'Kitchen Garden', count: 4, cost: 0, level: 1 },
-  { name: 'Cottage Beds', count: 8, cost: 145, level: 2 },
-  { name: 'Orchard Walk', count: 12, cost: 365, level: 3 },
-  { name: 'Creekside', count: 18, cost: 825, level: 5 },
-  { name: 'Fern Meadow', count: 24, cost: 1420, level: 7 }
-];
+import {CROPS,MUTATIONS,WEATHER,WEATHER_ODDS,EGGS,PETS,EXPANSIONS,MILESTONES} from './garden-catalog.mjs?v=2.0.0';
+export {CROPS,MUTATIONS,WEATHER,EGGS,PETS,EXPANSIONS,MILESTONES};
+export const SEASON='long-haul-2026';
+export const GARDEN_VERSION='2.0.0';
+export const YARD_LIMIT=6;
+export const PET_CAPACITY=64;
+export const MARKET_LIMIT=12;
+const MINUTE=60_000;
+const WINDOW=12*MINUTE;
+const DAY=24*60*MINUTE;
+const WEEK=7*DAY;
+const MOD=4_294_967_296;
 
 export const DECOR = {
-  flowers: { name:'Wildflowers', icon:'🌼', price:28 },
-  lantern: { name:'Path Lantern', icon:'🏮', price:54 },
-  bench: { name:'Cedar Bench', icon:'🪑', price:85 },
-  trellis: { name:'Rose Arch', icon:'🌹', price:125 }
+  flowers: { name:'Wildflowers', icon:'🌼', price:380 },
+  lantern: { name:'Path Lantern', icon:'🏮', price:900 },
+  bench: { name:'Cedar Bench', icon:'🪑', price:1800 },
+  trellis: { name:'Rose Arch', icon:'🌹', price:5300 }
 };
 export const DECOR_SPOTS = [
   {x:445,y:477}, {x:505,y:477}, {x:591,y:466}, {x:694,y:468}, {x:580,y:600}, {x:744,y:480},
@@ -110,7 +56,7 @@ export function random(key) {
 const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
 const pick = (items, roll) => items[Math.floor(roll() * items.length)];
 const addXP = (g, points) => { g.xp += points; };
-export const level = g => Math.min(30, 1 + Math.floor(Math.sqrt(g.xp / 21)));
+export const level = g => Math.min(40, 1 + Math.floor(Math.sqrt(g.xp / 21)));
 export const levelTarget = g => 21 * level(g) ** 2;
 export const weightLabel = n => n >= 1000 ? (n / 1000).toFixed(2) + ' kg' : n + ' g';
 export const saleLabel = n => Math.round(n).toLocaleString();
@@ -121,35 +67,80 @@ export const duration = ms => {
   return seconds + 's';
 };
 export const cycle = now => Math.floor(now / WINDOW);
-const weatherAt = slot => WEATHER[pick(WEATHER_ODDS, random('weather:' + slot))];
+export function weatherAt(slot) {
+  let ticket=random('weather-v2:'+slot)()*100;
+  for(let i=0;i<WEATHER.length;i++){
+    ticket-=WEATHER_ODDS[i];
+    if(ticket<0)return WEATHER[i];
+  }
+  return WEATHER.at(-1);
+}
+export const pendingWeather=(garden,now)=>weatherAt(cycle(now)).mutation!==null&&
+  garden.slots.some(plant=>plant && (plant.seenWeather??-1)<cycle(now));
+export const mutationKeys=item=>item?.mutations??(item?.mutation?[item.mutation]:[]);
+export const inheritedKeys=item=>item?.inherited??(item?.heritable?mutationKeys(item):[]);
+function pulse(g,now) {
+  const slot=cycle(now), event=weatherAt(slot);
+  if(!event.mutation)return [];
+  const changed=[];
+  for(const [plot,plant] of g.slots.entries()){
+    if(!plant||(plant.seenWeather??-1)>=slot)continue;
+    plant.seenWeather=slot;
+    const hits=plant.weatherHits??=[];
+    const rolled=random('presence:'+plant.id+':'+plant.n+':'+slot)();
+    if(!hits.includes(event.mutation)&&rolled<event.online*(1+perk(g,'mutation'))){
+      hits.push(event.mutation);
+      changed.push({plot,mutation:event.mutation});
+    }
+  }
+  return changed;
+}
+
 export function weather(now) {
   const slot = cycle(now);
   return {...weatherAt(slot), next:weatherAt(slot+1).name, end:(slot+1)*WINDOW};
 }
-export function market(g, now) {
-  const slot = cycle(now);
-  const featured = pick(Object.keys(CROPS).filter(k => CROPS[k].rare), random('market:' + slot));
-  return Object.entries(CROPS)
-    .filter(([id,crop]) => !crop.rare || id === featured)
-    .map(([id,crop]) => ({id, ...crop, locked:level(g) < crop.tier,
-      left:crop.rare ? Math.max(0, 2-(g.shop.slot === slot ? g.shop.buys : 0)) : null}));
+export function market(g,now) {
+  const slot=cycle(now), rare=Object.keys(CROPS).filter(k=>CROPS[k].rare);
+  const unlocked=rare.filter(k=>CROPS[k].tier<=level(g));
+  const locked=rare.filter(k=>CROPS[k].tier>level(g));
+  const roll=random('seed-shed:'+slot);
+  const featured=new Set([...(unlocked.length?[pick(unlocked,roll)]:[]),...(locked.length?[pick(locked,roll)]:[])]);
+  return Object.entries(CROPS).filter(([id,crop])=>!crop.rare||featured.has(id))
+    .map(([id,crop])=>({id,...crop,locked:level(g)<crop.tier,
+      left:crop.rare?Math.max(0,2-(g.shop.slot===slot?g.shop.buys:0)):null}));
 }
-const dayOf = now => Math.floor(now / DAY);
-export const fairWeek = now => Math.floor((now - 4 * DAY) / WEEK);
-export const fairEnd = now => (fairWeek(now)+1)*WEEK+4*DAY;
+const orderWindow=now=>Math.floor(now/(6*60*MINUTE));
+export const ordersEnd=now=>(orderWindow(now)+1)*6*60*MINUTE;
+export const fairWeek=now=>Math.floor((now-4*DAY)/WEEK);
+export const fairEnd=now=>(fairWeek(now)+1)*WEEK+4*DAY;
 
-export function orders(g, now) {
-  const day = dayOf(now);
-  const roll = random('orders:' + day);
-  const lists = [['radish','carrot'], ['carrot','strawberry'], ['sunflower','squash','blueberry','pumpkin']];
-  return lists.map((list,i) => {
-    const crop = pick(list, roll);
-    const qty = i === 2 ? 2 : 2 + Math.floor(roll()*2);
-    const payout = Math.round(CROPS[crop].value * qty * (i === 2 ? 2.25 : 2));
-    return {id:day+'-'+i,crop,qty,payout,xp:[12,17,26][i],lock:i === 2 && level(g)<3,done:!!g.orders[day+'-'+i]};
+export function orders(g,now) {
+  const slot=orderWindow(now), roll=random('orders:'+slot);
+  const rank=level(g);
+  const band=rank<4?rank:Math.floor(rank/4)*4;
+  const rowId=slot;
+  const all=Object.entries(CROPS);
+  const lists=[['radish','carrot'],['carrot','strawberry'],
+    all.filter(([,c])=>!c.rare&&c.tier>=2&&c.tier<=Math.max(2,band)).map(([id])=>id),
+    all.filter(([,c])=>c.tier>=Math.max(3,band-4)&&c.tier<=Math.max(3,band)).map(([id])=>id)];
+  return lists.map((list,i)=>{
+    const crop=pick(list,roll)??'starfruit';
+    const qty=i===0?2: i===3?1:2+Math.floor(roll()*2);
+    const mutation=i===3;
+    const payout=Math.round(CROPS[crop].value*qty*(mutation?5.1:2.05));
+    const id=rowId+'-'+i;
+    return {id,crop,qty,payout,xp:[12,17,30,55][i],mutation,
+      lock:level(g)<CROPS[crop].tier || mutation&&level(g)<3,done:!!g.orders[id]};
   });
 }
 
+export function milestoneProgress(g,task) {
+  return task.key==='species'?Object.keys(g.journal).length:(g.stats[task.key]??0);
+}
+export const compostCost=plot=>45+Math.round(EXPANSIONS[plot].cost*.42);
+export const crossCost=(a,b)=>Math.max(12,Math.round((CROPS[a.crop].price+CROPS[b.crop].price)*.13));
+export const marketPayout=price=>Math.floor(price*9/10);
 function newSeed(crop, id, roll = random(id)) {
   const genes = Object.fromEntries(GENES.map(gene => [gene, 28+Math.floor(roll()*48)]));
   return {id,crop,genes,mutation:null,generation:1,parents:[],label:''};
@@ -157,10 +148,11 @@ function newSeed(crop, id, roll = random(id)) {
 const starterSeed = (crop,i,owner) => newSeed(crop,'starter-'+owner+'-'+crop+'-'+i);
 export function newGarden(now, owner = "guest") {
   return {
-    schema:1, rev:0, coins:72, xp:0, expansion:0, born:now, slots:Array(24).fill(null),
-    seeds:['radish','radish','radish','radish','carrot','carrot','strawberry','strawberry'].map((crop,i)=>starterSeed(crop,i,owner)),
+    schema:2, season:SEASON, rev:0, coins:46, xp:0, expansion:0, born:now, slots:Array(24).fill(null),
+    seeds:['radish','radish','carrot'].map((crop,i)=>starterSeed(crop,i,owner)),
     produce:[], display:[], eggs:[{id:'starter-meadow-'+owner,type:'meadow'}], nest:null, pets:[], pet:null, yardPets:[],
-    orders:{}, shop:{slot:-1,buys:0}, decor:{}, stats:{harvests:0,spent:0,earned:0,bred:0,eggs:0,mutations:0},
+    orders:{}, milestones:{}, compost:{}, marketCount:0,
+    shop:{slot:-1,buys:0}, decor:{}, stats:{harvests:0,spent:0,earned:0,bred:0,eggs:0,mutations:0,orders:0},
     journal:{}, fair:{}, updated:now
   };
 }
@@ -193,8 +185,10 @@ export function petOf(g) {
 const perk = (g,kind) => {
   const pet = petOf(g);
   if (!pet) return 0;
-  if (PETS[pet.species].effect === kind || pet.species === 'fox' && kind === 'seeds' ||
-      pet.species === 'moth' && kind === 'breed') return .12 + pet.bond*.04;
+  if (pet.effect===kind){
+    const base={Common:.07,Uncommon:.10,Rare:.14,Epic:.18,Legendary:.23,Mythic:.28}[pet.rarity];
+    return base+pet.bond*.035;
+  }
   return 0;
 };
 const bond = g => { const pet = g.pets.find(p => p.id === g.pet); if (pet) pet.xp++; };
@@ -214,28 +208,34 @@ export function phenotype(plant, g) {
   const roll = random(plant.id+'#'+plant.n);
   const crop = CROPS[plant.seed.crop];
   const genes = plant.seed.genes;
-  const conditions = new Set();
-  for (let i = cycle(plant.started); i <= cycle(plant.ready); i++) conditions.add(weatherAt(i).mutation);
-  const bound = [...conditions].sort((a,b) => MUTATIONS[b].value - MUTATIONS[a].value);
-  if (genes.size>=72) bound.push('giant');
-  if (!conditions.has('mosaic')) bound.push('mosaic');
-  let mutation = null;
-  if (plant.seed.mutation && roll() < retainedMutationChance(g)) mutation = plant.seed.mutation;
-  else {
-    for (const key of bound) {
-      if (roll() < MUTATIONS[key].chance * (1+perk(g,'mutation'))) { mutation=key; break; }
-    }
+  const conditions=new Set();
+  for(let i=cycle(plant.started);i<=cycle(plant.ready);i++) {
+    const key=weatherAt(i).mutation;
+    if(key)conditions.add(key);
   }
-  const weight = Math.round(crop.weight * weightFactor(genes.size) * (.73+roll()*.65) * (mutation==='giant'?2.8:1));
-  const count = 1 + (roll() < doubleChance(genes.yield) ? 1 : 0);
-  const heritable = !!mutation && (mutation === plant.seed.mutation || roll() < (mutation==='aurora'?.20:.37)+perk(g,'breed')*.38);
-  const unit = Math.round(crop.value * (.73+weight/crop.weight*.27) * (MUTATIONS[mutation]?.value ?? 1) * (1+perk(g,'sale')));
-  return {id:plant.id+'-'+plant.n,crop:plant.seed.crop,genes,weight,count,value:Math.max(1,unit)*count,
-    mutation,heritable,generation:plant.seed.generation,parents:plant.seed.parents,seedId:plant.seed.id,label:plant.seed.label};
+  const passive=[...conditions].sort((a,b)=>MUTATIONS[b].value-MUTATIONS[a].value);
+  if(genes.size>=72)passive.push('giant');
+  if(!conditions.has('mosaic'))passive.push('mosaic');
+  const inheritedSeed=mutationKeys(plant.seed);
+  const hits=new Set(plant.weatherHits??[]);
+  for(const key of inheritedSeed)if(roll()<retainedMutationChance(g))hits.add(key);
+  for(const key of passive){
+    if(!hits.has(key)&&roll()<MUTATIONS[key].chance*(1+perk(g,'mutation'))){hits.add(key);break;}
+  }
+  const mutations=[...hits].sort((a,b)=>MUTATIONS[b].value-MUTATIONS[a].value);
+  const mutation=mutations[0]??null;
+  const weight=Math.round(crop.weight*weightFactor(genes.size)*(.73+roll()*.65)*(hits.has('giant')?2.8:1));
+  const count=1+(roll()<doubleChance(genes.yield)?1:0);
+  const inherited=mutations.filter(key=>inheritedSeed.includes(key)||roll()<(key==='aurora'||key==='crystal'?.20:.37)+perk(g,'breed')*.38);
+  const boost=mutation?MUTATIONS[mutation].value+mutations.slice(1).reduce((sum,key)=>sum+(MUTATIONS[key].value-1)*.45,0):1;
+  const unit=Math.max(1,Math.round(crop.value*(.73+weight/crop.weight*.27)*boost*(1+perk(g,'sale'))));
+  return {id:plant.id+'-'+plant.n,crop:plant.seed.crop,genes,weight,count,value:unit*count,unit,
+    mutation,mutations,heritable:inherited.length>0,inherited,generation:plant.seed.generation,
+    parents:plant.seed.parents,seedId:plant.seed.id,label:plant.seed.label};
 }
 const weightFactor = size => .56 + size/79;
 const doubleChance = yieldGene => Math.max(0,(yieldGene-44)/165);
-const retainedMutationChance = garden => .79 + perk(garden,'breed')*.35;
+const retainedMutationChance = garden => Math.min(.97,.79+perk(garden,'breed')*.35);
 export function previewSeed(seed, garden) {
   const crop = CROPS[seed.crop], genes = seed.genes;
   const base = {...seed,genes:{...genes,vigor:50}};
@@ -245,12 +245,15 @@ export function previewSeed(seed, garden) {
     lowWeight:Math.round(predicted*.73), highWeight:Math.round(predicted*1.38),
     sizeChange:Math.round((weightFactor(genes.size)/weightFactor(50)-1)*100),
     extraChance:Math.round(doubleChance(genes.yield)*100),
-    colossal:genes.size>=72, returnChance:seed.mutation?Math.round(retainedMutationChance(garden)*100):0
+    colossal:genes.size>=72, returnChance:mutationKeys(seed).length?Math.round(retainedMutationChance(garden)*100):0
   };
 }
-function plantTime(seed, repeat = false) {
-  return Math.round(CROPS[seed.crop].time * 1000 * (1.19 - seed.genes.vigor/240) * (repeat ? .64 : 1));
+function plantTime(seed, repeat = false, enriched = false) {
+  return Math.round(CROPS[seed.crop].time * 1000 * (1.19 - seed.genes.vigor/240) * (repeat ? .64 : 1) * (enriched ? .85 : 1));
 }
+const harvestCycle=(plant,now,enriched)=>({...plant,started:now,ready:now+plantTime(plant.seed,true,enriched),
+  watered:false,seenWeather:-1,weatherHits:[]});
+
 function collect(g, plant, now, roll) {
   const result = {...phenotype(plant,g),at:now};
   if (g.produce.length>=145) throw Error('Your basket is full. Sell or display some produce first.');
@@ -258,22 +261,25 @@ function collect(g, plant, now, roll) {
   const log = g.journal[result.crop] ?? {count:0,weight:0,best:0,mutations:[],generation:0};
   log.count+=result.count;
   log.weight=Math.max(log.weight,result.weight);
-  log.best=Math.max(log.best,result.value);
+  if(result.unit>log.best){
+    log.best=result.unit;
+    log.record={value:result.unit,weight:result.weight,label:result.label,mutations:result.mutations,at:now};
+  }
   log.generation=Math.max(log.generation,result.generation);
-  if (result.mutation && !log.mutations.includes(result.mutation)) log.mutations.push(result.mutation);
+  log.mutations=[...new Set([...log.mutations,...result.mutations])];
   g.journal[result.crop]=log;
   g.stats.harvests++;
   if (result.mutation) g.stats.mutations++;
-  addXP(g, 4+CROPS[result.crop].tier*2+(result.mutation?6:0));
+  addXP(g,4+CROPS[result.crop].tier*3+result.mutations.length*3);
   const extras = [];
-  if (g.seeds.length<115 && roll() < .13 + perk(g,'seeds')) {
-    const rare = Object.keys(CROPS).filter(k=>CROPS[k].rare && CROPS[k].tier <= level(g)+1);
+  if (g.seeds.length<115 && roll() < .135 + perk(g,'seeds')*.7) {
+    const rare = Object.keys(CROPS).filter(k=>CROPS[k].rare && CROPS[k].tier <= level(g));
     const crop = rare.length && roll()<.13 ? pick(rare,roll) : result.crop;
     g.seeds.push(newSeed(crop,result.id+'-found',roll));
     extras.push(CROPS[crop].name+' seed');
   }
   if (g.eggs.length<12 && roll()<.045+perk(g,'seeds')*.15) {
-    const type=level(g)>=5 && roll()<.35?'dusk':level(g)>=3 && roll()<.55?'creek':'meadow';
+    const type=eggDrop(g,roll);
     g.eggs.push({id:result.id+'-egg',type});
     extras.push(EGGS[type].name);
   }
@@ -281,10 +287,31 @@ function collect(g, plant, now, roll) {
   return {result,extras};
 }
 
-export function seedInheritance(a, b, garden) {
-  const mutations=[...new Set([a,b].filter(p=>p?.heritable).map(p=>p.mutation))];
-  return {mutations,chance:mutations.length?.6+perk(garden,'breed'):0};
+function eggDrop(g,roll) {
+  const pool=Object.entries(EGGS).filter(([,egg])=>level(g)>=egg.level);
+  return pool[Math.floor(Math.pow(roll(),1.7)*pool.length)][0];
 }
+export function seedInheritance(a,b,garden) {
+  const mutations=[...new Set([...inheritedKeys(a),...inheritedKeys(b)])];
+  return {mutations,chance:mutations.length?Math.min(.92,.54+perk(garden,'breed')):0};
+}
+export function listingAsset(g,kind,id) {
+  if(kind==='seed')return get(g.seeds,id,'That seed');
+  if(kind==='pet')return get(g.pets,id,'That pet');
+  throw Error('Choose a seed or pet.');
+}
+function putAsset(g,kind,item) {
+  const seed=kind==='seed', list=seed?g.seeds:g.pets;
+  if(list.length>=(seed?115:PET_CAPACITY))throw Error(seed?'Your Seed Tin is full.':'Your pet storage is full.');
+  if(!(seed?CROPS[item?.crop]:PETS[item?.species])||list.some(x=>x.id===item.id))throw Error('This item is unavailable.');
+  list.push(item);
+}
+function takePet(g,id) {
+  remove(g.pets,id);
+  g.yardPets=g.yardPets.filter(x=>x!==id);
+  if(g.pet===id)g.pet=null;
+}
+
 
 export function compatible(a,b) {
   return !!a && !!b && a.id!==b.id && CROPS[a.crop].family===CROPS[b.crop].family && a.seedId!==b.seedId;
@@ -296,7 +323,10 @@ export function action(garden, op) {
   const {type, at, id} = op;
   const roll = random(id);
   let message='', payload=null;
-  if (type==='buy') {
+  const weatherChanges=op.online||type==='weatherPulse'?pulse(g,at):[];
+  if(type==='weatherPulse'){
+    payload=weatherChanges;
+  } else if (type==='buy') {
     const offer = market(g,at).find(x=>x.id===op.crop);
     const qty = Number(op.qty);
     if (!offer || offer.locked || !Number.isInteger(qty) || qty<1 || qty>5) throw Error('That seed is unavailable.');
@@ -306,15 +336,19 @@ export function action(garden, op) {
     for (let i=0; i<qty; i++) g.seeds.push(newSeed(op.crop,id+'-'+i,roll));
     if (offer.rare) g.shop={slot:cycle(at),buys:2-offer.left+qty};
     message = 'Picked up '+qty+' '+offer.name+' '+(qty===1?'seed.':'seeds.');
-  } else if (['plant','water','harvest','clear'].includes(type)) {
+  } else if (['plant','water','harvest','clear','compost'].includes(type)) {
     const i = op.plot;
     if (!Number.isInteger(i) || i<0 || i>=plotCount(g)) throw Error('That bed is still locked.');
     const plant = g.slots[i];
-    if (type==='plant') {
+    if(type==='compost'){
+      if(g.compost[i])throw Error('This bed already has enriched soil.');
+      coins(g,compostCost(i));g.compost[i]=true;
+      message='Soil enriched. Future crops in this bed grow 15% faster.';
+    } else if (type==='plant') {
       if (plant) throw Error('This bed already has a plant.');
       const seed=get(g.seeds,op.seed,'That seed');
       remove(g.seeds,seed.id);
-      g.slots[i]={id,seed,started:at,ready:at+plantTime(seed),watered:false,n:0};
+      g.slots[i]={id,seed,started:at,ready:at+plantTime(seed,false,g.compost[i]),watered:false,n:0,seenWeather:-1,weatherHits:[]};
       message='Planted '+CROPS[seed.crop].name+'.';
     } else {
       if (!plant) throw Error('This bed is empty.');
@@ -332,7 +366,7 @@ export function action(garden, op) {
         payload=collect(g,plant,at,roll);
         plant.n++;
         g.slots[i]=plant.n>=CROPS[plant.seed.crop].harvests ? null :
-          {...plant,started:at,ready:at+plantTime(plant.seed,true),watered:false};
+          harvestCycle(plant,at,g.compost[i]);
         message='Harvested '+CROPS[payload.result.crop].name+'.';
       }
     }
@@ -344,7 +378,7 @@ export function action(garden, op) {
       results.push({plot:i,...collect(g,plant,at,roll)});
       plant.n++;
       g.slots[i]=plant.n>=CROPS[plant.seed.crop].harvests?null:
-        {...plant,started:at,ready:at+plantTime(plant.seed,true),watered:false};
+        harvestCycle(plant,at,g.compost[i]);
     }
     if (!results.length) throw Error('Your basket is full.');
     payload=results;
@@ -375,6 +409,7 @@ export function action(garden, op) {
     const b=type==='cross'?get(g.produce,op.b,'Your second harvest'):null;
     if (b&&!compatible(a,b)) throw Error('Choose two plants from the same crop family and different original seeds.');
     if (b&&level(g)<2) throw Error('Crossbreeding unlocks at Garden Level 2.');
+    if(b)coins(g,crossCost(a,b));
     const inherited=seedInheritance(a,b,g);
     for (let i=0;i<count;i++) {
       const crop=b&&roll()<.5?b.crop:a.crop;
@@ -382,12 +417,15 @@ export function action(garden, op) {
         const trait=b&&roll()<.5?b.genes[gene]:a.genes[gene];
         return [gene,clamp(trait+Math.round((roll()-.42)*(b?28:16)),0,100)];
       }));
-      const mutation=inherited.chance && roll()<inherited.chance?pick(inherited.mutations,roll):null;
-      g.seeds.push({id:id+'-'+i,crop,genes,mutation,generation:Math.max(a.generation,b?.generation??0)+1,
+      const mutations=inherited.mutations.filter(()=>roll()<inherited.chance);
+      const mutation=mutations[0]??null;
+      g.seeds.push({id:id+'-'+i,crop,genes,mutation,mutations,generation:Math.max(a.generation,b?.generation??0)+1,
         parents:[a.id,...(b?[b.id]:[])],label:String(op.label??'').trim().slice(0,24) || a.label || b?.label || ''});
     }
-    remove(g.produce,a.id);
-    if (b) remove(g.produce,b.id);
+    for(const harvest of [a,b].filter(Boolean)){
+      if(harvest.count===1)remove(g.produce,harvest.id);
+      else {harvest.count--;harvest.value=harvest.count*harvest.unit;}
+    }
     g.stats.bred+=count;
     addXP(g,b?12:4);
     bond(g);
@@ -396,32 +434,37 @@ export function action(garden, op) {
   } else if (type==='order') {
     const order=orders(g,at).find(o=>o.id===op.order);
     if (!order || order.done || order.lock) throw Error('That order is unavailable.');
-    const items=g.produce.filter(p=>p.crop===order.crop&&!p.mutation).sort((a,b)=>a.value/a.count-b.value/b.count);
-    if (items.reduce((n,p)=>n+p.count,0)<order.qty) throw Error('The farm stand needs '+order.qty+' unmutated '+CROPS[order.crop].name+'.');
+    const items=g.produce.filter(p=>p.crop===order.crop&&Boolean(p.mutation)===order.mutation).sort((a,b)=>a.value/a.count-b.value/b.count);
+    if (items.reduce((n,p)=>n+p.count,0)<order.qty) throw Error('The farm stand needs '+order.qty+(order.mutation?' mutated ':' ordinary ')+CROPS[order.crop].name+'.');
     let needed=order.qty;
     for (const item of items) {
       if (item.count<=needed) {needed-=item.count;remove(g.produce,item.id);}
       else {item.value=Math.round(item.value/item.count*(item.count-needed));item.count-=needed;needed=0;}
       if (!needed) break;
     }
-    g.orders=Object.fromEntries(Object.entries(g.orders).filter(([key])=>key.startsWith(dayOf(at)+'-')));
-    g.orders[order.id]=true;
+    g.orders=Object.fromEntries(Object.entries(g.orders).filter(([key])=>key.startsWith(orderWindow(at)+'-')));
+    g.orders[order.id]=true;g.stats.orders++;
     earn(g,order.payout);
     addXP(g,order.xp);
-    if (g.eggs.length<12 && (g.stats.eggs===0 && g.eggs.length===0 && !g.nest || roll()<.22)) {
-      g.eggs.push({id:id+'-egg',type:level(g)>=5?'creek':'meadow'});
+    if (g.eggs.length<12 && roll()<.12) {
+      g.eggs.push({id:id+'-egg',type:eggDrop(g,roll)});
       message='Order filled. The customer left an egg!';
     } else message='Order filled for '+saleLabel(order.payout)+' coins.';
+  } else if(type==='milestone'){
+    const task=MILESTONES.find(item=>item.id===op.task);
+    if(!task||g.milestones[task.id]||milestoneProgress(g,task)<task.target)throw Error('This goal is not ready to claim.');
+    g.milestones[task.id]=true;earn(g,task.coins);
+    message='Goal complete! Earned '+saleLabel(task.coins)+' coins.';
   } else if (type==='expand') {
     const unlock=EXPANSIONS[g.expansion+1];
     if (!unlock) throw Error('Your garden is fully expanded.');
     if (level(g)<unlock.level) throw Error('Reach Garden Level '+unlock.level+' first.');
     coins(g,unlock.cost);
     g.expansion++;
-    message=unlock.name+' is open!';
+    message='Bed '+unlock.count+' is open!';
   } else if (type==='buyEgg') {
     const egg=EGGS[op.egg];
-    if (!egg || level(g)<({meadow:2,creek:4,dusk:6}[op.egg])) throw Error('That egg is still locked.');
+    if (!egg || level(g)<egg.level) throw Error('That egg is still locked.');
     if (g.eggs.length>=12) throw Error('Your egg basket is full.');
     coins(g,egg.price);
     g.eggs.push({id,type:op.egg});
@@ -433,7 +476,7 @@ export function action(garden, op) {
     message='Egg is warming up.';
   } else if (type==='hatch') {
     if (!g.nest||at<g.nest.ready) throw Error('Your egg needs more time.');
-    if (g.pets.length>=24) throw Error('Your pet lodge is full. Make room first.');
+    if (g.pets.length>=PET_CAPACITY) throw Error('Your pet lodge is full. Make room first.');
     const egg=EGGS[g.nest.type], draw=random('egg:'+g.nest.id);
     let index=0, ticket=draw()*100;
     while (index<egg.odds.length-1 && ticket>=egg.odds[index]) {ticket-=egg.odds[index];index++;}
@@ -465,9 +508,7 @@ export function action(garden, op) {
       pet.name=String(op.name??'').trim().slice(0,20);
       message='Pet name saved.';
     } else {
-      remove(g.pets,pet.id);
-      g.yardPets=g.yardPets.filter(id=>id!==pet.id);
-      if (g.pet===pet.id) g.pet=null;
+      takePet(g,pet.id);
       message='Pet released into the meadow.';
     }
   } else if (type==='decorate') {
@@ -494,6 +535,23 @@ export function action(garden, op) {
     g.fair[key]=row;
     payload=row;
     message='Entered '+contest.name+'.';
+  } else if(type==='marketList'){
+    if(g.marketCount>=MARKET_LIMIT)throw Error('Collect your sales or cancel a listing before listing more items.');
+    if(!Number.isSafeInteger(op.price)||op.price<10||op.price>1_000_000_000)throw Error('Set a price from 10 to 1 billion coins.');
+    payload=listingAsset(g,op.kind,op.item);
+    if(op.kind==='seed')remove(g.seeds,payload.id);
+    else takePet(g,payload.id);
+    g.marketCount++;
+    message='Listed in the Player Shop.';
+  } else if(type==='marketBuy'){
+    coins(g,op.price);putAsset(g,op.kind,op.asset);
+    message='Bought from the Player Shop.';
+  } else if(type==='marketReturn'||type==='marketClaim'){
+    if(g.marketCount<1)throw Error('This listing has already been handled.');
+    if(type==='marketReturn')putAsset(g,op.kind,op.asset);
+    else earn(g,marketPayout(op.price));
+    g.marketCount--;
+    message=type==='marketReturn'?'Listing canceled and item returned.':'Collected '+saleLabel(marketPayout(op.price))+' coins from your sale.';
   } else if (type==='sendSeed') {
     const seed=get(g.seeds,op.seed,'That seed');
     remove(g.seeds,seed.id);

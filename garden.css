@@ -248,3 +248,15 @@ body.garden-mode #top .label-tab { color: #efd7a2; }
   .bb-form[data-form="breed"] > button { position:sticky; bottom:0; }
   .bb-dialog { max-height:84dvh; width:calc(100vw - 14px); margin:auto auto max(7px,env(safe-area-inset-bottom)); border-radius:18px; }
 }
+
+button.bb-weather {
+  pointer-events:auto;
+  cursor:pointer;
+  text-align:left;
+  border:1px solid #ebdca759;
+}
+.bb-weather:hover { background:#304e3b; }
+.bb-weather .bb-weather-guide { color:#f3deb0; font-weight:750; }
+.bb-board-select { display:grid; gap:3px; font-size:12px; font-weight:700; }
+.bb-board-select select { min-height:42px; min-width:0; max-width:100%; }
+.bb-tile .tile-art { object-position:50% 39%; }

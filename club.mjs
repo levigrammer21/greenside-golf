@@ -42,7 +42,7 @@ export function setupClub(ctx){
     host.innerHTML='<div class="flow">'+hero('The Rec Club','Choose a game and head out to play.','','The Rec Club')+
       '<section><div class="section-head"><div><h2>Games</h2></div></div><div class="course-grid club-game-grid">'+
       '<button class="course-tile" data-go="home"><img src="./img/lakeside.webp" alt="" class="tile-art"><div class="tile-body"><h3>Greenside Golf</h3><span class="tiny">Play 3 courses, build your own, and compete</span></div></button>'+
-      '<button class="course-tile bb-tile" data-go="garden"><img src="./img/backyard-bounty.webp" alt="" class="tile-art"><div class="tile-body"><h3>Backyard Bounty</h3><span class="tiny">Grow unusual crops, breed seeds, and hatch pets</span></div></button>'+
+      '<button class="course-tile bb-tile" data-go="garden"><img src="./img/backyard-golden-carrot.webp" alt="" class="tile-art"><div class="tile-body"><h3>Backyard Bounty</h3><span class="tiny">Grow unusual crops, breed seeds, and hatch pets</span></div></button>'+
       '</div></section></div>';
   }
   async function home(){

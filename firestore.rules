@@ -200,6 +200,101 @@ service cloud.firestore {
         allow update: if changed(['status','payment','updated']) && (recipientDecision() || senderClose());
       }
 
+      match /gardenSeasons/{season} {
+        function liveGarden() { return season == 'long-haul-2026'; }
+        function gardenSave(uid) {
+          return /databases/$(database)/documents/greenside/platform/gardenSeasons/$(season)/saves/$(uid);
+        }
+        function beforeGarden(uid) { return get(gardenSave(uid)).data; }
+        function afterGarden(uid) { return getAfter(gardenSave(uid)).data; }
+
+        match /saves/{uid} {
+          allow get: if liveGarden() && mine(uid);
+          allow create, update: if liveGarden() && mine(uid) && next().schema == 2 && next().season == season
+            && next().coins is int && next().coins >= 0
+            && next().slots.size() == 24 && next().seeds.size() <= 115
+            && next().produce.size() <= 145 && next().display.size() <= 16
+            && next().pets.size() <= 64 && next().eggs.size() <= 12
+            && next().yardPets.size() <= 6 && next().marketCount is int
+            && next().marketCount >= 0 && next().marketCount <= 12;
+        }
+
+        match /gardens/{uid} {
+          allow get: if liveGarden() && (mine(uid) || (signedIn() && acceptedGardenFriend(request.auth.uid, uid)));
+          allow create, update: if liveGarden() && mine(uid) && next().owner == uid
+            && next().keys().hasOnly(['owner','name','level','expansion','slots','decor','display','fair','pet','roamingPets','updated'])
+            && next().display.size() <= 16 && next().slots.size() == 24
+            && next().roamingPets.size() <= (next().pet == null ? 6 : 5);
+        }
+
+        match /exchanges/{id} {
+          function recipientDecision() {
+            return mine(old().to) && old().status == 'open'
+              && ((next().status == 'declined' && next().payment == null)
+              || (next().status == 'accepted' && old().want is string && next().payment.crop == old().want)
+              || (next().status == 'closed' && old().want == null && next().payment == null));
+          }
+          function senderClose() {
+            return mine(old().from) && old().status in ['open','accepted','declined']
+              && next().status == 'closed' && next().payment == old().payment;
+          }
+          allow read: if liveGarden() && signedIn() && (mine(old().from) || mine(old().to));
+          allow create: if liveGarden() && mine(next().from) && acceptedGardenFriend(next().from, next().to)
+            && next().keys().hasOnly(['from','to','fromName','seed','want','status','payment','updated'])
+            && next().seed is map && next().status == 'open' && next().payment == null
+            && (next().want == null || next().want is string);
+          allow update: if liveGarden() && changed(['status','payment','updated']) && (recipientDecision() || senderClose());
+        }
+
+        match /market/{id} {
+          function ownsAsset(data, listing) {
+            return (listing.kind == 'seed' ? data.seeds : data.pets).hasAny([listing.asset]);
+          }
+          function listed(uid) {
+            let save = afterGarden(uid);
+            let existed = exists(gardenSave(uid));
+            return save.marketCount == (existed ? beforeGarden(uid).marketCount : 0) + 1
+              && (!existed || ownsAsset(beforeGarden(uid), next()))
+              && !ownsAsset(save, next());
+          }
+          function bought(uid) {
+            let save = afterGarden(uid);
+            return ownsAsset(save, old())
+              && save.coins == (exists(gardenSave(uid)) ? beforeGarden(uid).coins : 46) - old().price;
+          }
+          function closed(uid) {
+            let save = afterGarden(uid);
+            let previous = beforeGarden(uid);
+            return save.marketCount + 1 == previous.marketCount
+              && (old().status == 'open' && ownsAsset(save, old()) && save.coins == previous.coins
+              || old().status == 'sold' && save.coins == previous.coins + int(old().price * 9 / 10));
+          }
+          allow get: if liveGarden() && signedIn();
+          allow list: if liveGarden() && signedIn() && (old().status == 'open' || mine(old().seller));
+          allow create: if liveGarden() && mine(next().seller) && next().kind in ['seed','pet']
+            && next().keys().hasOnly(['seller','name','kind','price','asset','status','buyer','at'])
+            && next().price is int && next().price >= 10 && next().price <= 1000000000
+            && next().asset is map && next().status == 'open' && next().buyer == null && listed(request.auth.uid);
+          allow update: if liveGarden() && signedIn() && old().status == 'open'
+            && !mine(old().seller) && mine(next().buyer) && next().status == 'sold'
+            && changed(['status','buyer']) && bought(request.auth.uid);
+          allow delete: if liveGarden() && mine(old().seller) && closed(request.auth.uid);
+        }
+
+        match /boards/{crop}/entries/{uid} {
+          function matchesHarvest() {
+            let record = afterGarden(uid).journal[crop].record;
+            return next().keys().hasOnly(['owner','name','crop','value','weight','label','mutations','at'])
+              && next().owner == uid && next().crop == crop && next().value == record.value
+              && next().weight == record.weight && next().label == record.label
+              && next().mutations == record.mutations && next().at == record.at;
+          }
+          allow read: if liveGarden() && signedIn();
+          allow create: if liveGarden() && mine(uid) && matchesHarvest();
+          allow update: if liveGarden() && mine(uid) && next().value > old().value && matchesHarvest();
+        }
+      }
+
       match /golf/{id} {
         function inField(data) { return signedIn() && request.auth.uid in data.memberIds; }
         function activeMember() { return inField(old()) && !old().members[request.auth.uid].get('removed', false); }

@@ -1,14 +1,16 @@
 # The Rec Club
 
-[Play The Rec Club](https://levigrammer21.github.io/therecclub/). The club includes Greenside Golf 1.2.0 and Backyard Bounty 1.1.0. Golf includes exhibition, a property workshop, 32-event professional seasons, and asynchronous careers and leagues.
+[Play The Rec Club](https://levigrammer21.github.io/therecclub/). The club includes Greenside Golf 1.2.0 and Backyard Bounty 2.0.0. Golf includes exhibition, a property workshop, 32-event professional seasons, and asynchronous careers and leagues.
 
 ## Backyard Bounty
 
 Choose a seed and tap an empty bed on the walkable map. Tap a ripe plant to harvest, or use the bed buttons for direct access. Drag to pan and pinch to zoom. On a keyboard, focus the map and use arrow keys or WASD. The **Controls** button lists these shortcuts in game.
 
-Crops and eggs advance while you’re away. Sell common produce or fill farm stand orders for coins. Take produce to the greenhouse to save seeds or cross compatible plants. Weather can change the appearance and value of a harvest, and some mutations pass to offspring. The Seed Tin counts seeds by crop and shows predicted harvest time, weight, and inherited traits for each seed. The Seed Bench previews whether you will get one saved seed or two crossed seeds. The pet lodge has a starter egg and three egg pools. Up to six pets can be outside. Your follower gives you its perk and earns bond points while the others roam.
+Each player starts with one bed and can buy the next bed individually. Sell produce, fill rotating farm stand orders, claim goals, or collect sales from the Player Shop. Buy seeds and eggs, improve a bed with compost, or decorate the garden. Pick a crop and use **Make Seed** in the Basket to turn one picked crop into one seed.
 
-Rec Club friends can visit one another’s gardens, gift or trade seeds, and submit weekly county fair entries. The same account signs into both games. Garden saves, visit snapshots, and exchange records use `backyardSaves`, `backyardGardens`, and `backyardExchanges` under `/greenside/platform`. Deploy the matching rules before enabling cloud play. Device practice is available from the sign-in screen.
+Crops and eggs advance while you’re away. Open the Weather Guide from the weather badge. While you’re in the garden, each weather window can add a mutation even to a ripe plant. Mutations can stack. Open the Pet Lodge for egg odds and the collection panel. Up to six pets can be outside, and the follower provides its perk.
+
+Browse Rec Club accounts in **Friends**. The **Player Shop** buys and sells seeds and pets with coins, with a 10% fee on player sales. The **Crop Records** screen ranks the best single harvest value per crop. The current season starts at `/greenside/platform/gardenSeasons/long-haul-2026`. The first season's progress remains in its original documents.
 
 ## Publish from your phone
 

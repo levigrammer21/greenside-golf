@@ -1,8 +1,8 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  action, compatible, CROPS, EGGS, fairEnd, fairWeek, gardenSnapshot, level, market,
-  newGarden, petOf, phenotype, plotCount, weather, seedGroups, previewSeed, seedInheritance, yardIds, YARD_LIMIT
+  action, compatible, CROPS, EGGS, PETS, EXPANSIONS, fairEnd, fairWeek, gardenSnapshot, level, market,
+  newGarden, petOf, phenotype, plotCount, weather, seedGroups, previewSeed, seedInheritance, yardIds, YARD_LIMIT, pendingWeather, orders, ordersEnd, marketPayout
 } from './garden-core.mjs';
 
 const start=Date.UTC(2026,10,28,14);
@@ -20,7 +20,9 @@ function play(owner='gardener', at=start) {
 
 test('Plants grow and are ready after time away, watering is single-use, and regrowth is bounded',()=>{
   const p=play();
-  p.do('plant',{plot:0,seed:p.garden.seeds[6].id});
+  p.garden.coins=100;
+  p.do('buy',{crop:'strawberry',qty:1});
+  p.do('plant',{plot:0,seed:p.garden.seeds.at(-1).id});
   const first=p.garden.slots[0];
   assert.throws(()=>p.do('harvest',{plot:0},first.ready-1),/more time/);
   p.do('water',{plot:0},start+1000);
@@ -42,9 +44,9 @@ test('Harvests retain lineage, mutations can be inherited, bulk sales protect mu
   for(let i=0;i<200;i++) {
     const g=newGarden(start,'test');
     g.xp=40;
-    const seed={...g.seeds[0],mutation:'vein',genes:{size:97,yield:71,color:52,vigor:49}};
+    const seed={...g.seeds[0],mutation:'vein',genes:{size:97,yield:25,color:52,vigor:49}};
     const one={id:'parent'+i,seed,n:0,started:start,ready:start+20000};
-    const two={...one,id:one.id+'b',seed:g.seeds[4]};
+    const two={...one,id:one.id+'b',seed:{...g.seeds[2],genes:{...g.seeds[2].genes,yield:25}}};
     const a={...phenotype(one,g),at:start+20000};
     const b={...phenotype(two,g),at:start+20000};
     if(a.mutation!=='vein'||!a.heritable||b.mutation)continue;
@@ -75,10 +77,13 @@ test('Garden progression, egg hatching, garden snapshots, and fair weeks',()=>{
   const pet=p.do('hatch',{},p.garden.nest.ready);
   assert.equal(petOf(p.garden).id,pet.id);
   assert.equal(p.garden.nest,null);
-  const seeds=p.garden.seeds.slice(0,4);
-  for(let i=0;i<seeds.length;i++)p.do('plant',{plot:i,seed:seeds[i].id},start+200000);
-  const done=Math.max(...p.garden.slots.filter(Boolean).map(s=>s.ready));
-  p.do('harvestReady',{},done);
+  const seeds=p.garden.seeds.slice();
+  let done=start+EGGS.meadow.time*1000+1000;
+  for(const seed of seeds){
+    p.do('plant',{plot:0,seed:seed.id},done);
+    done=p.garden.slots[0].ready;
+    p.do('harvestReady',{},done);
+  }
   assert.ok(level(p.garden)>=2);
   assert.ok(petOf(p.garden).xp>0);
   assert.throws(()=>p.do('expand',{},done),/coins/);
@@ -92,7 +97,12 @@ test('Garden progression, egg hatching, garden snapshots, and fair weeks',()=>{
   assert.equal(scene.display[0].id,harvest.id);
   assert.equal(scene.pet.species,pet.species);
   assert.deepEqual(Object.keys(scene).sort(),['decor','display','expansion','fair','level','name','owner','pet','roamingPets','slots','updated']);
-  assert.equal(plotCount(p.garden),4);
+  assert.equal(plotCount(p.garden),1);
+  p.garden.coins=1600;
+  p.do('expand',{},done);
+  assert.equal(plotCount(p.garden),2);
+  p.do('expand',{},done);
+  assert.equal(plotCount(p.garden),3);
 });
 
 test('Market selection rotates, and seeds keep their exact traits when gifted',()=>{
@@ -115,14 +125,14 @@ test('Seed counts include bred varieties and the preview comes from growth and h
   const special={...plain,id:'line-1',generation:2,mutation:'vein',genes:{size:98,yield:96,vigor:93,color:57}};
   p.do('receiveSeed',{seed:special});
   const group=seedGroups(p.garden.seeds).find(g=>g.crop==='radish');
-  assert.equal(group.seeds.length,5);
+  assert.equal(group.seeds.length,3);
   assert.equal(group.bred,1);
   const info=previewSeed(special,p.garden);
   assert.ok(info.growth<info.baseGrowth);
   assert.ok(info.sizeChange>0&&info.colossal);
   assert.equal(info.extraChance,32);
   assert.equal(info.returnChance,79);
-  assert.deepEqual(seedInheritance({mutation:'vein',heritable:true},null,p.garden),{mutations:['vein'],chance:.6});
+  assert.deepEqual(seedInheritance({mutation:'vein',heritable:true},null,p.garden),{mutations:['vein'],chance:.54});
   p.do('plant',{plot:0,seed:special.id});
   assert.equal(p.garden.slots[0].ready-start,info.growth);
 });
@@ -153,4 +163,72 @@ test('Older pet saves migrate, the yard holds six, and the companion stays withi
   assert.equal(hatched.pets.length,8);
   assert.equal(yardIds(hatched).length,6);
   assert.equal(hatched.pet,null);
+});
+
+test('Online weather gives a ripe plant one roll per window and different mutations stack',()=>{
+  const now=start-86400000;
+  const p=play('weather',now);
+  p.do('plant',{plot:0,seed:p.garden.seeds[0].id},now);
+  const ready=p.garden.slots[0].ready;
+  assert.ok(phenotype(p.garden.slots[0],p.garden).mutations.length<=1);
+  const hits=[];
+  for(let t=ready+720000;t<=ready+720000*150;t+=720000){
+    if(!pendingWeather(p.garden,t))continue;
+    hits.push(...p.do('weatherPulse',{},t));
+    assert.equal(pendingWeather(p.garden,t),false);
+    assert.equal(p.do('weatherPulse',{},t).length,0);
+    if(hits.length>=2)break;
+  }
+  assert.ok(hits.length>=2);
+  const harvest=p.do('harvest',{plot:0},p.garden.updated).result;
+  for(const {mutation} of hits)assert.ok(harvest.mutations.includes(mutation));
+  assert.equal(p.garden.journal.radish.record.value,harvest.unit);
+});
+
+test('Seed saving uses one picked crop and leaves the other crop in a doubled harvest',()=>{
+  const p=play();
+  p.do('plant',{plot:0,seed:p.garden.seeds[0].id});
+  const harvest=p.do('harvest',{plot:0},p.garden.slots[0].ready).result;
+  p.garden.produce[0]={...harvest,count:2,value:harvest.unit*2};
+  const made=p.do('saveSeed',{a:harvest.id},harvest.at);
+  assert.equal(made.length,1);
+  assert.equal(made[0].crop,harvest.crop);
+  assert.equal(p.garden.produce[0].count,1);
+  assert.equal(p.garden.produce[0].value,harvest.unit);
+});
+
+test('Prices rise per bed, crop times span hours, and rare pets have weighted odds',()=>{
+  assert.equal(EXPANSIONS.length,24);
+  assert.ok(EXPANSIONS.every((e,i)=>e.count===i+1&&(!i||e.cost>EXPANSIONS[i-1].cost)));
+  assert.ok(EXPANSIONS.at(-1).cost>=1_000_000);
+  assert.ok(Object.keys(CROPS).length>=35);
+  assert.ok(Object.keys(PETS).length>=25);
+  assert.ok(Object.values(EGGS).some(egg=>egg.odds.some(chance=>chance<.1)));
+  for(const egg of Object.values(EGGS)){
+    assert.ok(Math.abs(egg.odds.reduce((a,b)=>a+b,0)-100)<1e-8);
+    assert.ok(egg.species.every(id=>PETS[id]));
+  }
+  const p=play();
+  const before=orders(p.garden,start);
+  assert.notEqual(orders(p.garden,ordersEnd(start))[0].id,before[0].id);
+  const seed=p.garden.seeds[0];
+  p.do('compost',{plot:0},start);
+  p.do('plant',{plot:0,seed:seed.id},start);
+  assert.ok(p.garden.slots[0].ready-start<previewSeed(seed,p.garden).growth);
+});
+
+test('Selling a pet removes it from the yard, buys go to storage, and sellers pay commission',()=>{
+  const seller=play('seller'), buyer=play('buyer');
+  seller.do('incubate',{egg:seller.garden.eggs[0].id});
+  const pet=seller.do('hatch',{},seller.garden.nest.ready);
+  const asset=seller.do('marketList',{kind:'pet',item:pet.id,price:23});
+  assert.equal(seller.garden.pet,null);
+  assert.equal(seller.garden.pets.length,0);
+  buyer.do('marketBuy',{kind:'pet',asset,price:23});
+  assert.equal(buyer.garden.coins,23);
+  assert.equal(buyer.garden.pets[0].id,pet.id);
+  assert.deepEqual(yardIds(buyer.garden),[]);
+  seller.do('marketClaim',{price:23});
+  assert.equal(seller.garden.coins,46+marketPayout(23));
+  assert.throws(()=>seller.do('marketClaim',{price:23}),/already been handled/);
 });

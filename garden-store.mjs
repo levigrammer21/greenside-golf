@@ -1,4 +1,4 @@
-import {action, gardenSnapshot, newGarden, CROPS} from './garden-core.mjs?v=1.1.0';
+import {action, gardenSnapshot, newGarden, CROPS, SEASON, pendingWeather} from './garden-core.mjs?v=2.0.0';
 
 const withTimeout = (job, ms=5000) => {
   let id;
@@ -12,8 +12,8 @@ export class GardenStore {
     this.club=club;
     this.uid=club.identity.uid;
     this.name=club.user.name;
-    this.key='recclub:backyard:local:'+this.uid;
-    this.cacheKey='recclub:backyard:cloud:'+this.uid;
+    this.key='recclub:backyard:'+SEASON+':local:'+this.uid;
+    this.cacheKey='recclub:backyard:'+SEASON+':cloud:'+this.uid;
     this.mode=club.offline?'practice':'connecting';
     this.garden=null;
     this.queue=Promise.resolve();
@@ -22,8 +22,12 @@ export class GardenStore {
   get f() { return this.club.f; }
   get db() { return this.club.db; }
   doc(path) { return this.club.doc(path); }
-  saveRef() { return this.doc('backyardSaves/'+this.uid); }
-  sceneRef(owner=this.uid) { return this.doc('backyardGardens/'+owner); }
+  seasonDoc(path) {return this.doc('gardenSeasons/'+SEASON+'/'+path);}
+  seasonCollection(path) {return this.club.collection('gardenSeasons/'+SEASON+'/'+path);}
+  saveRef() {return this.seasonDoc('saves/'+this.uid);}
+  sceneRef(owner=this.uid) {return this.seasonDoc('gardens/'+owner);}
+  exchangeRef(id) {return this.seasonDoc('exchanges/'+id);}
+  listingRef(id) {return this.seasonDoc('market/'+id);}
 
   readLocal() {
     const json=localStorage.getItem(this.key);
@@ -59,33 +63,53 @@ export class GardenStore {
     tx.set(this.saveRef(),garden);
     tx.set(this.sceneRef(),gardenSnapshot(garden,this.uid,this.name));
   }
+  records(tx,previous,garden) {
+    for(const [crop,entry] of Object.entries(garden.journal)){
+      if(!entry.record||entry.best<=(previous.journal[crop]?.best??0))continue;
+      tx.set(this.seasonDoc('boards/'+crop+'/entries/'+this.uid),{...entry.record,owner:this.uid,name:this.name,crop});
+    }
+  }
+  synced(result) {
+    if(result.garden&&result.garden.rev>=(this.garden?.rev??-1)){
+      this.garden=result.garden;
+      this.rememberCloud(this.garden);
+    }
+    return result;
+  }
+  online() {
+    return this.mode!=='disconnected' && typeof document!=='undefined' &&
+      document.visibilityState==='visible' && navigator.onLine;
+  }
   sequential(job) {
     const next=this.queue.catch(()=>{}).then(()=>{this.assertSession();return job();});
     this.queue=next;
     return next;
   }
   async mutate(type, detail) {
-    const op=opFor(type,detail);
+    const op=opFor(type,{...detail,online:this.online()});
     return this.sequential(async()=>{
       if (this.mode==='disconnected') throw Error('Reconnect to edit your cloud garden.');
       if (this.mode==='cloud') {
         const result=await this.f.runTransaction(this.db,async tx=>{
           const saved=await tx.get(this.saveRef());
-          const outcome=action(saved.exists()?saved.data():this.readLocal(),op);
+          const current=saved.exists()?saved.data():this.readLocal();
+          if(type==='weatherPulse'&&!pendingWeather(current,op.at))return {garden:current,payload:[],message:''};
+          const outcome=action(current,op);
           this.write(tx,outcome.garden);
+          if(type==='harvest'||type==='harvestReady')this.records(tx,current,outcome.garden);
           return outcome;
         });
-        this.garden=result.garden;
-        this.rememberCloud(this.garden);
-        return result;
+        return this.synced(result);
       }
       const commit=()=>{
-        const result=action(this.readLocal(),op);
+        const current=this.readLocal();
+        if(type==='weatherPulse'&&!pendingWeather(current,op.at))return {garden:current,payload:[],message:''};
+        const result=action(current,op);
         this.persistLocal(result.garden);
         this.garden=result.garden;
         return result;
       };
-      return navigator.locks ? navigator.locks.request(this.key,commit) : commit();
+      return globalThis.navigator?.locks ? navigator.locks.request(this.key,commit) : commit();
     });
   }
 
@@ -107,13 +131,77 @@ export class GardenStore {
       return {uid,name:f.names?.[uid]||'Friend'};
     });
   }
+  async connections() {this.assertCloud();return withTimeout(this.club.friends());}
+  async players() {
+    this.assertCloud();
+    const q=this.f.query(this.club.collection('people'),this.f.orderBy('lower'));
+    return (await withTimeout(this.f.getDocs(q))).docs.map(doc=>({uid:doc.id,name:doc.data().name}));
+  }
+  requestFriend(name) { this.assertCloud();return this.club.friendRequest(name); }
+  answerFriend(key,accept) { this.assertCloud();return this.club.changeFriend(key,accept); }
+  async board(crop) {
+    this.assertCloud();
+    if(!CROPS[crop])throw Error('Choose a crop.');
+    const query=this.f.query(this.seasonCollection('boards/'+crop+'/entries'),
+      this.f.orderBy('value','desc'),this.f.limit(25));
+    return (await withTimeout(this.f.getDocs(query))).docs.map(doc=>doc.data());
+  }
+  async listings() {
+    this.assertCloud();
+    const collection=this.seasonCollection('market');
+    const [open,own]=await Promise.all([
+      this.f.getDocs(this.f.query(collection,this.f.where('status','==','open'))),
+      this.f.getDocs(this.f.query(collection,this.f.where('seller','==',this.uid)))
+    ].map(job=>withTimeout(job)));
+    const rows=new Map();
+    for(const doc of [...open.docs,...own.docs])rows.set(doc.id,{id:doc.id,...doc.data()});
+    return [...rows.values()].sort((a,b)=>b.at-a.at);
+  }
+  async listItem(kind,item,price) {
+    this.assertCloud();
+    const op=opFor('marketList',{kind,item,price});
+    return this.sequential(async()=>{
+      const result=await this.f.runTransaction(this.db,async tx=>{
+        const save=await tx.get(this.saveRef());
+        const outcome=action(save.exists()?save.data():this.readLocal(),op);
+        this.write(tx,outcome.garden);
+        tx.set(this.listingRef(op.id),{seller:this.uid,name:this.name,kind,price,
+          asset:outcome.payload,status:'open',buyer:null,at:op.at});
+        return outcome;
+      });
+      return this.synced(result);
+    });
+  }
+  async settleListing(id,move) {
+    this.assertCloud();
+    const op=opFor(move);
+    return this.sequential(async()=>{
+      const result=await this.f.runTransaction(this.db,async tx=>{
+        const ref=this.listingRef(id);
+        const [saved,snapshot]=await Promise.all([tx.get(this.saveRef()),tx.get(ref)]);
+        const row=snapshot.data();
+        if(!row)throw Error('This listing has already closed.');
+        const mine=row.seller===this.uid;
+        const valid=move==='marketBuy'?!mine&&row.status==='open':
+          mine&&((move==='marketReturn'&&row.status==='open')||(move==='marketClaim'&&row.status==='sold'));
+        if(!valid)throw Error('This listing is no longer available for that action.');
+        const outcome=action(saved.exists()?saved.data():this.readLocal(),{...op,
+          kind:row.kind,price:row.price,asset:row.asset});
+        this.write(tx,outcome.garden);
+        if(move==='marketBuy')tx.update(ref,{status:'sold',buyer:this.uid});
+        else tx.delete(ref);
+        return outcome;
+      });
+      return this.synced(result);
+    });
+  }
   async visit(uid) {
     this.assertCloud();
     return (await withTimeout(this.f.getDoc(this.sceneRef(uid)))).data() || null;
   }
   async exchanges() {
     this.assertCloud();
-    const collection=this.club.collection('backyardExchanges');
+    const collection=this.seasonCollection('exchanges');
     const result=await Promise.all(['from','to'].map(key=>withTimeout(this.f.getDocs(
       this.f.query(collection,this.f.where(key,'==',this.uid))
     ))));
@@ -129,15 +217,13 @@ export class GardenStore {
         const saved=await tx.get(this.saveRef());
         const outcome=action(saved.exists()?saved.data():this.readLocal(),op);
         this.write(tx,outcome.garden);
-        tx.set(this.doc('backyardExchanges/'+op.id),{
+        tx.set(this.exchangeRef(op.id),{
           from:this.uid,to,fromName:this.name,seed:outcome.payload,want:want||null,
           status:'open',payment:null,updated:op.at
         });
         return outcome;
       });
-      this.garden=result.garden;
-      this.rememberCloud(this.garden);
-      return result;
+      return this.synced(result);
     });
   }
   async resolve(id, move, payId) {
@@ -145,7 +231,7 @@ export class GardenStore {
     const op=opFor('receiveSeed');
     return this.sequential(async()=>{
       const result=await this.f.runTransaction(this.db,async tx=>{
-        const ref=this.doc('backyardExchanges/'+id);
+        const ref=this.exchangeRef(id);
         const [transfer,saved]=await Promise.all([tx.get(ref),tx.get(this.saveRef())]);
         const exchange=transfer.data();
         if (!exchange) throw Error('That delivery is unavailable.');
@@ -174,9 +260,7 @@ export class GardenStore {
         tx.update(ref,{status,payment,updated:op.at});
         return {garden:g,message};
       });
-      this.garden=result.garden;
-      this.rememberCloud(this.garden);
-      return result;
+      return this.synced(result);
     });
   }
 }
