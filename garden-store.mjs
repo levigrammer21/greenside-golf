@@ -1,4 +1,6 @@
-import {action, gardenSnapshot, newGarden, CROPS, SEASON, pendingWeather, fairWeek, clubProject, blankClubTotals, clubTotal, clubComplete} from './garden-core.mjs?v=2.1.0';
+import {action, gardenSnapshot, newGarden, CROPS, SEASON, pendingWeather, fairWeek, clubProject, blankClubTotals, clubTotal, clubComplete} from './garden-core.mjs?v=3.0.0';
+
+import {FISH,homestead} from './garden-homestead.mjs?v=3.0.0';
 
 const withTimeout = (job, ms=5000) => {
   let id;
@@ -72,6 +74,12 @@ export class GardenStore {
       tx.set(this.seasonDoc('boards/'+crop+'/entries/'+this.uid),{...entry.record,owner:this.uid,name:this.name,crop});
     }
   }
+  fishRecord(tx,previous,garden,species) {
+    const prior=homestead(previous).records[species];
+    const {big,small}=homestead(garden).records[species];
+    if(prior&&prior.big.weight===big.weight&&prior.small.weight===small.weight)return;
+    tx.set(this.seasonDoc('fishBoards/'+species+'/entries/'+this.uid),{owner:this.uid,name:this.name,species,big,small});
+  }
   synced(result) {
     if(result.garden&&result.garden.rev>=(this.garden?.rev??-1)){
       this.garden=result.garden;
@@ -100,6 +108,7 @@ export class GardenStore {
           const outcome=action(current,op);
           this.write(tx,outcome.garden);
           if(type==='harvest'||type==='harvestReady')this.records(tx,current,outcome.garden);
+          if(type==='catchFish')this.fishRecord(tx,current,outcome.garden,outcome.payload.species);
           return outcome;
         });
         return this.synced(result);
@@ -148,6 +157,16 @@ export class GardenStore {
     const query=this.f.query(this.seasonCollection('boards/'+crop+'/entries'),
       this.f.orderBy('value','desc'),this.f.limit(25));
     return (await withTimeout(this.f.getDocs(query))).docs.map(doc=>doc.data());
+  }
+  async fishBoard(species) {
+    this.assertCloud();
+    if(!FISH[species])throw Error('Choose a fish.');
+    const collection=this.seasonCollection('fishBoards/'+species+'/entries');
+    const [big,small]=await Promise.all([['big.weight','desc'],['small.weight','asc']].map(async ([field,direction])=>{
+      const query=this.f.query(collection,this.f.orderBy(field,direction),this.f.limit(12));
+      return (await withTimeout(this.f.getDocs(query))).docs.map(doc=>doc.data());
+    }));
+    return {big,small};
   }
   async clubOrders() {
     this.assertCloud();

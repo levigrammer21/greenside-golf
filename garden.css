@@ -268,3 +268,37 @@ button.bb-weather {
 .bb-forecast { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:5px; }
 .bb-forecast > div { display:grid; gap:3px; padding:7px; border:1px solid #ded9be; border-radius:8px; background:#f6f0dd; }
 .bb-forecast small,.bb-forecast .bb-timer { font-size:11px; color:#53634e; }
+
+.bb-homestead-hero { display:flex; align-items:flex-end; min-height:99px; border:1px solid #31574738; border-radius:13px; color:#fff7db; padding:13px; overflow:hidden; background-color:#3c6152; }
+.bb-homestead-hero strong { font-family:Georgia,serif; font-size:24px; font-weight:600; }
+.bb-homestead-hero p { margin:5px 0 0; font-size:12px; line-height:1.4; }
+.bb-homestead-barn { background-image:radial-gradient(ellipse at 87% 12%,#d9ac687a,transparent 43%),linear-gradient(25deg,#405139 38%,#688463 63%,#8b775c 68%,#b89365 100%); }
+.bb-homestead-creek { background-image:radial-gradient(ellipse at 82% 16%,#cfe5c486,transparent 42%),repeating-radial-gradient(ellipse at 84% 20%,transparent 0 20px,#d3ead43a 21px 22px,transparent 23px 34px),linear-gradient(26deg,#2e534e 38%,#598f83); }
+.bb-homestead-town { background-image:radial-gradient(ellipse at 84% 17%,#efd1918c,transparent 53%),linear-gradient(23deg,#674d3d 36%,#946b50 77%); }
+.bb-farm-choices { display:flex; gap:5px; flex-wrap:wrap; margin-top:9px; }
+.bb-farm-choices .bb-button { font-size:11px; flex-grow:1; }
+.bb-farm-choices .is-selected { background:#dfe7c6; border-color:#778c5d; }
+.bb-inline-form { display:flex; flex-wrap:wrap; align-items:flex-end; gap:8px; }
+.bb-inline-form label { flex:1 1 120px; font-size:12px; }
+.bb-inline-form input,.bb-inline-form select { display:block; width:100%; margin-top:4px; }
+.bb-record-pair { display:grid; grid-template-columns:1fr 1fr; gap:6px; }
+.bb-record-pair div { display:grid; gap:3px; padding:9px; background:#edf0df; border-radius:8px; font-size:11px; }
+.bb-record-pair b { color:#274e44; font-size:17px; }
+.bb-reel-water { position:relative; height:94px; overflow:hidden; border-radius:10px; background:radial-gradient(ellipse at 85% 12%,#a9c49b9e,transparent 50%),linear-gradient(163deg,#457567,#6d9d92 67%,#315d59); }
+.bb-fishing-rings { position:absolute; top:45%; left:50%; width:72%; height:60%; transform:translate(-50%,-50%); background:repeating-radial-gradient(ellipse at 50% 50%,transparent 0 12%,#e9f0cf59 13% 14%,transparent 15% 22%); }
+.bb-fishing-note { min-height:1.5em; margin:0; text-align:center; font-weight:700; }
+.bb-reel-meter { --target:57%; --position:0%; height:25px; position:relative; background:#d6d4be; border:2px solid #9c9b82; border-radius:20px; }
+.bb-reel-meter::before { content:""; position:absolute; height:100%; left:calc(var(--target) - 11.5%); width:23%; background:#86ac6b; border-inline:1px dashed #38573e; }
+.bb-reel-meter i { display:none; position:absolute; left:clamp(4px,var(--position),calc(100% - 4px)); height:100%; width:5px; transform:translateX(-50%); background:#263e38; border-radius:4px; }
+.bb-reel-meter.is-biting i { display:block; }
+.bb-reel-action { width:100%; }
+.bb-fish-result { display:grid; justify-items:center; gap:7px; padding:17px 10px; border:1px solid #b7ccb3; background:radial-gradient(ellipse at 50% 36%,#faf9e9,#e2eddc); border-radius:13px; }
+.bb-fish-result.is-trophy { border-color:#be9d52; background:radial-gradient(ellipse at 50% 37%,#fffaf0,#f3d88f 170%); }
+.bb-fish-result .bb-item-icon { width:55px; height:55px; font-size:28px; }
+.bb-fish-result strong { font-family:Georgia,serif; font-size:23px; }
+
+@media(max-width:600px) and (orientation:portrait) {
+  .bb-game-foot .bb-foot-greenhouse { display:none; }
+  .bb-farm-choices .bb-button { min-height:44px; }
+  .bb-reel-action { min-height:52px!important; }
+}

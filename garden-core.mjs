@@ -1,7 +1,8 @@
-import {CROPS,MUTATIONS,WEATHER,WEATHER_ODDS,EGGS,PETS,EXPANSIONS,MILESTONES, BREEDING_LESSONS, BREEDING_CONTRACTS, CLUB_TRACKS, CLUB_PRIZE, SHINY_CHANCE} from './garden-catalog.mjs?v=2.1.0';
+import {HOMESTEAD_ACTIONS,applyHomestead,farmScene} from './garden-homestead.mjs?v=3.0.0';
+import {CROPS,MUTATIONS,WEATHER,WEATHER_ODDS,EGGS,PETS,EXPANSIONS,MILESTONES, BREEDING_LESSONS, BREEDING_CONTRACTS, CLUB_TRACKS, CLUB_PRIZE, SHINY_CHANCE} from './garden-catalog.mjs?v=3.0.0';
 export {CROPS,MUTATIONS,WEATHER,EGGS,PETS,EXPANSIONS,MILESTONES, BREEDING_LESSONS, BREEDING_CONTRACTS, CLUB_TRACKS, CLUB_PRIZE, SHINY_CHANCE};
 export const SEASON='long-haul-2026';
-export const GARDEN_VERSION='2.1.0';
+export const GARDEN_VERSION='3.0.0';
 export const YARD_LIMIT=6;
 export const PET_CAPACITY=64;
 export const MARKET_LIMIT=12;
@@ -378,7 +379,9 @@ export function action(garden, op) {
   const roll = random(id);
   let message='', payload=null;
   const weatherChanges=op.online||type==='weatherPulse'?pulse(g,at):[];
-  if(type==='weatherPulse'){
+  if(HOMESTEAD_ACTIONS.has(type)){
+    ({message,payload}=applyHomestead(g,op,roll));
+  } else if(type==='weatherPulse'){
     payload=weatherChanges;
   } else if (type==='buy') {
     const offer = market(g,at).find(x=>x.id===op.crop);
@@ -661,5 +664,5 @@ export function gardenSnapshot(g, owner, name) {
   const pet=petOf(g), outside=new Set(yardIds(g));
   return {owner,name,level:level(g),expansion:g.expansion,slots:g.slots,decor:g.decor,
     display:g.display,fair:g.fair,pet:pet?describe(pet):null,
-    roamingPets:g.pets.filter(p=>outside.has(p.id)&&p.id!==g.pet).map(describe),updated:g.updated};
+    roamingPets:g.pets.filter(p=>outside.has(p.id)&&p.id!==g.pet).map(describe),farmAnimals:farmScene(g.homestead),updated:g.updated};
 }

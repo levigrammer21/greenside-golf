@@ -1,0 +1,255 @@
+const MINUTE=60000;
+const DAY=1440*MINUTE;
+const FISH_CAP=80;
+const STOCK_CAP=250;
+const GENES=['size','yield','quality','fertility'];
+export const LIVESTOCK_LIMIT=42;
+export const ANIMAL_SHINY_CHANCE=.02;
+
+const animal=(name,male,female,icon,color,base,birth,grow,product,productIcon,interval,value,both=false)=>
+  ({name,male,female,icon,color,base,birth,grow,product,productIcon,interval,value,both});
+export const LIVESTOCK={
+  chicken:animal('Chicken','Rooster','Hen','🐔','#e5c3a2',250,6,8,'Chicken Egg','🥚',6,11),
+  duck:animal('Duck','Drake','Hen','🦆','#dbc478',850,10,12,'Duck Egg','🥚',9,28),
+  pig:animal('Pig','Boar','Sow','🐖','#edb6b2',2500,20,23,'Truffle','🍄',14,58,true),
+  goat:animal('Goat','Buck','Doe','🐐','#beb5a4',4100,26,32,'Goat Milk','🥛',17,118),
+  sheep:animal('Sheep','Ram','Ewe','🐑','#e4dabf',6000,33,42,'Fleece','🧶',20,165),
+  cow:animal('Cow','Bull','Cow','🐄','#c09a7e',10000,46,55,'Cow Milk','🥛',23,260)
+};
+const fish=(name,icon,color,odds,min,max,value,description)=>
+  ({name,icon,color,odds,min,max,value,description});
+export const FISH={
+  shiner:fish('Silver Shiner','🐟','#d1ddd4',26,8,92,8,'A quick flash in the shallows.'),
+  chub:fish('Creek Chub','🐟','#b3a67a',20,24,390,11,'Found near the dock pilings.'),
+  bluegill:fish('Bluegill','🐟','#7ca4b8',16,42,830,15,'Small fish with a surprising pull.'),
+  sunfish:fish('Pumpkinseed Sunfish','🐟','#e1b56e',12,35,690,19,'Spots like sparks along its sides.'),
+  perch:fish('Yellow Perch','🐠','#c5b55c',9,78,1450,28,'Look for a stripe through the clear water.'),
+  crappie:fish('Black Crappie','🐟','#82958a',7,100,2250,41,'Hides just off the shadow of the bridge.'),
+  bass:fish('Smallmouth Bass','🐟','#889e70',5,185,4300,65,'The strongest pull in the main channel.'),
+  catfish:fish('Channel Catfish','🐟','#aa8c78',3,210,10800,105,'A heavy fish from the deep bend.'),
+  gar:fish('Needlenose Gar','🐟','#9bc59d',1.8,460,14500,205,'A rare, narrow fish from the lower creek.'),
+  ghost:fish('Ghost Gar','✦','#bcade6',.2,700,22100,1050,'A pale flash that almost never breaks the surface.')
+};
+
+export const emptyHomestead=()=>({
+  animals:[],purchases:{},pens:{},stock:{},fish:[],records:{},orders:{},castAt:0
+});
+const noHomestead=emptyHomestead();
+export const homestead=g=>g.homestead??noHomestead;
+export const adult=(a,now)=>a.matureAt<=now;
+export const animalTitle=a=>a.name||(a.shiny?'Shiny ':'')+LIVESTOCK[a.species].name;
+export const sexLabel=a=>LIVESTOCK[a.species][a.sex];
+export const penCapacity=(h,id)=>3+2*(h.pens[id]??0);
+export const penOccupancy=(h,id)=>h.animals.filter(a=>a.species===id).reduce((n,a)=>n+1+Number(!!a.pregnancy),0);
+export const animalPrice=(h,id)=>Math.round(LIVESTOCK[id].base*Math.pow(1.26,h.purchases[id]??0));
+export const penPrice=(h,id)=>Math.round(LIVESTOCK[id].base*(1.45+1.6*(h.pens[id]??0)));
+export const breedingPrice=id=>Math.round(LIVESTOCK[id].base*.115);
+export const fishAmount=(h,id)=>h.fish.filter(f=>f.species===id).length;
+export const stockAmount=(h,id)=>Object.entries(h.stock).reduce((n,[key,count])=>n+(key.startsWith(id+':')?count:0),0);
+export const productGrade=a=>a.genes.quality>=82?2:a.genes.quality>=58?1:0;
+export const GRADE_NAMES=['Standard','Fine','Prize'];
+export const productWorth=(id,grade)=>Math.round(LIVESTOCK[id].value*[1,1.32,1.85][grade]);
+export function animalWorth(a,now) {
+  const genes=GENES.reduce((sum,key)=>sum+a.genes[key],0)/GENES.length;
+  const size=.63+genes*.007;
+  const age=adult(a,now)?.83:.60;
+  return Math.max(5,Math.round(LIVESTOCK[a.species].base*size*age*(a.shiny?3.6:1)));
+}
+export const canProduce=a=>a.sex==='female'||LIVESTOCK[a.species].both;
+const interval=a=>Math.round(LIVESTOCK[a.species].interval*MINUTE*(1.29-a.genes.yield*.0055));
+export function productReady(a,now) {
+  if(!canProduce(a)||!adult(a,now)||a.productAt>now)return 0;
+  return Math.min(4,1+Math.floor((now-a.productAt)/interval(a)));
+}
+export function breedingMales(h,mother,now) {
+  if(mother.sex!=='female'||!adult(mother,now)||mother.pregnancy||mother.breedAfter>now)return [];
+  return h.animals.filter(a=>a.species===mother.species&&a.sex==='male'&&adult(a,now)&&a.breedAfter<=now);
+}
+const clamp=(n,lo,hi)=>Math.min(hi,Math.max(lo,n));
+const rollGenes=roll=>Object.fromEntries(GENES.map(key=>[key,30+Math.floor(roll()*46)]));
+const childGenes=(mother,father,roll)=>Object.fromEntries(GENES.map(key=>[
+  key,clamp(Math.round((mother[key]+father[key])/2+(roll()-.42)*36),1,100)
+]));
+function animalModel(id,species,sex,genes,now,shiny=false,generation=1,parents=[],coat=0) {
+  const matureAt=now+(generation===1?0:LIVESTOCK[species].grow*MINUTE);
+  const record={id,species,sex,genes,name:'',shiny,generation,parents,coat,born:now,matureAt,productAt:0,breedAfter:matureAt,pregnancy:null};
+  record.productAt=matureAt+interval(record);
+  return record;
+}
+const harvestDay=now=>Math.floor(now/DAY);
+export const townEnds=now=>(harvestDay(now)+1)*DAY;
+export function townOrders(h,now) {
+  const day=harvestDay(now), animals=Object.keys(LIVESTOCK);
+  const product=animals[(day+2)%animals.length], species=Object.keys(FISH)[day%8];
+  return [
+    {id:day+'-eggs',name:'Breakfast at the Inn',kind:'stock',item:'chicken',qty:3,reward:64},
+    {id:day+'-farm',name:'Barnyard Delivery',kind:'stock',item:product,qty:2,reward:Math.round(LIVESTOCK[product].value*4.1)},
+    {id:day+'-fish',name:'The Fish Fry',kind:'fish',item:null,qty:4,reward:91},
+    {id:day+'-choice',name:'Catch of the Day',kind:'fish',item:species,qty:2,reward:FISH[species].value*5}
+  ].map(order=>({...order,done:!!h.orders[order.id]}));
+}
+export function orderItems(h,order) {
+  if(order.kind==='stock')return stockAmount(h,order.item);
+  return order.item?fishAmount(h,order.item):h.fish.length;
+}
+function debit(g,n) {
+  if(!Number.isSafeInteger(n)||n<1||g.coins<n)throw Error('You don’t have enough coins for this.');
+  g.coins-=n;g.stats.spent+=n;
+}
+function credit(g,n) {g.coins+=n;g.stats.earned+=n;}
+function findAnimal(h,id) {
+  const a=h.animals.find(animal=>animal.id===id);
+  if(!a)throw Error('That animal is no longer in the barnyard.');
+  return a;
+}
+function findCatch(h,id) {
+  const f=h.fish.find(catch_=>catch_.id===id);
+  if(!f)throw Error('That fish is no longer in your creel.');
+  return f;
+}
+function takeStock(h,id,n) {
+  const stock=Object.entries(h.stock).filter(([key])=>key.startsWith(id+':')).sort(([a],[b])=>a.localeCompare(b));
+  for(const [key,amount] of stock){
+    const take=Math.min(n,amount);
+    h.stock[key]-=take;n-=take;
+    if(!h.stock[key])delete h.stock[key];
+    if(!n)return;
+  }
+}
+function takeFish(h,ids) {
+  const selected=new Set(ids);
+  h.fish=h.fish.filter(f=>!selected.has(f.id));
+}
+export const HOMESTEAD_ACTIONS=new Set([
+  'buyAnimal','expandPen','breedAnimal','birthAnimal','collectAnimal','sellAnimal','nameAnimal',
+  'sellStock','catchFish','sellFish','sellCreel','fillTown'
+]);
+
+function selectFish(roll,skill) {
+  const entries=Object.entries(FISH).map(([id,spec],i)=>[id,spec.odds*(1+skill*1.2*(i/9)**2)]);
+  let ticket=roll()*entries.reduce((n,[,w])=>n+w,0);
+  for(const [id,weight] of entries){
+    ticket-=weight;
+    if(ticket<0)return id;
+  }
+  return entries.at(-1)[0];
+}
+
+export function applyHomestead(g,op,roll) {
+  const h=g.homestead??=emptyHomestead();
+  const {type,at,id}=op;
+  let payload=null,message='';
+  if(type==='buyAnimal'||type==='expandPen'){
+    const species=op.species, spec=LIVESTOCK[species];
+    if(!spec)throw Error('Choose an animal.');
+    if(type==='expandPen'){
+      if((h.pens[species]??0)>=2)throw Error('This pen is fully expanded.');
+      debit(g,penPrice(h,species));
+      h.pens[species]=(h.pens[species]??0)+1;
+      message='The '+spec.name.toLowerCase()+' pen now holds '+penCapacity(h,species)+'.';
+    }else{
+      if(!['male','female'].includes(op.sex))throw Error('Choose a female or male.');
+      if(penOccupancy(h,species)>=penCapacity(h,species))throw Error('This pen is full.');
+      const price=animalPrice(h,species);
+      debit(g,price);
+      payload=animalModel(id,species,op.sex,rollGenes(roll),at,false,1,[],Math.floor(roll()*5));
+      h.animals.push(payload);h.purchases[species]=(h.purchases[species]??0)+1;
+      message='Your '+spec[op.sex].toLowerCase()+' arrived at the farm.';
+    }
+  }else if(['breedAnimal','birthAnimal','sellAnimal','nameAnimal','collectAnimal'].includes(type)){
+    const a=findAnimal(h,op.animal), spec=LIVESTOCK[a.species];
+    if(type==='breedAnimal'){
+      const father=breedingMales(h,a,at).find(m=>m.id===op.father);
+      if(!father)throw Error('Choose a ready adult male and female of the same species.');
+      if(penOccupancy(h,a.species)>=penCapacity(h,a.species))throw Error('Leave one space in the pen for the baby.');
+      debit(g,breedingPrice(a.species));
+      const fertility=(a.genes.fertility+father.genes.fertility)/2;
+      const time=Math.round(spec.birth*MINUTE*(1.22-fertility*.0041));
+      const sex=roll()<.5?'female':'male';
+      const shiny=roll()<ANIMAL_SHINY_CHANCE+((a.shiny||father.shiny) ? .04 : 0);
+      const child=animalModel(id+'-baby',a.species,sex,childGenes(a.genes,father.genes,roll),at+time,
+        shiny,Math.max(a.generation,father.generation)+1,[a.id,father.id],roll()<.5?a.coat:father.coat);
+      a.pregnancy={ready:at+time,child};
+      father.breedAfter=at+Math.round(time*.7);
+      message='A baby '+spec.name.toLowerCase()+' is on the way.';
+    }else if(type==='birthAnimal'){
+      if(!a.pregnancy||a.pregnancy.ready>at)throw Error('The baby is still on the way.');
+      payload=a.pregnancy.child;
+      h.animals.push(payload);
+      a.pregnancy=null;a.breedAfter=at+Math.round(spec.birth*MINUTE*.75);
+      message=(payload.shiny?'A shiny ':'A baby ')+spec.name.toLowerCase()+' joined your farm!';
+    } else if(type==='collectAnimal'){
+      const animals=op.pen?h.animals.filter(x=>x.species===a.species):[a];
+      let count=0;
+      for(const parent of animals){
+        const available=productReady(parent,at);
+        if(!available)continue;
+        const key=parent.species+':'+productGrade(parent);
+        const take=Math.min(available,STOCK_CAP-(h.stock[key]??0));
+        if(!take)continue;
+        h.stock[key]=(h.stock[key]??0)+take;
+        const period=interval(parent);
+        const elapsed=1+Math.floor((at-parent.productAt)/period);
+        parent.productAt+=(take===available?elapsed:take)*period;
+        count+=take;
+      }
+      if(!count)throw Error('Nothing is ready, or the farm basket is full.');
+      message='Collected '+count+' × '+spec.product+'.';
+    } else if(type==='nameAnimal'){
+      a.name=String(op.name??'').trim().slice(0,20);
+      message='Animal name saved.';
+    } else {
+      if(a.pregnancy)throw Error('Wait until the baby is born to sell this animal.');
+      const value=animalWorth(a,at);
+      h.animals=h.animals.filter(x=>x.id!==a.id);credit(g,value);
+      message='Sold '+animalTitle(a)+' for '+value.toLocaleString()+' coins.';
+    }
+  }else if(type==='sellStock'){
+    const [species,rawGrade]=String(op.stock).split(':');
+    const grade=Number(rawGrade), amount=h.stock[op.stock]??0;
+    if(!LIVESTOCK[species]||![0,1,2].includes(grade)||!amount)throw Error('That farm item is unavailable.');
+    const count=op.all?amount:1;
+    h.stock[op.stock]-=count;
+    if(!h.stock[op.stock])delete h.stock[op.stock];
+    const value=productWorth(species,grade)*count;
+    credit(g,value);message='Sold '+count+' × '+LIVESTOCK[species].product+' for '+value.toLocaleString()+' coins.';
+  }else if(type==='catchFish'){
+    if(h.fish.length>=FISH_CAP)throw Error('Your creel is full. Sell fish or fill a town order.');
+    if(at-h.castAt<700)throw Error('Take a moment before casting again.');
+    if(typeof op.skill!=='number'||!Number.isFinite(op.skill)||op.skill<0||op.skill>1)throw Error('Reel in a fish first.');
+    const skill=op.skill, species=selectFish(roll,skill), spec=FISH[species];
+    const jackpot=roll()<.004+.006*skill;
+    const size=jackpot?.93+roll()*.07:Math.pow(roll(),2.2-skill*.4);
+    const weight=Math.round(spec.min+(spec.max-spec.min)*size);
+    const trophy=jackpot||size>=.975;
+    const value=Math.max(2,Math.round(spec.value*(.72+size*1.95)*(trophy?3:1)));
+    payload={id,species,weight,value,trophy,at};
+    h.fish.unshift(payload);h.castAt=at;
+    const record=h.records[species]??={big:null,small:null,count:0};
+    const entry={weight,value,trophy,at};
+    if(!record.big||weight>record.big.weight)record.big=entry;
+    if(!record.small||weight<record.small.weight)record.small=entry;
+    record.count++;
+    message='Caught '+(trophy?'a trophy ':'')+spec.name+'!';
+  }else if(type==='sellFish'||type==='sellCreel'){
+    const fish=type==='sellCreel'?h.fish:[findCatch(h,op.fish)];
+    if(!fish.length)throw Error('Your creel is empty.');
+    const n=fish.reduce((sum,item)=>sum+item.value,0);
+    takeFish(h,fish.map(x=>x.id));credit(g,n);
+    message='Sold '+fish.length+' fish for '+n.toLocaleString()+' coins.';
+  }else if(type==='fillTown'){
+    const order=townOrders(h,at).find(o=>o.id===op.order);
+    if(!order||order.done||orderItems(h,order)<order.qty)throw Error('That town order is no longer ready.');
+    if(order.kind==='stock')takeStock(h,order.item,order.qty);
+    else takeFish(h,h.fish.filter(f=>!order.item||f.species===order.item).sort((a,b)=>a.value-b.value).slice(0,order.qty).map(f=>f.id));
+    h.orders=Object.fromEntries(Object.entries(h.orders).filter(([key])=>key.startsWith(harvestDay(at)+'-')));
+    h.orders[order.id]=true;credit(g,order.reward);
+    message='Town order filled for '+order.reward.toLocaleString()+' coins.';
+  }
+  return {message,payload};
+}
+
+export function farmScene(h) {
+  if(!h?.animals.length)return [];
+  return h.animals.map(({id,species,sex,coat,shiny,name,matureAt})=>({id,species,sex,coat,shiny,name,matureAt}));
+}

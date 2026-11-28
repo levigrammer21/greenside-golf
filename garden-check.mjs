@@ -1,3 +1,4 @@
+import {FISH,LIVESTOCK,animalPrice,animalWorth,applyHomestead,homestead,penOccupancy,productReady,townOrders} from './garden-homestead.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -96,7 +97,7 @@ test('Garden progression, egg hatching, garden snapshots, and fair weeks',()=>{
   const scene=gardenSnapshot(p.garden,'player','Backyard');
   assert.equal(scene.display[0].id,harvest.id);
   assert.equal(scene.pet.species,pet.species);
-  assert.deepEqual(Object.keys(scene).sort(),['decor','display','expansion','fair','level','name','owner','pet','roamingPets','slots','updated']);
+  assert.deepEqual(Object.keys(scene).sort(),['decor','display','expansion','fair','farmAnimals','level','name','owner','pet','roamingPets','slots','updated']);
   assert.equal(plotCount(p.garden),1);
   p.garden.coins=1600;
   p.do('expand',{},done);
@@ -291,4 +292,66 @@ test('Shiny can hatch in an ordinary egg and stays with the pet in visits and th
   let buyer=newGarden(start,'buyer');
   buyer=action(buyer,{type:'marketBuy',kind:'pet',asset:sale.payload,price:15,at:start,id:'buy'}).garden;
   assert.ok(isShiny(buyer.pets[0]));
+});
+
+test('Barnyard economics reserve baby space and pass down traits and shiny variants',()=>{
+  const p=play();
+  p.garden.coins=50000;
+  const h=homestead(p.garden);
+  for(const [id,price] of Object.entries({chicken:250,pig:2500,sheep:6000,cow:10000})){
+    assert.equal(animalPrice(h,id),price);
+  }
+  const hen=p.do('buyAnimal',{species:'chicken',sex:'female'});
+  assert.equal(animalPrice(homestead(p.garden),'chicken'),315);
+  const rooster=p.do('buyAnimal',{species:'chicken',sex:'male'});
+  p.do('breedAnimal',{animal:hen.id,father:rooster.id});
+  assert.equal(penOccupancy(p.garden.homestead,'chicken'),3);
+  assert.throws(()=>p.do('buyAnimal',{species:'chicken',sex:'female'}),/pen is full/);
+  const pregnant=p.garden.homestead.animals[0].pregnancy;
+  assert.throws(()=>p.do('birthAnimal',{animal:hen.id}),/still on the way/);
+  const chick=p.do('birthAnimal',{animal:hen.id},pregnant.ready);
+  assert.equal(chick.generation,2);
+  assert.deepEqual(chick.parents,[hen.id,rooster.id]);
+  assert.ok(chick.matureAt>pregnant.ready);
+  assert.ok(animalWorth({...chick,shiny:true},chick.matureAt)>3*animalWorth(chick,chick.matureAt));
+  const soldPrice=animalWorth(chick,pregnant.ready);
+  const before=p.garden.coins;
+  p.do('sellAnimal',{animal:chick.id},pregnant.ready);
+  assert.equal(p.garden.coins,before+soldPrice);
+  assert.equal(productReady(rooster,rooster.productAt),0);
+  p.do('collectAnimal',{animal:hen.id},hen.productAt+20*60_000);
+  const order=townOrders(p.garden.homestead,hen.productAt+20*60_000).find(o=>o.id.endsWith('-eggs'));
+  p.do('fillTown',{order:order.id},hen.productAt+20*60_000);
+  assert.throws(()=>p.do('fillTown',{order:order.id},hen.productAt+20*60_000),/no longer ready/);
+  const save=newGarden(start,'shiny-chicks');
+  save.coins=2000;
+  const op=(type,detail,roll=.0)=>applyHomestead(save,{type,at:start,id:type+'-'+save.homestead?.animals.length,...detail},()=>roll);
+  const a=op('buyAnimal',{species:'chicken',sex:'female'}).payload;
+  const b=op('buyAnimal',{species:'chicken',sex:'male'}).payload;
+  op('breedAnimal',{animal:a.id,father:b.id});
+  assert.equal(a.pregnancy.child.shiny,true);
+  assert.equal(Object.keys(LIVESTOCK).length,6);
+});
+
+test('Creek records retain both extremes after sale and town orders use cheaper fish first',()=>{
+  const g=newGarden(start,'creek-catches');
+  const cast=(at,id,rolls)=>applyHomestead(g,{type:'catchFish',at,id,skill:1},()=>rolls.shift()).payload;
+  const first=cast(start,'one',[.001,.1,.4]);
+  const tiny=cast(start+1000,'two',[.001,.1,.01]);
+  const trophy=cast(start+2000,'three',[.001,.0001,.8]);
+  const ghost=cast(start+3000,'four',[.99999,.0001,.8]);
+  cast(start+4000,'five',[.001,.1,.2]);
+  assert.equal(Object.keys(FISH).length,10);
+  assert.equal(first.species,'shiner');
+  assert.equal(g.homestead.records.shiner.small.weight,tiny.weight);
+  assert.equal(g.homestead.records.shiner.big.weight,trophy.weight);
+  assert.equal(ghost.species,'ghost');
+  assert.ok(ghost.trophy&&ghost.value>5000);
+  assert.throws(()=>cast(start+4100,'too-fast',[0,0,0]),/moment/);
+  const order=townOrders(g.homestead,start+5000).find(o=>o.id.endsWith('-fish'));
+  applyHomestead(g,{type:'fillTown',at:start+5000,order:order.id});
+  assert.deepEqual(g.homestead.fish.map(f=>f.id),[ghost.id]);
+  applyHomestead(g,{type:'sellFish',at:start+5000,fish:ghost.id});
+  assert.equal(g.homestead.fish.length,0);
+  assert.equal(g.homestead.records.ghost.big.weight,ghost.weight);
 });

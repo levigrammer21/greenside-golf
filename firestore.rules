@@ -217,15 +217,17 @@ service cloud.firestore {
             && next().produce.size() <= 145 && next().display.size() <= 16
             && next().pets.size() <= 64 && next().eggs.size() <= 12
             && next().yardPets.size() <= 6 && next().marketCount is int
-            && next().marketCount >= 0 && next().marketCount <= 12;
+            && next().marketCount >= 0 && next().marketCount <= 12
+            && (!('homestead' in next()) || (next().homestead.animals.size() <= 42 && next().homestead.fish.size() <= 80));
         }
 
         match /gardens/{uid} {
           allow get: if liveGarden() && (mine(uid) || (signedIn() && acceptedGardenFriend(request.auth.uid, uid)));
           allow create, update: if liveGarden() && mine(uid) && next().owner == uid
-            && next().keys().hasOnly(['owner','name','level','expansion','slots','decor','display','fair','pet','roamingPets','updated'])
+            && next().keys().hasOnly(['owner','name','level','expansion','slots','decor','display','fair','pet','roamingPets','farmAnimals','updated'])
             && next().display.size() <= 16 && next().slots.size() == 24
-            && next().roamingPets.size() <= (next().pet == null ? 6 : 5);
+            && next().roamingPets.size() <= (next().pet == null ? 6 : 5)
+            && next().get('farmAnimals', []).size() <= 42;
         }
 
         match /exchanges/{id} {
@@ -334,6 +336,23 @@ service cloud.firestore {
             allow create, update: if liveGarden() && mine(uid) && next().keys().hasOnly(['donated','claimed'])
               && validCounts(next().donated) && next().claimed is bool && (donate() || collectPrize());
           }
+        }
+
+        match /fishBoards/{species}/entries/{uid} {
+          function matchesCatch() {
+            let record = afterGarden(uid).homestead.records[species];
+            return species in ['shiner','chub','bluegill','sunfish','perch','crappie','bass','catfish','gar','ghost']
+              && next().keys().hasOnly(['owner','name','species','big','small'])
+              && next().owner == uid && next().species == species && next().name is string
+              && next().big == record.big && next().small == record.small
+              && next().big.weight is int && next().small.weight is int
+              && next().small.weight > 0 && next().big.weight >= next().small.weight;
+          }
+          allow read: if liveGarden() && signedIn();
+          allow create: if liveGarden() && mine(uid) && matchesCatch();
+          allow update: if liveGarden() && mine(uid) && matchesCatch()
+            && next().big.weight >= old().big.weight && next().small.weight <= old().small.weight
+            && (next().big.weight > old().big.weight || next().small.weight < old().small.weight);
         }
 
         match /boards/{crop}/entries/{uid} {

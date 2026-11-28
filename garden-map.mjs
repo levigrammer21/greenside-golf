@@ -1,6 +1,8 @@
-import {CROPS, MUTATIONS, PETS, PLOTS, DECOR_SPOTS, START, random, phenotype, plotCount, weather, yardIds, mutationKeys, isShiny} from './garden-core.mjs?v=2.1.0';
+import {CROPS, MUTATIONS, PETS, PLOTS, DECOR_SPOTS, START, random, phenotype, plotCount, weather, yardIds, mutationKeys, isShiny} from './garden-core.mjs?v=3.0.0';
 
-const W=1120, H=740;
+import {FARM_MARKERS, farmTerrain, farmForeground, farmFigures, penContains} from './garden-farm-map.mjs?v=3.0.0';
+
+const W=1120, H=1110;
 const minmax=(n,min,max)=>Math.max(min,Math.min(max,n));
 const round=(ctx,x,y,w,h,r,fill,stroke)=>{ctx.beginPath();ctx.roundRect(x,y,w,h,r);if(fill){ctx.fillStyle=fill;ctx.fill();}if(stroke){ctx.strokeStyle=stroke;ctx.stroke();}};
 const oval=(ctx,x,y,w,h,color,angle=0)=>{ctx.beginPath();ctx.ellipse(x,y,w,h,angle,0,Math.PI*2);ctx.fillStyle=color;ctx.fill();};
@@ -93,7 +95,7 @@ function cottage(ctx,x,y,{glass=false,market=false,coop=false}={}) {
 }
 const creek=ctx=>{
   ctx.beginPath();ctx.moveTo(1006,-30);ctx.bezierCurveTo(1091,117,956,216,1007,348);
-  ctx.bezierCurveTo(1049,452,1001,526,940,590);ctx.bezierCurveTo(897,650,877,686,928,770);
+  ctx.bezierCurveTo(1049,452,1001,526,940,590);ctx.bezierCurveTo(897,650,877,686,928,770);ctx.bezierCurveTo(1018,880,853,972,908,1130);
 };
 const trail=(ctx,width,color,draw)=>{
   ctx.save();ctx.beginPath();draw();ctx.lineWidth=width;ctx.lineJoin='round';ctx.lineCap='round';ctx.strokeStyle=color;ctx.stroke();ctx.restore();
@@ -123,9 +125,9 @@ function background() {
   const stream=()=>creek(ctx);
   trail(ctx,87,'#57734f',stream);trail(ctx,69,'#b7b68a',stream);
   trail(ctx,59,'#6e9d89',stream);trail(ctx,51,'#507e7d',stream);trail(ctx,39,'#659594',stream);
-  const streamEdge=[[[1006,-30],[1091,117],[956,216],[1007,348]],[[1007,348],[1049,452],[1001,526],[940,590]],[[940,590],[897,650],[877,686],[928,770]]];
-  for(let i=0;i<225;i++){
-    const [a,b,c,d]=streamEdge[i%3], t=rnd(),s=1-t, u=rnd()-.5;
+  const streamEdge=[[[1006,-30],[1091,117],[956,216],[1007,348]],[[1007,348],[1049,452],[1001,526],[940,590]],[[940,590],[897,650],[877,686],[928,770]],[[928,770],[1018,880],[853,972],[908,1130]]];
+  for(let i=0;i<300;i++){
+    const [a,b,c,d]=streamEdge[i%streamEdge.length], t=rnd(),s=1-t, u=rnd()-.5;
     const v=k=>s*s*s*a[k]+3*s*s*t*b[k]+3*s*t*t*c[k]+t*t*t*d[k];
     const x=v(0)+u*49, y=v(1)+u*5;
     if(i%4)path(ctx,[[x-5-rnd()*8,y],[x+2,y-1],[x+9+rnd()*6,y+1]],i%3?'#b9c9ad63':'#2d6f6a8c',.65+rnd()*1.5);
@@ -135,6 +137,10 @@ function background() {
     ctx.moveTo(548,741);ctx.bezierCurveTo(560,670,473,642,510,552);
     ctx.bezierCurveTo(535,508,556,473,553,417);ctx.lineTo(546,246);
     ctx.bezierCurveTo(535,225,530,196,551,166);
+    ctx.moveTo(548,741);ctx.bezierCurveTo(548,775,436,760,441,801);
+    ctx.lineTo(441,1032);
+    ctx.moveTo(548,741);ctx.bezierCurveTo(548,775,655,760,650,801);ctx.lineTo(650,1032);
+    ctx.moveTo(232,913);ctx.lineTo(872,913);
     ctx.moveTo(316,205);ctx.bezierCurveTo(375,232,459,220,546,246);
     ctx.bezierCurveTo(625,225,720,221,776,222);ctx.bezierCurveTo(849,220,916,211,951,242);
     ctx.moveTo(361,578);ctx.bezierCurveTo(409,542,462,518,510,552);
@@ -183,6 +189,7 @@ function background() {
     for(let j=0;j<=1;j+=.095){const x=a[0]+(b[0]-a[0])*j,y=a[1]+(b[1]-a[1])*j;
       path(ctx,[[x,y+3],[x,y-13]],'#e0d2a7',3.2);}
   }
+  farmTerrain(ctx,{round,oval,path,tree,bloomPatch});
   bloomPatch(ctx,461,503,'entrance',17);bloomPatch(ctx,605,529,'entry two',24);
   return c;
 }
@@ -412,10 +419,12 @@ function sign(ctx,x,y,title,compact=false) {
   ctx.textBaseline='alphabetic';
 }
 
-const BOUNDS={left:184,right:965,top:119,bottom:683};
+const BOUNDS={left:184,right:965,top:119,bottom:1064};
 const landmarks=Object.entries(PLACES);
+const farmSpots=Object.entries(FARM_MARKERS);
 const bounded=(x,y)=>({x:minmax(x,BOUNDS.left,BOUNDS.right),y:minmax(y,BOUNDS.top,BOUNDS.bottom)});
 function walkingSpace(x,y,beds) {
+  if(penContains(x,y)||(y>595&&x>(y<785?864:878)))return false;
   if(x<BOUNDS.left||x>BOUNDS.right||y<BOUNDS.top||y>BOUNDS.bottom)return false;
   if(landmarks.some(([key,p])=>x>p.x-(key==='bench'?56:44)&&x<p.x+(key==='bench'?72:54)&&y>p.y-45&&y<p.y+12))return false;
   return !PLOTS.slice(0,beds).some(p=>Math.abs(p.x-x)<35&&y>=p.y-26&&y<=p.y+27);
@@ -508,7 +517,7 @@ export function mountMap(canvas, get, select, open, decorate) {
       return {walker,pet};
     });
   }
-  const clamp=()=>{center.x=minmax(center.x,240,880);center.y=minmax(center.y,174,570);};
+  const clamp=()=>{center.x=minmax(center.x,240,880);center.y=minmax(center.y,174,944);};
   const scale=()=>Math.max(w/1040,h/685)*zoom;
   const wx=(x)=>center.x+(x-w/2)/scale();
   const wy=(y)=>center.y+(y-h/2)/scale();
@@ -568,7 +577,14 @@ export function mountMap(canvas, get, select, open, decorate) {
       select(plot.i,plot.i<owned,true);
       return;
     }
-    if(!state.view)for(const [name,place] of Object.entries(PLACES)){
+    if(!state.view)for(const [name,place] of farmSpots){
+      const inBarnyard=name==='barnyard'&&y>763&&y<1040&&x>247&&x<853&&penContains(x,y);
+      if(inBarnyard||(Math.abs(x-place.x)<47&&Math.abs(y-place.y)<30)){
+        if(!inBarnyard)focus(place.walkX,place.walkY);
+        open(name);return;
+      }
+    }
+    if(!state.view)for(const [name,place] of landmarks){
       if(Math.abs(x-place.x)<45&&y>place.y-57&&y<place.y+24){
         focus(place.x,place.y+25);open(name);return;
       }
@@ -614,7 +630,7 @@ export function mountMap(canvas, get, select, open, decorate) {
     if(follow){
       const zoomScale=scale();
       const cx=w/zoomScale>820?550:position.x+28;
-      const cy=h/zoomScale>604?370:position.y-108;
+      const cy=h/zoomScale>604?Math.max(370,position.y-95):position.y-108;
       center.x+=(cx-center.x)*speed;center.y+=(cy-center.y)*speed;clamp();
     }
   }
@@ -675,10 +691,19 @@ export function mountMap(canvas, get, select, open, decorate) {
     const roamed=roam(reduced.matches?0:dt,t,outside,visibleBeds(),state.view?v.owner:'home');
     for(const {walker,pet} of roamed)
       figures.push({y:walker.y,draw:()=>companion(ctx,walker.x,walker.y,pet,tm+walker.speed*12000)});
+    const livestock=state.view?state.view.farmAnimals??[]:g.homestead?.animals??[];
+    figures.push(...farmFigures(ctx,livestock,tm,now,{oval,path,poly}));
     if(pet)figures.push({y:petPos.y,draw:()=>companion(ctx,petPos.x,petPos.y,pet,tm)});
     figures.push({y:position.y,draw:()=>person(ctx,position,tm,moving,!!state.view,facing)});
     figures.sort((a,b)=>a.y-b.y).forEach(a=>a.draw());
-    for(const [key,p] of Object.entries(PLACES)) sign(ctx,p.x,p.y+16,p.title,!!state.view);
+    farmForeground(ctx,{path,sign});
+    for(const [,p] of farmSpots)sign(ctx,p.x,p.y,p.title,!!state.view);
+    if(!reduced.matches){
+      const ripple=(t/1600)%1;
+      ctx.beginPath();ctx.ellipse(1002,559,4+ripple*13,2+ripple*6,0,0,Math.PI*2);
+      ctx.strokeStyle='#e3efcd'+Math.round(118*(1-ripple)).toString(16).padStart(2,'0');ctx.stroke();
+    }
+    for(const [key,p] of landmarks) sign(ctx,p.x,p.y+16,p.title,!!state.view);
     if(!state.view&&g.nest) {
       oval(ctx,PLACES.pets.x+24,PLACES.pets.y-16,4.2,5.2,now>=g.nest.ready?'#ffe9ad':'#d8bba3');
       if(now>=g.nest.ready)glow(ctx,PLACES.pets.x+24,PLACES.pets.y-16,21,'#fff0a283');
@@ -736,6 +761,13 @@ export function mountMap(canvas, get, select, open, decorate) {
   frame=requestAnimationFrame(render);
   return {
     zoomBy,reset,
+    focusPlace(name){
+      const p=FARM_MARKERS[name];
+      if(!p)return;
+      focus(p.walkX,p.walkY);
+      if(name==='barnyard')center.y=720;
+      else center.x=790;
+    },
     focusPlot(i,fn){
       if(!PLOTS[i])return;
       focus(PLOTS[i].x,PLOTS[i].y+31);targetAction=fn||null;
