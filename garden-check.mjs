@@ -3,7 +3,7 @@ import {FISH,LIVESTOCK,animalPrice,animalWorth,applyHomestead,homestead,penOccup
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  action, compatible, cycle, random, FERTILIZERS, seedBuyback, CROPS, EGGS, PETS, EXPANSIONS, fairEnd, fairWeek, gardenSnapshot, level, market,
+  action, compatible, cycle, random, FERTILIZERS, seedBuyback, ordinarySeed, spareSeedIds, CROPS, EGGS, PETS, EXPANSIONS, fairEnd, fairWeek, gardenSnapshot, level, market,
   newGarden, petOf, phenotype, plotCount, weather, seedGroups, previewSeed, seedInheritance, yardIds, YARD_LIMIT, pendingWeather, orders, ordersEnd, marketPayout, seedBonusChance, breedingLesson, awayReport, clubMatch, isShiny
 } from './garden-core.mjs';
 
@@ -440,4 +440,21 @@ test('Farmhands water once, sort traits, collect, and breed enabled pens while w
   p.garden.coins=0;
   assert.equal(p.do('crewPulse',{},expiry+3_600_000).paused.length,4);
   assert.equal(pendingCrew(p.garden,expiry+3_600_001),false);
+});
+
+
+test('Spare common selection keeps the best plain seed per crop and preserves special seeds',()=>{
+  const g=newGarden(start,'spares');
+  const [first,better,carrot]=g.seeds;
+  first.genes={...first.genes,size:10,yield:10,vigor:10};
+  better.genes={...better.genes,size:85,yield:82,vigor:91};
+  const named={...first,id:'named',label:'Sunset'};
+  const bred={...first,id:'bred',generation:2};
+  const mutated={...first,id:'mutated',mutations:['dew','gold']};
+  const oldMutation={...first,id:'legacy-mutated',mutation:'ice'};
+  const rare={...first,id:'rare',crop:'moonbloom'};
+  const batch=[first,carrot,better,named,bred,mutated,oldMutation,rare];
+  assert.deepEqual(batch.filter(ordinarySeed).map(seed=>seed.id),[first.id,carrot.id,better.id]);
+  assert.deepEqual([...spareSeedIds(batch)],[first.id]);
+  assert.deepEqual([...spareSeedIds(['w','x','y'].map(id=>({...first,id})))],['x','y']);
 });

@@ -1,4 +1,4 @@
-import {LIVESTOCK} from './garden-homestead.mjs?v=3.1.0';
+import {LIVESTOCK} from './garden-homestead.mjs?v=3.2.0';
 
 export const FARM_MARKERS={
   barnyard:{x:545,y:749,title:'Barnyard',walkX:545,walkY:768},

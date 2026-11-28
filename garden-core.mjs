@@ -1,9 +1,9 @@
-import {applyCrew,compareSeeds,handActive} from './garden-crew.mjs?v=3.1.0';
-import {HOMESTEAD_ACTIONS,applyHomestead,farmScene} from './garden-homestead.mjs?v=3.1.0';
-import {CROPS,MUTATIONS,WEATHER,WEATHER_ODDS,EGGS,PETS,EXPANSIONS,MILESTONES, BREEDING_LESSONS, BREEDING_CONTRACTS, CLUB_TRACKS, CLUB_PRIZE, SHINY_CHANCE} from './garden-catalog.mjs?v=3.1.0';
+import {applyCrew,compareSeeds,handActive} from './garden-crew.mjs?v=3.2.0';
+import {HOMESTEAD_ACTIONS,applyHomestead,farmScene} from './garden-homestead.mjs?v=3.2.0';
+import {CROPS,MUTATIONS,WEATHER,WEATHER_ODDS,EGGS,PETS,EXPANSIONS,MILESTONES, BREEDING_LESSONS, BREEDING_CONTRACTS, CLUB_TRACKS, CLUB_PRIZE, SHINY_CHANCE} from './garden-catalog.mjs?v=3.2.0';
 export {CROPS,MUTATIONS,WEATHER,EGGS,PETS,EXPANSIONS,MILESTONES, BREEDING_LESSONS, BREEDING_CONTRACTS, CLUB_TRACKS, CLUB_PRIZE, SHINY_CHANCE};
 export const SEASON='long-haul-2026';
-export const GARDEN_VERSION='3.1.0';
+export const GARDEN_VERSION='3.2.0';
 export const YARD_LIMIT=6;
 export const PET_CAPACITY=64;
 export const MARKET_LIMIT=12;
@@ -222,6 +222,25 @@ export function seedGroups(seeds,sorted=false) {
   }
   const result=[...groups.values()];
   return sorted?result:result.sort((a,b)=>CROPS[a.crop].name.localeCompare(CROPS[b.crop].name));
+}
+export const ordinarySeed=seed=>!CROPS[seed.crop].rare&&seed.generation===1&&
+  !seed.label&&!mutationKeys(seed).length;
+
+export function spareSeedIds(seeds) {
+  const kept=new Map(), spares=new Set();
+  for(const seed of seeds){
+    if(!ordinarySeed(seed))continue;
+    const best=kept.get(seed.crop);
+    if(!best){
+      kept.set(seed.crop,seed);
+    }else if(compareSeeds(seed,best)<0){
+      spares.add(best.id);
+      kept.set(seed.crop,seed);
+    }else {
+      spares.add(seed.id);
+    }
+  }
+  return spares;
 }
 export function petOf(g) {
   const pet = g.pets.find(candidate => candidate.id === g.pet);

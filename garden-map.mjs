@@ -1,6 +1,6 @@
-import {CROPS, MUTATIONS, PETS, PLOTS, DECOR_SPOTS, START, random, phenotype, plotCount, weather, yardIds, mutationKeys, isShiny} from './garden-core.mjs?v=3.1.0';
+import {CROPS, MUTATIONS, PETS, PLOTS, DECOR_SPOTS, START, random, phenotype, plotCount, weather, yardIds, mutationKeys, isShiny} from './garden-core.mjs?v=3.2.0';
 
-import {FARM_MARKERS, farmTerrain, farmForeground, farmFigures, penAt} from './garden-farm-map.mjs?v=3.1.0';
+import {FARM_MARKERS, farmTerrain, farmForeground, farmFigures, penAt} from './garden-farm-map.mjs?v=3.2.0';
 
 const W=1120, H=1110;
 const minmax=(n,min,max)=>Math.max(min,Math.min(max,n));

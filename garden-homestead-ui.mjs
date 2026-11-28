@@ -2,7 +2,7 @@ import {
   FISH,LIVESTOCK,GRADE_NAMES,ANIMAL_SHINY_CHANCE,adult,animalPrice,animalTitle,animalWorth,
   breedingMales,breedingPrice,hasLivestockCollection,canProduce,orderItems,penCapacity,penOccupancy,penPrice,productGrade,
   productReady,productWorth,sexLabel,townEnds,townOrders
-} from './garden-homestead.mjs?v=3.1.0';
+} from './garden-homestead.mjs?v=3.2.0';
 
 export function homesteadUI({btn,empty,esc,genes,hint,row,saleLabel,section,tags,timer,token,weightLabel}) {
   const coins=n=>saleLabel(n)+' coins';
@@ -118,7 +118,7 @@ export function homesteadUI({btn,empty,esc,genes,hint,row,saleLabel,section,tags
   return {farm,care,fishing,caught,records,town,coins};
 }
 
-export function playFishing(dialog,onLand) {
+export function playFishing(dialog,onLand,onSound) {
   const note=dialog.querySelector('[data-fishing-note]');
   const meter=dialog.querySelector('.bb-reel-meter');
   const button=dialog.querySelector('[data-reel]');
@@ -129,7 +129,7 @@ export function playFishing(dialog,onLand) {
   let frame,finished=false,started=false;
   const stop=()=>{finished=true;cancelAnimationFrame(frame);};
   const miss=msg=>{
-    stop();note.textContent=msg;
+    stop();note.textContent=msg;onSound('miss');
     button.textContent='Cast again';button.dataset.bb='castFish';
     button.focus({preventScroll:true});
   };
@@ -137,7 +137,12 @@ export function playFishing(dialog,onLand) {
     if(finished||!dialog.open||!meter.isConnected)return;
     const p=(t-biteAt)/sweep;
     if(p>1){miss('The fish got away. Ready for another cast?');return;}
-    if(p>=0&&!started){started=true;meter.classList.add('is-biting');note.textContent='Bite! Reel when the marker is green.';}
+    if(p>=0&&!started){
+      started=true;
+      meter.classList.add('is-biting');
+      note.textContent='Bite! Reel when the marker is green.';
+      onSound('bite');
+    }
     meter.style.setProperty('--position',Math.max(0,p*100)+'%');
     frame=requestAnimationFrame(tick);
   };
