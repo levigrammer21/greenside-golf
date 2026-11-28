@@ -1,6 +1,6 @@
-# Greenside Golf 1.0.0
+# The Rec Club — Greenside Golf 1.0.1
 
-Greenside Sports opens with a golf club you can play on your phone. Golf includes exhibition, a property workshop, 32-event professional seasons, and asynchronous careers and leagues.
+The Rec Club opens with Greenside Golf, a game you can play on your phone. Golf includes exhibition, a property workshop, 32-event professional seasons, and asynchronous careers and leagues.
 
 ## Publish from your phone
 
@@ -14,9 +14,9 @@ Greenside Sports opens with a golf club you can play on your phone. Golf include
 
 ## Firebase
 
-The project display name is **Greenside Sports**. The registered web app is **Greenside Golf**. The project ID is `micrommo-77c6e`. Email/password and Google are enabled in Authentication.
+The project display name is **The Rec Club**. The registered web app is **Greenside Golf**. The project ID is `micrommo-77c6e`. Email/password and Google are enabled in Authentication.
 
-Cloud data lives under `/greenside/platform`. The client uses the web app configuration in `store.mjs`. The web configuration identifies the project. Firestore Security Rules enforce access. Existing Firebase sign-in accounts can create a Greenside username using their existing credentials.
+Cloud data lives under `/greenside/platform`. The client uses the web app configuration in `store.mjs`. The web configuration identifies the project. Firestore Security Rules enforce access. Existing Firebase sign-in accounts can create a Rec Club username using their existing credentials.
 
 The Greenside rules are already published on this project. For future updates, replace the `match /greenside/platform { ... }` block inside the existing database-level rules. A clean project can use the entire `firestore.rules` file. Firestore’s automatic single-field indexes are sufficient for the shipped queries. `firestore.indexes.json` lists the custom index requirements.
 

@@ -23,7 +23,7 @@
 
 ## Live Firebase and launch checks
 
-- Confirmed the live project and Google sign-in display name are **Greenside Sports**. The web app nickname is **Greenside Golf**.
+- Confirmed the live project and Google sign-in display name are **The Rec Club**. The web app nickname is **Greenside Golf**.
 - Confirmed the email/password and Google sign-in providers were enabled. Published and verified the live Greenside rules.
 - The production GitHub Pages URL and its authorized Firebase hostname depend on the repository you publish. Live Google OAuth and a complete round on a physical phone are launch checks.
 - The alternate league formats were verified at the scoring and round-state level. A full hosted four-person scramble remains a launch check.

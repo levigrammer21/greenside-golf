@@ -33,9 +33,12 @@ function chrome(){
   const ready=!!store.user, hub=active==='hub', immersive=['game','editor'].includes(active);
   const auth=['auth','profile'].includes(active);
   document.body.classList.toggle('immersive',immersive);
-  const section=auth||hub?'Sports':'Golf';
-  top.innerHTML='<div class="top-inner"><button class="brand" data-go="'+(auth?'auth':hub?'hub':'home')+'" aria-label="Greenside '+section+'">'+
-    '<img src="./img/flag.svg" alt=""><span><strong>Greenside</strong><small>'+section+'</small></span></button>'+
+  const clubPage=auth||hub;
+  const brand=clubPage?'The Rec Club':'Greenside Golf';
+  document.title=clubPage?brand:'Greenside Golf | The Rec Club';
+  top.innerHTML='<div class="top-inner"><button class="brand" data-go="'+(auth?'auth':hub?'hub':'home')+'" aria-label="'+brand+'">'+
+    '<img src="./img/'+(clubPage?'rec-club.svg':'flag.svg')+'" alt=""><span><strong>'+(clubPage?'The Rec Club':'Greenside')+'</strong>'+
+    (clubPage?'':'<small>Golf</small>')+'</span></button>'+
     (ready&&!immersive&&!hub?'<div class="top-nav">'+menu.slice(1).map(([label,key])=>'<button data-go="'+key+'">'+esc(label)+'</button>').join('')+'</div>':'')+
     '<div class="top-right">'+(ready&&!immersive?'<button class="top-icon" aria-label="Notifications" id="alert-button" data-go="notifications">'+icon('bell')+(unread?'<span class="dot"></span>':'')+'</button>'+
       '<button class="top-icon" aria-label="Settings" data-go="settings">'+icon('settings')+'</button>':
@@ -82,8 +85,8 @@ async function go(route){
 }
 function drawAuth(){
   const signup=authMode==='signup';
-  host.innerHTML='<div class="auth-layout">'+hero('Welcome to<br>Greenside.','A round before work. A major with friends. A course you built yourself.','','Your golf club')+
-    '<section class="panel auth-card"><div><p class="eyebrow">Greenside account</p><h2>'+ (signup?'Create an account':'Sign in')+'</h2></div>'+
+  host.innerHTML='<div class="auth-layout">'+hero('Welcome to<br>The Rec Club','Play Greenside Golf, build courses and compete with friends.','','Greenside Golf')+
+    '<section class="panel auth-card"><div><p class="eyebrow">The Rec Club account</p><h2>'+ (signup?'Create an account':'Sign in')+'</h2></div>'+
     '<div class="switch"><button id="auth-signin" class="'+(!signup?'on':'')+'">Sign in</button><button id="auth-signup" class="'+(signup?'on':'')+'">Create account</button></div>'+
     '<form class="stack" id="auth-form"><label>Email<input type="email" name="email" required autocomplete="email" inputmode="email" placeholder="you@example.com"></label>'+
     '<label>Password<input type="password" name="password" required minlength="6" autocomplete="'+(signup?'new-password':'current-password')+'"></label>'+
@@ -114,7 +117,7 @@ function drawProfile(){
   host.innerHTML=heading('Name your golfer','Friends use your username to find you, and it appears on your scorecards.')+
     '<div class="panel stack" style="max-width:520px"><form id="golfer-form" class="stack">'+
     '<label>Username<input name="handle" minlength="3" maxlength="20" pattern="[a-zA-Z0-9_]{3,20}" autocomplete="username" required></label>'+
-    '<p class="muted tiny">Three to twenty letters, numbers or underscores.</p><button class="button primary">Enter Greenside</button></form>'+
+    '<p class="muted tiny">Three to twenty letters, numbers or underscores.</p><button class="button primary">Enter The Rec Club</button></form>'+
     btn('Sign out','profile-out',{style:'mini'})+'<p id="profile-error" class="error" role="status">'+esc(authError)+'</p></div>';
   $('#golfer-form').onsubmit=e=>{
     e.preventDefault();const f=new FormData(e.currentTarget),b=e.currentTarget.querySelector('button');

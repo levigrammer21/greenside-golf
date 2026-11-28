@@ -1,5 +1,5 @@
-const CACHE='greenside-1.0.0';
-const SHELL=['./','./index.html','./style.css','./app.mjs','./courses.mjs','./golf.mjs','./tour.mjs','./store.mjs','./render.mjs','./ui.mjs','./play.mjs','./editor.mjs','./competition.mjs','./club.mjs','./manifest.webmanifest','./img/flag.svg','./img/clubhouse.webp','./img/magnolia.webp','./img/pebble.webp','./img/andrew.webp','./img/sawgrass.webp'];
+const CACHE='greenside-1.0.1';
+const SHELL=['./','./index.html','./style.css','./app.mjs','./courses.mjs','./golf.mjs','./tour.mjs','./store.mjs','./render.mjs','./ui.mjs','./play.mjs','./editor.mjs','./competition.mjs','./club.mjs','./manifest.webmanifest','./img/flag.svg','./img/rec-club.svg','./img/clubhouse.webp','./img/magnolia.webp','./img/pebble.webp','./img/andrew.webp','./img/sawgrass.webp'];
 self.addEventListener('install',e=>e.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(SHELL))));
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(x=>x.startsWith('greenside-')&&x!==CACHE).map(x=>caches.delete(x)))).then(()=>self.clients.claim())));
 self.addEventListener('fetch',e=>{

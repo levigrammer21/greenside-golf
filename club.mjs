@@ -39,7 +39,7 @@ export function setupClub(ctx){
   const uid=()=>store.identity.uid;
   const bindTiles=()=>$$('[data-course]',host).forEach(b=>b.onclick=()=>go(courseRoute(b.dataset.course)));
   function hub(){
-    host.innerHTML='<div class="flow">'+hero('Greenside<br>Sports','Pick a sport and head out to play.',link('Enter Golf','home','flag','gold'),'Sports hub')+
+    host.innerHTML='<div class="flow">'+hero('The Rec Club','Pick a sport and head out to play.',link('Enter Golf','home','flag','gold'),'Sports hub')+
       '<section><div class="section-head"><div><h2>Sports</h2></div></div><div class="course-grid">'+
       '<button class="course-tile" data-go="home"><img src="./img/magnolia.webp" alt="" class="tile-art"><div class="tile-body"><h3>Golf</h3><span class="tiny">Play, design and compete</span></div></button></div></section></div>';
   }
@@ -323,7 +323,7 @@ export function setupClub(ctx){
     if(store.offline){host.innerHTML=heading('Friends','Sign in to find friends and play shared competitions.');return;}
     const list=await store.friends();
     if(!ctx.is('friends'))return;
-    host.innerHTML=heading('Friends','Find another golfer by their Greenside username.')+
+    host.innerHTML=heading('Friends','Find another golfer by their Rec Club username.')+
       '<div class="flow"><section class="panel stack"><form id="friend-add" class="inline-form"><label>Golfer username<input required name="username" maxlength="20"></label><button class="button primary">Send request</button></form></section>'+
       panel('Connections',list.length?list.map(f=>{
         const target=f.ids.find(i=>i!==uid()),name=f.names[target];
@@ -370,7 +370,7 @@ export function setupClub(ctx){
     listen('#mark-notes','click',e=>working(e.currentTarget,async()=>{await store.changeProfile({seen:{all:Date.now()}});ctx.setUnread(false);notifications();}));
   }
   function settings(){
-    host.innerHTML=heading('Settings','Manage your Greenside account and game preferences.')+
+    host.innerHTML=heading('Settings','Manage your Rec Club account and game preferences.')+
       '<div class="flow">'+panel('Account','<div class="list-row"><div><b>'+esc(store.user.name)+'</b><p class="muted tiny">'+
       esc(store.identity.email|| (store.offline?'Local practice profile':'Signed-in golfer'))+'</p></div>'+
       btn(store.offline?'Return to sign-in':'Sign out','signout',{style:'mini'})+'</div>')+
