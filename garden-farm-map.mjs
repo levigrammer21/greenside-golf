@@ -1,4 +1,4 @@
-import {LIVESTOCK} from './garden-homestead.mjs?v=3.0.0';
+import {LIVESTOCK} from './garden-homestead.mjs?v=3.1.0';
 
 export const FARM_MARKERS={
   barnyard:{x:545,y:749,title:'Barnyard',walkX:545,walkY:768},
@@ -9,8 +9,8 @@ export const PENS=Object.keys(LIVESTOCK).map((species,i)=>({
   species,x:252+(i%3)*210,y:792+Math.floor(i/3)*137,w:174,h:107
 }));
 
-export function penContains(x,y) {
-  return PENS.some(p=>x>p.x-2&&x<p.x+p.w+2&&y>p.y-4&&y<p.y+p.h+3);
+export function penAt(x,y) {
+  return PENS.find(p=>x>p.x-2&&x<p.x+p.w+2&&y>p.y-4&&y<p.y+p.h+3);
 }
 
 export function farmTerrain(ctx,{round,oval,path,tree,bloomPatch}) {

@@ -61,6 +61,24 @@ export function productReady(a,now) {
   if(!canProduce(a)||!adult(a,now)||a.productAt>now)return 0;
   return Math.min(4,1+Math.floor((now-a.productAt)/interval(a)));
 }
+export const hasLivestockCollection=(h,at)=>h.animals.some(a=>
+  productReady(a,at)>0&&(h.stock[a.species+':'+productGrade(a)]??0)<STOCK_CAP);
+export function collectLivestock(h,animals,at) {
+  let collected=0;
+  for(const a of animals){
+    const available=productReady(a,at);
+    if(!available)continue;
+    const key=a.species+':'+productGrade(a);
+    const take=Math.min(available,STOCK_CAP-(h.stock[key]??0));
+    if(!take)continue;
+    h.stock[key]=(h.stock[key]??0)+take;
+    const period=interval(a);
+    const elapsed=1+Math.floor((at-a.productAt)/period);
+    a.productAt+=(take===available?elapsed:take)*period;
+    collected+=take;
+  }
+  return collected;
+}
 export function breedingMales(h,mother,now) {
   if(mother.sex!=='female'||!adult(mother,now)||mother.pregnancy||mother.breedAfter>now)return [];
   return h.animals.filter(a=>a.species===mother.species&&a.sex==='male'&&adult(a,now)&&a.breedAfter<=now);
@@ -122,7 +140,7 @@ function takeFish(h,ids) {
 }
 export const HOMESTEAD_ACTIONS=new Set([
   'buyAnimal','expandPen','breedAnimal','birthAnimal','collectAnimal','sellAnimal','nameAnimal',
-  'sellStock','catchFish','sellFish','sellCreel','fillTown'
+  'collectBarn','sellStock','catchFish','sellFish','sellCreel','fillTown'
 ]);
 
 function selectFish(roll,skill) {
@@ -180,19 +198,7 @@ export function applyHomestead(g,op,roll) {
       message=(payload.shiny?'A shiny ':'A baby ')+spec.name.toLowerCase()+' joined your farm!';
     } else if(type==='collectAnimal'){
       const animals=op.pen?h.animals.filter(x=>x.species===a.species):[a];
-      let count=0;
-      for(const parent of animals){
-        const available=productReady(parent,at);
-        if(!available)continue;
-        const key=parent.species+':'+productGrade(parent);
-        const take=Math.min(available,STOCK_CAP-(h.stock[key]??0));
-        if(!take)continue;
-        h.stock[key]=(h.stock[key]??0)+take;
-        const period=interval(parent);
-        const elapsed=1+Math.floor((at-parent.productAt)/period);
-        parent.productAt+=(take===available?elapsed:take)*period;
-        count+=take;
-      }
+      const count=collectLivestock(h,animals,at);
       if(!count)throw Error('Nothing is ready, or the farm basket is full.');
       message='Collected '+count+' × '+spec.product+'.';
     } else if(type==='nameAnimal'){
@@ -204,6 +210,10 @@ export function applyHomestead(g,op,roll) {
       h.animals=h.animals.filter(x=>x.id!==a.id);credit(g,value);
       message='Sold '+animalTitle(a)+' for '+value.toLocaleString()+' coins.';
     }
+  }else if(type==='collectBarn'){
+    const count=collectLivestock(h,h.animals,at);
+    if(!count)throw Error('No goods are ready to collect.');
+    message='Collected '+count+' farm goods.';
   }else if(type==='sellStock'){
     const [species,rawGrade]=String(op.stock).split(':');
     const grade=Number(rawGrade), amount=h.stock[op.stock]??0;

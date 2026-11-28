@@ -1,6 +1,6 @@
-import {CROPS, MUTATIONS, PETS, PLOTS, DECOR_SPOTS, START, random, phenotype, plotCount, weather, yardIds, mutationKeys, isShiny} from './garden-core.mjs?v=3.0.0';
+import {CROPS, MUTATIONS, PETS, PLOTS, DECOR_SPOTS, START, random, phenotype, plotCount, weather, yardIds, mutationKeys, isShiny} from './garden-core.mjs?v=3.1.0';
 
-import {FARM_MARKERS, farmTerrain, farmForeground, farmFigures, penContains} from './garden-farm-map.mjs?v=3.0.0';
+import {FARM_MARKERS, farmTerrain, farmForeground, farmFigures, penAt} from './garden-farm-map.mjs?v=3.1.0';
 
 const W=1120, H=1110;
 const minmax=(n,min,max)=>Math.max(min,Math.min(max,n));
@@ -110,7 +110,7 @@ function background() {
   const c=document.createElement('canvas');c.width=W*2;c.height=H*2;
   const ctx=c.getContext('2d');ctx.scale(2,2);
   const gd=ctx.createLinearGradient(0,0,W,H);
-  gd.addColorStop(0,'#4e6e4b');gd.addColorStop(.47,'#8e9f62');gd.addColorStop(.77,'#849660');gd.addColorStop(1,'#587854');
+  gd.addColorStop(0,'#446c50');gd.addColorStop(.37,'#929f63');gd.addColorStop(.72,'#79925c');gd.addColorStop(1,'#476f58');
   ctx.fillStyle=gd;ctx.fillRect(0,0,W,H);
   const rnd=random('backyard terrain');
   for(let i=0;i<8500;i++){
@@ -122,6 +122,8 @@ function background() {
     glow(ctx,x,y,r,i%2?'#caaf6c28':'#2f6a4b26');
   }
   glow(ctx,460,337,338,'#eadf9c67');
+  glow(ctx,262,100,390,'#ffcf8559');
+  glow(ctx,510,837,275,'#e6bc7544');
   const stream=()=>creek(ctx);
   trail(ctx,87,'#57734f',stream);trail(ctx,69,'#b7b68a',stream);
   trail(ctx,59,'#6e9d89',stream);trail(ctx,51,'#507e7d',stream);trail(ctx,39,'#659594',stream);
@@ -132,6 +134,24 @@ function background() {
     const x=v(0)+u*49, y=v(1)+u*5;
     if(i%4)path(ctx,[[x-5-rnd()*8,y],[x+2,y-1],[x+9+rnd()*6,y+1]],i%3?'#b9c9ad63':'#2d6f6a8c',.65+rnd()*1.5);
     else oval(ctx,x+Math.sign(u)*17,y,1+rnd()*3,1+rnd()*4,'#bbb89b');
+  }
+  for(let i=0;i<96;i++){
+    const [a,b,c,d]=streamEdge[i%streamEdge.length],t=rnd(),q=1-t,side=i%2?1:-1;
+    const v=k=>q*q*q*a[k]+3*q*q*t*b[k]+3*q*t*t*c[k]+t*t*t*d[k];
+    const x=v(0)+side*(29+rnd()*10),y=v(1);
+    if(y>484&&y<585)continue;
+    if(i%7===0){
+      oval(ctx,x-side*10,y+2,7,3.5,'#36594c80');
+      oval(ctx,x-side*10,y,6,3,'#8eae71',.2);
+      path(ctx,[[x-side*10,y],[x-side*6,y-1]],'#5b7857',.8);
+      if(i%14===0)blossom(ctx,x-side*10,y-2,2.2,'#eebba7');
+    }else{
+      for(let j=0;j<3;j++){
+        const offset=(j-1)*4,h=5+rnd()*8;
+        path(ctx,[[x+offset,y+3],[x+offset*1.5,y-h]],j===1?'#5f7547':'#8b9860',1.3);
+        if(i%3===0&&j===1)oval(ctx,x+offset,y-h,.9,2.5,'#876349',.16);
+      }
+    }
   }
   const paths=()=>{
     ctx.moveTo(548,741);ctx.bezierCurveTo(560,670,473,642,510,552);
@@ -148,6 +168,11 @@ function background() {
   };
   trail(ctx,29,'#72865b',paths);trail(ctx,23,'#bfa678',paths);
   trail(ctx,17,'#d1b786',paths);trail(ctx,9,'#d8c395',paths);
+  for(let i=0;i<9;i++){
+    const x=548+Math.sin(i*.7)*4,y=252+i*20;
+    oval(ctx,x,y+1,6.5,3.5,'#887b6570',i*.37);
+    oval(ctx,x-1,y,6.5,2.7,i%3?'#d9ccb1':'#c7d0b2',i*.37);
+  }
   for(let i=0;i<90;i++){
     const y=211+rnd()*475,x=549+(rnd()-.5)*10;
     if(y<478)oval(ctx,x,y,1.1,.6,'#a49775');
@@ -424,7 +449,7 @@ const landmarks=Object.entries(PLACES);
 const farmSpots=Object.entries(FARM_MARKERS);
 const bounded=(x,y)=>({x:minmax(x,BOUNDS.left,BOUNDS.right),y:minmax(y,BOUNDS.top,BOUNDS.bottom)});
 function walkingSpace(x,y,beds) {
-  if(penContains(x,y)||(y>595&&x>(y<785?864:878)))return false;
+  if(penAt(x,y)||(y>595&&x>(y<785?864:878)))return false;
   if(x<BOUNDS.left||x>BOUNDS.right||y<BOUNDS.top||y>BOUNDS.bottom)return false;
   if(landmarks.some(([key,p])=>x>p.x-(key==='bench'?56:44)&&x<p.x+(key==='bench'?72:54)&&y>p.y-45&&y<p.y+12))return false;
   return !PLOTS.slice(0,beds).some(p=>Math.abs(p.x-x)<35&&y>=p.y-26&&y<=p.y+27);
@@ -578,10 +603,10 @@ export function mountMap(canvas, get, select, open, decorate) {
       return;
     }
     if(!state.view)for(const [name,place] of farmSpots){
-      const inBarnyard=name==='barnyard'&&y>763&&y<1040&&x>247&&x<853&&penContains(x,y);
-      if(inBarnyard||(Math.abs(x-place.x)<47&&Math.abs(y-place.y)<30)){
-        if(!inBarnyard)focus(place.walkX,place.walkY);
-        open(name);return;
+      const pen=name==='barnyard'?penAt(x,y):null;
+      if(pen||(Math.abs(x-place.x)<47&&Math.abs(y-place.y)<30)){
+        if(!pen)focus(place.walkX,place.walkY);
+        open(name,pen?.species);return;
       }
     }
     if(!state.view)for(const [name,place] of landmarks){
@@ -657,7 +682,13 @@ export function mountMap(canvas, get, select, open, decorate) {
     for(const plot of PLOTS) {
       if(plot.i>=plots&&(plot.i>=plots+8||state.view))continue;
       bed(ctx,plot,plot.i<plots,state.selection===plot.i);
-      if(v.slots[plot.i]?.hold){
+      const plant=v.slots[plot.i];
+      if(plant?.fertilizer){
+        const color=plant.fertilizer==='stardust'?'#e2c0ff':'#e2dfa0';
+        for(let grain=0;grain<5;grain++)
+          oval(ctx,plot.x-24+grain*11,plot.y+9+(grain%2)*6,1.8,1.1,color,grain);
+      }
+      if(plant?.hold){
         oval(ctx,plot.x-23,plot.y-18,6,6,'#526978');
         path(ctx,[[plot.x-23,plot.y-23],[plot.x-25,plot.y-17],[plot.x-21,plot.y-17],[plot.x-23,plot.y-13]],'#fff3cc',1.15);
       }

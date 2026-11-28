@@ -302,3 +302,24 @@ button.bb-weather {
   .bb-farm-choices .bb-button { min-height:44px; }
   .bb-reel-action { min-height:52px!important; }
 }
+
+.bb-plot-summary { display:flex; justify-content:space-between; gap:10px; color:#506348; font-size:13px; }
+.bb-dialog .bb-record-pair { margin:1px 0 4px; }
+.bb-pen-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:7px; }
+.bb-pen-grid .bb-pen-card { display:flex; gap:7px; align-items:center; min-width:0; padding:8px; text-align:left; min-height:62px; background:#f4eed9; }
+.bb-pen-card b,.bb-pen-card small { display:block; line-height:1.28; }
+.bb-pen-card b { font-size:13px; }
+.bb-pen-card small { font-size:10px; margin-top:3px; }
+.bb-pen-card .bb-pen-ready { color:#386249; }
+.bb-animal-options { padding:7px; }
+.bb-animal-options > :not(summary) { margin-top:9px; }
+.bb-form .bb-seed-sale { display:flex; align-items:center; gap:8px; padding:5px 4px; min-height:45px; border-bottom:1px solid #e8e3d0; }
+.bb-seed-sale input { flex:none; width:18px; height:18px; margin:0; accent-color:#4e714f; }
+.bb-seed-sale > span:not(.bb-item-icon) { flex:1; min-width:0; }
+.bb-seed-sale small { display:block; color:var(--bb-muted); }
+.bb-seed-sale strong { font-variant-numeric:tabular-nums; color:#3f5c3a; }
+.bb-seed-submit { position:sticky; bottom:0; box-shadow:0 -5px 9px #fcf9ec; }
+.bb-nav button[data-item="catalog"]:not([aria-current="page"]) { color:#4e633b; background:#e8e7c8; }
+@media(max-width:600px) and (orientation:portrait) {
+  .bb-nav button[data-item="catalog"] { line-height:1.05; }
+}

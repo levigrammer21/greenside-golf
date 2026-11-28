@@ -1,6 +1,7 @@
-import {action, gardenSnapshot, newGarden, CROPS, SEASON, pendingWeather, fairWeek, clubProject, blankClubTotals, clubTotal, clubComplete} from './garden-core.mjs?v=3.0.0';
+import {pendingCrew} from './garden-crew.mjs?v=3.1.0';
+import {action, gardenSnapshot, newGarden, CROPS, SEASON, pendingWeather, fairWeek, clubProject, blankClubTotals, clubTotal, clubComplete} from './garden-core.mjs?v=3.1.0';
 
-import {FISH,homestead} from './garden-homestead.mjs?v=3.0.0';
+import {FISH,homestead} from './garden-homestead.mjs?v=3.1.0';
 
 const withTimeout = (job, ms=5000) => {
   let id;
@@ -105,6 +106,7 @@ export class GardenStore {
           const saved=await tx.get(this.saveRef());
           const current=saved.exists()?saved.data():this.readLocal();
           if(type==='weatherPulse'&&!pendingWeather(current,op.at))return {garden:current,payload:[],message:''};
+          if(type==='crewPulse'&&!pendingCrew(current,op.at))return {garden:current,payload:null,message:''};
           const outcome=action(current,op);
           this.write(tx,outcome.garden);
           if(type==='harvest'||type==='harvestReady')this.records(tx,current,outcome.garden);
@@ -116,6 +118,7 @@ export class GardenStore {
       const commit=()=>{
         const current=this.readLocal();
         if(type==='weatherPulse'&&!pendingWeather(current,op.at))return {garden:current,payload:[],message:''};
+        if(type==='crewPulse'&&!pendingCrew(current,op.at))return {garden:current,payload:null,message:''};
         const result=action(current,op);
         this.persistLocal(result.garden);
         this.garden=result.garden;

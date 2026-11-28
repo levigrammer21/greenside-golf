@@ -1,8 +1,9 @@
+import {HANDS,handActive,pendingCrew} from "./garden-crew.mjs";
 import {FISH,LIVESTOCK,animalPrice,animalWorth,applyHomestead,homestead,penOccupancy,productReady,townOrders} from './garden-homestead.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  action, compatible, CROPS, EGGS, PETS, EXPANSIONS, fairEnd, fairWeek, gardenSnapshot, level, market,
+  action, compatible, cycle, random, FERTILIZERS, seedBuyback, CROPS, EGGS, PETS, EXPANSIONS, fairEnd, fairWeek, gardenSnapshot, level, market,
   newGarden, petOf, phenotype, plotCount, weather, seedGroups, previewSeed, seedInheritance, yardIds, YARD_LIMIT, pendingWeather, orders, ordersEnd, marketPayout, seedBonusChance, breedingLesson, awayReport, clubMatch, isShiny
 } from './garden-core.mjs';
 
@@ -354,4 +355,89 @@ test('Creek records retain both extremes after sale and town orders use cheaper 
   applyHomestead(g,{type:'sellFish',at:start+5000,fish:ghost.id});
   assert.equal(g.homestead.fish.length,0);
   assert.equal(g.homestead.records.ghost.big.weight,ghost.weight);
+});
+
+test('Seed buyback pays the exact selected seeds once and keeps the rest',()=>{
+  const p=play();
+  const [a,b,c]=p.garden.seeds;
+  const coins=p.garden.coins;
+  assert.ok(seedBuyback(c)<CROPS[c.crop].price);
+  assert.throws(()=>p.do('sellSeeds',{seeds:[a.id,a.id]}),/once/);
+  assert.throws(()=>p.do('sellSeeds',{seeds:[b.id,'missing']}),/no longer available/);
+  p.do('sellSeeds',{seeds:[a.id,c.id]});
+  assert.deepEqual(p.garden.seeds.map(s=>s.id),[b.id]);
+  assert.equal(p.garden.coins,coins+seedBuyback(a)+seedBuyback(c));
+  assert.throws(()=>p.do('sellSeeds',{seeds:[c.id]}),/no longer available/);
+});
+
+test('Growing crops can get one fertilizer dose which boosts a new online weather roll',()=>{
+  let time=start;
+  while(!weather(time).mutation)time+=720_000;
+  const event=weather(time), slot=cycle(time);
+  let n=0,id;
+  while(!id){
+    const key='fertilizer-plot-'+(++n);
+    const roll=random('presence:'+key+':0:'+slot)();
+    if(roll>=event.online&&roll<event.online*2)id=key;
+  }
+  const p=play('fertilizer',time);
+  p.garden.coins=10000;
+  p.do('plant',{id,plot:0,seed:p.garden.seeds[2].id});
+  const baseline=structuredClone(p.garden);
+  const wrong='unrelated#0';
+  assert.throws(()=>p.do('fertilize',{plot:0,expectedPlant:wrong,fertilizer:'stardust'}),/bed changed/);
+  p.do('fertilize',{plot:0,expectedPlant:id+'#0',fertilizer:'stardust'});
+  assert.equal(p.garden.coins,baseline.coins-FERTILIZERS.stardust.price);
+  assert.throws(()=>p.do('fertilize',{plot:0,fertilizer:'bloom'}),/already has/);
+  assert.equal(action(baseline,{type:'weatherPulse',id:'control',at:time+1}).payload.length,0);
+  assert.equal(p.do('weatherPulse',{},time+1)[0].mutation,event.mutation);
+  assert.equal(p.do('weatherPulse',{},time+2).length,0);
+  p.do('harvest',{plot:0},p.garden.slots[0].ready);
+  const q=play();
+  q.garden.coins=2000;
+  q.do('buy',{crop:'strawberry',qty:1});
+  q.do('plant',{plot:0,seed:q.garden.seeds.at(-1).id});
+  q.do('fertilize',{plot:0,fertilizer:'bloom'});
+  q.do('harvest',{plot:0},q.garden.slots[0].ready);
+  assert.equal(q.garden.slots[0].fertilizer,null);
+});
+
+test('Farmhands water once, sort traits, collect, and breed enabled pens while wages are current',()=>{
+  const p=play('crew');
+  p.garden.coins=30000;
+  p.garden.seeds.at(-1).generation=3;
+  const first=p.garden.seeds.at(-1).id;
+  const upfront=Object.values(HANDS).reduce((sum,h)=>sum+h.hire+h.wage,0);
+  for(const hand of Object.keys(HANDS))p.do('hireHand',{hand});
+  assert.equal(p.garden.coins,30000-upfront);
+  assert.equal(p.garden.seeds[0].id,first);
+  assert.throws(()=>p.do('hireHand',{hand:'sorter'}),/already hired/);
+  p.do('plant',{plot:0,seed:first});
+  const ready=p.garden.slots[0].ready;
+  assert.equal(pendingCrew(p.garden,start),true);
+  assert.equal(p.do('crewPulse').watered,1);
+  assert.ok(p.garden.slots[0].ready<ready);
+  assert.equal(p.do('crewPulse').watered,0);
+  const hen=p.do('buyAnimal',{species:'chicken',sex:'female'});
+  p.do('buyAnimal',{species:'chicken',sex:'male'});
+  assert.equal(p.do('crewPulse').bred,0);
+  p.do('crewPen',{species:'chicken',enabled:true});
+  assert.equal(p.do('crewPulse').bred,1);
+  assert.equal(penOccupancy(homestead(p.garden),'chicken'),3);
+  const later=Math.max(hen.productAt,p.garden.homestead.animals[0].pregnancy.ready);
+  const {gathered,born}=p.do('crewPulse',{},later);
+  assert.ok(gathered>=1);
+  assert.equal(born.length,1);
+  const expiry=start+3_600_000;
+  p.do('toggleHand',{hand:'sorter',enabled:false},later);
+  const coins=p.garden.coins;
+  p.do('crewPulse',{},expiry);
+  assert.equal(p.garden.coins,coins-HANDS.waterer.wage-HANDS.collector.wage-HANDS.breeder.wage);
+  assert.equal(handActive(p.garden,'sorter',expiry),false);
+  const after=p.garden.coins;
+  p.do('toggleHand',{hand:'sorter',enabled:true},expiry);
+  assert.equal(p.garden.coins,after-HANDS.sorter.wage);
+  p.garden.coins=0;
+  assert.equal(p.do('crewPulse',{},expiry+3_600_000).paused.length,4);
+  assert.equal(pendingCrew(p.garden,expiry+3_600_001),false);
 });

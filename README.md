@@ -1,16 +1,18 @@
 # The Rec Club
 
-[Play The Rec Club](https://levigrammer21.github.io/therecclub/). The club includes Greenside Golf 1.2.0 and Backyard Bounty 3.0.0. Golf includes exhibition, a property workshop, 32-event professional seasons, and asynchronous careers and leagues.
+[Play The Rec Club](https://levigrammer21.github.io/therecclub/). The club includes Greenside Golf 1.2.0 and Backyard Bounty 3.1.0. Golf includes exhibition, a property workshop, 32-event professional seasons, and asynchronous careers and leagues.
 
 ## Backyard Bounty
 
-Choose a seed and tap an empty bed on the walkable map. Tap a ripe plant to harvest, or use the bed buttons for direct access. Drag to pan and pinch to zoom. On a keyboard, focus the map and use arrow keys or WASD. The **Controls** button lists these shortcuts in game.
+Tap an empty bed on the walkable map to choose a seed. Tap a ripe plant to see its size, mutations and value, then harvest it or lock it against bulk picking. The bed buttons open the same menus. Drag to pan and pinch to zoom. On a keyboard, focus the map and use arrow keys or WASD. The **Controls** button lists these shortcuts in game.
 
 Each player starts with one bed and can buy the next bed individually. Sell produce, fill rotating farm stand orders, claim goals, or collect sales from the Player Shop. Buy seeds and eggs, improve a bed with compost, or decorate the garden. The Breeding Board in the Greenhouse has starter lessons and three weekly orders. Seed and breeding companions improve the chance of an extra seed. Pick a crop and use **Make Seed** in the Basket to turn one picked crop into two or three seeds.
 
 Crops and eggs advance while you’re away. Open the Weather Guide from the weather badge. While you’re in the garden, each weather window can add a mutation even to a ripe plant. Mutations can stack. The Weather Guide previews the next two windows. Mark a ripe bed **Leave for the Storm** to protect it from bulk pickup. A return summary highlights newly ripe crops and ready eggs. Open the Pet Lodge for egg odds and the collection panel. Each hatch has an independent 1% chance of a shiny variant. Up to six pets can be outside, and the follower provides its perk.
 
 Open the **Barnyard** from the map or garden tools to buy animals, collect products, and breed adults of the same species. The creek dock has a timing-based fishing game with ten species, personal catch records, and shared leaderboards for both weight extremes. Sell your catches and animal products or turn them in at **Town Orders**.
+
+Sell spare seeds to the Seed Shed for 35% of their regular price, or make a listing in the **Player Shop** tab. Apply fertilizer from a growing crop’s details for a higher mutation chance on that harvest. Hire farmhands in the Garden or Barnyard tools and pay hourly wages while your garden is open. Pause any hand from the Farmhands panel, and choose which pens the breeder can work in.
 
 Browse Rec Club accounts in **Friends**. Open the weekly **Club Order** from Friends or the Farm Stand. Each contributor can claim a reward once the shared order is filled. The **Player Shop** buys and sells seeds and pets with coins, with a 10% fee on player sales. The **Crop Records** screen ranks the best single harvest value per crop. The current season starts at `/greenside/platform/gardenSeasons/long-haul-2026`. The first season's progress remains in its original documents.
 

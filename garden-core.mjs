@@ -1,11 +1,18 @@
-import {HOMESTEAD_ACTIONS,applyHomestead,farmScene} from './garden-homestead.mjs?v=3.0.0';
-import {CROPS,MUTATIONS,WEATHER,WEATHER_ODDS,EGGS,PETS,EXPANSIONS,MILESTONES, BREEDING_LESSONS, BREEDING_CONTRACTS, CLUB_TRACKS, CLUB_PRIZE, SHINY_CHANCE} from './garden-catalog.mjs?v=3.0.0';
+import {applyCrew,compareSeeds,handActive} from './garden-crew.mjs?v=3.1.0';
+import {HOMESTEAD_ACTIONS,applyHomestead,farmScene} from './garden-homestead.mjs?v=3.1.0';
+import {CROPS,MUTATIONS,WEATHER,WEATHER_ODDS,EGGS,PETS,EXPANSIONS,MILESTONES, BREEDING_LESSONS, BREEDING_CONTRACTS, CLUB_TRACKS, CLUB_PRIZE, SHINY_CHANCE} from './garden-catalog.mjs?v=3.1.0';
 export {CROPS,MUTATIONS,WEATHER,EGGS,PETS,EXPANSIONS,MILESTONES, BREEDING_LESSONS, BREEDING_CONTRACTS, CLUB_TRACKS, CLUB_PRIZE, SHINY_CHANCE};
 export const SEASON='long-haul-2026';
-export const GARDEN_VERSION='3.0.0';
+export const GARDEN_VERSION='3.1.0';
 export const YARD_LIMIT=6;
 export const PET_CAPACITY=64;
 export const MARKET_LIMIT=12;
+export const FERTILIZERS={
+  bloom:{name:'Bloom Booster',icon:'🌿',price:450,mult:1.5},
+  stardust:{name:'Stardust Fertilizer',icon:'✦',price:1800,mult:2}
+};
+const fertilizerBoost=plant=>FERTILIZERS[plant.fertilizer]?.mult??1;
+export const seedBuyback=seed=>Math.floor(CROPS[seed.crop].price*.35);
 const MINUTE=60_000;
 const WINDOW=12*MINUTE;
 const DAY=24*60*MINUTE;
@@ -90,7 +97,7 @@ function pulse(g,now) {
     plant.seenWeather=slot;
     const hits=plant.weatherHits??=[];
     const rolled=random('presence:'+plant.id+':'+plant.n+':'+slot)();
-    if(!hits.includes(event.mutation)&&rolled<event.online*(1+perk(g,'mutation'))){
+    if(!hits.includes(event.mutation)&&rolled<event.online*(1+perk(g,'mutation'))*fertilizerBoost(plant)){
       hits.push(event.mutation);
       changed.push({plot,mutation:event.mutation});
     }
@@ -205,7 +212,7 @@ function placePet(g, id) {
   g.yardPets.push(id);
 }
 
-export function seedGroups(seeds) {
+export function seedGroups(seeds,sorted=false) {
   const groups = new Map();
   for (const seed of seeds) {
     if (!groups.has(seed.crop)) groups.set(seed.crop,{crop:seed.crop,bred:0,seeds:[]});
@@ -213,7 +220,8 @@ export function seedGroups(seeds) {
     group.seeds.push(seed);
     if (seed.generation > 1) group.bred++;
   }
-  return [...groups.values()].sort((a,b) => CROPS[a.crop].name.localeCompare(CROPS[b.crop].name));
+  const result=[...groups.values()];
+  return sorted?result:result.sort((a,b)=>CROPS[a.crop].name.localeCompare(CROPS[b.crop].name));
 }
 export function petOf(g) {
   const pet = g.pets.find(candidate => candidate.id === g.pet);
@@ -257,7 +265,7 @@ export function phenotype(plant, g) {
   const hits=new Set(plant.weatherHits??[]);
   for(const key of inheritedSeed)if(roll()<retainedMutationChance(g))hits.add(key);
   for(const key of passive){
-    if(!hits.has(key)&&roll()<MUTATIONS[key].chance*(1+perk(g,'mutation'))){hits.add(key);break;}
+    if(!hits.has(key)&&roll()<MUTATIONS[key].chance*(1+perk(g,'mutation'))*fertilizerBoost(plant)){hits.add(key);break;}
   }
   const mutations=[...hits].sort((a,b)=>MUTATIONS[b].value-MUTATIONS[a].value);
   const mutation=mutations[0]??null;
@@ -289,7 +297,12 @@ function plantTime(seed, repeat = false, enriched = false) {
   return Math.round(CROPS[seed.crop].time * 1000 * (1.19 - seed.genes.vigor/240) * (repeat ? .64 : 1) * (enriched ? .85 : 1));
 }
 const harvestCycle=(plant,now,enriched)=>({...plant,started:now,ready:now+plantTime(plant.seed,true,enriched),
-  watered:false,hold:false,seenWeather:-1,weatherHits:[]});
+  watered:false,hold:false,fertilizer:null,seenWeather:-1,weatherHits:[]});
+
+function waterPlant(g,plant,now) {
+  plant.watered=true;
+  plant.ready=Math.max(now+1000,plant.ready-Math.floor((plant.ready-plant.started)*(.22+perk(g,'water'))));
+}
 
 function collect(g, plant, now, roll) {
   const result = {...phenotype(plant,g),at:now};
@@ -381,6 +394,8 @@ export function action(garden, op) {
   const weatherChanges=op.online||type==='weatherPulse'?pulse(g,at):[];
   if(HOMESTEAD_ACTIONS.has(type)){
     ({message,payload}=applyHomestead(g,op,roll));
+  } else if(['hireHand','toggleHand','crewPen','crewPulse'].includes(type)){
+    ({message,payload=null}=applyCrew(g,op,roll,coins,waterPlant));
   } else if(type==='weatherPulse'){
     payload=weatherChanges;
   } else if (type==='buy') {
@@ -393,10 +408,20 @@ export function action(garden, op) {
     for (let i=0; i<qty; i++) g.seeds.push(newSeed(op.crop,id+'-'+i,roll));
     if (offer.rare) g.shop={slot:cycle(at),buys:2-offer.left+qty};
     message = 'Picked up '+qty+' '+offer.name+' '+(qty===1?'seed.':'seeds.');
-  } else if (['plant','water','harvest','clear','compost','holdCrop'].includes(type)) {
+  } else if(type==='sellSeeds'){
+    if(!Array.isArray(op.seeds)||!op.seeds.length||op.seeds.length>115)throw Error('Choose seeds to sell.');
+    const ids=new Set(op.seeds);
+    if(ids.size!==op.seeds.length)throw Error('Each seed can be sold once.');
+    const seeds=[...ids].map(id=>get(g.seeds,id,'That seed'));
+    const value=seeds.reduce((sum,seed)=>sum+seedBuyback(seed),0);
+    g.seeds=g.seeds.filter(seed=>!ids.has(seed.id));
+    earn(g,value);
+    message='Sold '+seeds.length+(seeds.length===1?' seed for ':' seeds for ')+saleLabel(value)+' coins.';
+  } else if (['plant','water','harvest','clear','compost','holdCrop','fertilize'].includes(type)) {
     const i = op.plot;
     if (!Number.isInteger(i) || i<0 || i>=plotCount(g)) throw Error('That bed is still locked.');
     const plant = g.slots[i];
+    if(op.expectedPlant!==undefined&&op.expectedPlant!==(plant?plant.id+'#'+plant.n:null))throw Error('This bed changed. Open it again to continue.');
     if(type==='compost'){
       if(g.compost[i])throw Error('This bed already has enriched soil.');
       coins(g,compostCost(i));g.compost[i]=true;
@@ -409,8 +434,16 @@ export function action(garden, op) {
       message='Planted '+CROPS[seed.crop].name+'.';
     } else {
       if (!plant) throw Error('This bed is empty.');
-      if(type==='holdCrop'){
-        plant.hold=!plant.hold;
+      if(type==='fertilize'){
+        const boost=Object.hasOwn(FERTILIZERS,op.fertilizer)?FERTILIZERS[op.fertilizer]:null;
+        if(!boost)throw Error('Choose a fertilizer.');
+        if(plant.fertilizer)throw Error('This crop already has fertilizer.');
+        if(at>=plant.ready)throw Error('Apply fertilizer while the crop is still growing.');
+        coins(g,boost.price);
+        plant.fertilizer=op.fertilizer;
+        message=boost.name+' applied.';
+      }else if(type==='holdCrop'){
+        plant.hold=typeof op.hold==='boolean'?op.hold:!plant.hold;
         message=plant.hold?'Saved for the storm. You can still pick it by hand.':'This bed can be picked with Harvest Ready.';
       } else if (type==='clear') {
         if (plant.n===0 && at<plant.ready && g.seeds.length<115) g.seeds.push(plant.seed);
@@ -418,8 +451,7 @@ export function action(garden, op) {
         message='Bed cleared.';
       } else if (type==='water') {
         if (plant.watered || at>=plant.ready) throw Error('This plant has enough water.');
-        plant.watered=true;
-        plant.ready=Math.max(at+1000,plant.ready-Math.floor((plant.ready-plant.started)*(.22+perk(g,'water'))));
+        waterPlant(g,plant,at);
         message='Watered. It’ll be ready sooner.';
       } else {
         if (at<plant.ready) throw Error('That harvest needs a little more time.');
@@ -654,6 +686,7 @@ export function action(garden, op) {
     g.seeds.push(seed);
     message=CROPS[seed.crop].name+' seed added to your tin.';
   } else throw Error('Unknown garden action.');
+  if(handActive(g,'sorter',at))g.seeds.sort(compareSeeds);
   g.updated=Math.max(at,g.updated);
   g.rev++;
   return {garden:g,message,payload};
