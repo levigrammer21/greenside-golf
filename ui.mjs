@@ -1,4 +1,4 @@
-import {relative,summarize} from './golf.mjs';
+import {relative,summarize} from './golf.mjs?v=1.1.0';
 const glyph={
  flag:'<path d="M5 21V3m0 1h13l-3 4 3 4H5m-3 9h8"/>',
  home:'<path d="M3 11 12 3l9 8v9h-6v-6H9v6H3z"/>',

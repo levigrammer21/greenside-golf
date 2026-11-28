@@ -1,4 +1,4 @@
-# The Rec Club — Greenside Golf 1.0.2
+# The Rec Club — Greenside Golf 1.1.0
 
 The Rec Club opens with Greenside Golf, a game you can play on your phone. Golf includes exhibition, a property workshop, 32-event professional seasons, and asynchronous careers and leagues.
 
@@ -24,16 +24,16 @@ The Greenside rules are already published on this project. For future updates, r
 
 ## Play
 
-- Tap the course to aim. Select a club from the bag or use the plus and minus buttons.
-- Pull on the shot control toward either screen edge. Release to strike. A short movement cancels the pull. The crosshair shows carry, the circle shows dispersion, and the gold extension estimates rollout.
-- On a green, the putter and break grid appear automatically. Look for the downhill chevrons. Tap the shot control inside tap-in range.
-- The keyboard also supports arrow keys for power, Enter to strike and Escape to cancel while the power control has focus.
+- Select a club from the bag or use the plus and minus buttons.
+- Start on your golfer or ball and drag backward, directly on the course. Aim opposite the drag. The flight arc and landing area appear while you pull. Release to hit, or drag back to the starting point to cancel.
+- On a green, the putter and break grid appear automatically. Look for the downhill chevrons. Tap your golfer inside tap-in range.
+- The keyboard also supports arrow keys for power, Enter to strike and Escape to cancel while the course canvas has focus.
 - A completed shot saves on the device before the animation. Signed-in rounds sync to Firebase when connected. Local practice saves belong to that device and browser.
 - Previous layouts stay available to saved rounds and events. Front-nine, back-nine and eighteen-hole records are separate. Practice and picked-up exhibition rounds are ineligible for official records.
 
-## Starter layouts
+## Lakeside Country Club
 
-[Open the four-property course atlas](img/starter-atlas.webp) or select a hole in any course overview to inspect its tee, fairway and green.
+Open the full-course map during a round to see all 18 holes, or select a hole from the course overview. Lakeside’s front and back nines wind around one property.
 
 ## Build a course
 
@@ -53,4 +53,4 @@ Publish a separate snapshot for each revision. Save private drafts while friends
 
 ## Local checks
 
-Serve the extracted files over HTTP for browser testing. On a computer with Python, run `python3 -m http.server 8080` from this folder and open `http://localhost:8080`. Choose **Practice on this device** for the starter courses, workshop and local solo tour. Run `node --test verify.mjs` with Node 20 or newer for the golf and competition checks. See [TESTING.md](TESTING.md) for the tested release scenarios.
+Serve the extracted files over HTTP for browser testing. On a computer with Python, run `python3 -m http.server 8080` from this folder and open `http://localhost:8080`. Choose **Practice on this device** for Lakeside Country Club, the workshop and local solo tour. Run `node --test verify.mjs` with Node 20 or newer for the golf and competition checks. See [TESTING.md](TESTING.md) for the tested release scenarios.

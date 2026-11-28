@@ -1,11 +1,11 @@
-import {Store,VERSION,humanError} from './store.mjs?v=1.0.2';
-import {newRound} from './golf.mjs';
-import {surface} from './courses.mjs';
-import {mountGame} from './play.mjs';
-import {mountEditor} from './editor.mjs';
-import {setupClub,hero} from './club.mjs?v=1.0.2';
-import {setupCompetition} from './competition.mjs?v=1.0.2';
-import {$,btn,icon,esc,routeButton,toast,listen,working,heading} from './ui.mjs';
+import {Store,VERSION,humanError} from './store.mjs?v=1.1.0';
+import {newRound} from './golf.mjs?v=1.1.0';
+import {surface} from './courses.mjs?v=1.1.0';
+import {mountGame} from './play.mjs?v=1.1.0';
+import {mountEditor} from './editor.mjs?v=1.1.0';
+import {setupClub,hero} from './club.mjs?v=1.1.0';
+import {setupCompetition} from './competition.mjs?v=1.1.0';
+import {$,btn,icon,esc,routeButton,toast,listen,working,heading} from './ui.mjs?v=1.1.0';
 
 const host=$('#app'), top=$('#top'), bottom=$('#bottom');
 let active='auth', stamp=0, cleanup=()=>{}, syncLabel='Connecting', authMode='signin', authError='', unread=false, authReady=false;
@@ -94,7 +94,7 @@ function drawAuth(){
     (!signup?'<button class="link" id="reset-password">Reset password</button>':'')+
     '<div class="divider">or</div>'+btn('Continue with Google','google-signin')+
     btn('Practice on this device','local-practice',{icon:'flag'})+
-    '<p class="auth-note">Local practice includes the four starter courses and a private workshop.</p>'+
+    '<p class="auth-note">Local practice includes Lakeside Country Club and a private workshop.</p>'+
     '<p id="auth-error" class="error" role="status">'+esc(authError||(!authReady?'Connecting to Firebase…':''))+'</p></section></div>';
   $('#auth-signin').onclick=()=>{authMode='signin';authError='';drawAuth();};
   $('#auth-signup').onclick=()=>{authMode='signup';authError='';drawAuth();};

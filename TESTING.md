@@ -6,7 +6,7 @@
 
 | Area | Verified |
 |---|---|
-| Starter layouts | All four par-72 properties and 72 legal tees and cups. A simulated golfer completed every hole under the seeded test conditions. |
+| Starter layouts | Lakeside has 18 legal tees and cups and short transitions between holes. The test also covers the original layouts available to saved rounds. |
 | Shots | Club carry, growing dispersion, fairway and rough, sand, one-stroke water relief, out of bounds, trees, putting pace and tap-ins. |
 | Rounds | Deterministic shot outcomes and completed nine- and eighteen-hole scoring fixtures. |
 | Publishing | Eight-hole rejection, nine-hole publication, selection and order for fifteen-hole drafts, eighteen-hole publication, and cosmetic versus gameplay record categories. |
@@ -16,7 +16,7 @@
 
 ## Browser and Firebase emulator
 
-- At a 390 px phone viewport, exercised touch swing power, shot release, round reload and resume, terrain and elevation painting, tree placement, undo and redo, draft reload, hole validation and playtest.
+- At a 390 px phone viewport, exercised golfer-origin pullback, idle preview hiding, cancellation, the whole-course map, shot release, round reload and resume, terrain and elevation painting, tree placement, undo and redo, draft reload, hole validation and playtest.
 - With two separate Chromium sessions, exercised account creation, sign-out and sign-in, username setup, friend requests, course publishing and lookup, featuring, course revision history, record notifications, private-account access denial and saved golfer progression.
 - One human score left the next round locked. The second opened it. A simultaneous pair of submissions advanced the shared event once. A duplicate submission left standings unchanged.
 - Official player records and notifications survived reload and duplicate save attempts. The course revision reopened using its original version.

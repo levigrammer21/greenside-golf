@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {STARTERS,blankCourse,competitiveCategory,publishLayout,holeProblem,distance,invalidate,surface} from './courses.mjs';
-import {BAG,preview,solveShot,weatherFor,newRound,takeShot,nextHole,summarize,level,earnedXP,relief} from './golf.mjs';
+import {STARTERS,BUILT_INS,blankCourse,competitiveCategory,publishLayout,holeProblem,distance,invalidate,surface} from './courses.mjs?v=1.1.0';
+import {BAG,preview,solveShot,weatherFor,newRound,takeShot,nextHole,summarize,level,earnedXP,relief} from './golf.mjs?v=1.1.0';
 import {NPCS,CALENDAR,npcRound,makeCompetition,startSeason,startEvent,addMember,ifReadyNpc,postResult,canPlay,
-  competitionKey,advanceEvent,standings,stablePoints,matchup,scrambleKey,submitCandidate,scrambleState,continuationForCut} from './tour.mjs';
-const start=STARTERS[0], field=STARTERS[3];
+  competitionKey,advanceEvent,standings,stablePoints,matchup,scrambleKey,submitCandidate,scrambleState,continuationForCut} from './tour.mjs?v=1.1.0';
+const start=STARTERS[0], field=BUILT_INS.find(c=>c.id==='sawgrass');
 const u=id=>({id,name:id,npc:false,handicap:0}), golf=(type='solo',format='stroke',extras={})=>
   makeCompetition({id:'TEST'+type+format,owner:'a',user:u('a'),name:'Test Club',type,format,championship:false,...extras});
 const profile={xp:{}}, fairWeather={x:0,y:0,angle:0,speed:0,condition:'Clear',wet:false,greenSpeed:1};
@@ -17,16 +17,19 @@ const tiny=(count,theme='magnolia')=>{
   }
   c.version='1';c.category=competitiveCategory(c);return c;
 };
-test('Four original routings, 72 valid tees and cups, stable deterministic conditions',()=>{
-  assert.equal(STARTERS.length,4);
-  for(const c of STARTERS){
+test('One connected Lakeside layout, archived courses and deterministic play',()=>{
+  assert.equal(STARTERS.length,1);assert.equal(BUILT_INS.length,5);
+  assert.equal(start.id,'lakeside');
+  assert.ok(start.holes.every((h,i)=>distance(h.cup,start.holes[(i+1)%18].tee)<160));
+  assert.ok(start.holes.some(h=>h.dist>530));
+  for(const c of BUILT_INS){
     assert.equal(c.holes.length,18);
     assert.equal(c.holes.reduce((s,h)=>s+h.par,0),72);
     for(const h of c.holes){
       assert.equal(holeProblem(c,h),'',c.id+': '+h.name);
       assert.equal(surface(c,h.tee),'tee');
       assert.equal(surface(c,h.cup),'green');
-      assert.ok(h.dist>=110&&h.dist<=530);
+      assert.ok(h.dist>=110&&h.dist<=600);
     }
     assert.deepEqual(weatherFor(c,'shared'),weatherFor(c,'shared'));
     const card=npcRound(c,c.holes.map(h=>h.id),NPCS[0],weatherFor(c,'test'),'test');
@@ -107,7 +110,7 @@ test('Tour structure, two-player round gate, retried result and NPC stability',(
 test('Solo field, cuts and full season with history and continued progression',()=>{
   const c=golf();startSeason(c);assert.equal(c.field.length,15);let archive;
   for(let e=0;e<CALENDAR.length;e++){
-    startEvent(c,STARTERS[CALENDAR[e].course]);
+    startEvent(c,start);
     for(let i=0;c.status==='playing'&&i<4;i++){
       const p=c.event.pars, npc=Object.fromEntries(Object.values(c.event.rows).filter(x=>x.npc&&!x.cut).map(x=>[x.id,p]));
       if(e===0&&i===1)c.event.future=continuationForCut(c,start);

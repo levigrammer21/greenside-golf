@@ -1,6 +1,6 @@
-import {STARTERS,blankCourse,competitiveCategory,publishLayout} from './courses.mjs';
-import {earnedXP,summarize} from './golf.mjs';
-export const VERSION='1.0.2';
+import {BUILT_INS,blankCourse,competitiveCategory,publishLayout} from './courses.mjs?v=1.1.0';
+import {earnedXP,summarize} from './golf.mjs?v=1.1.0';
+export const VERSION='1.1.0';
 export const ROOT='greenside/platform';
 const config={
   apiKey:'AIzaSyA4-X-N-wAFnmPwZcJ-SnWJKMI-mNa2kQs',authDomain:'micrommo-77c6e.firebaseapp.com',
@@ -220,7 +220,7 @@ export class Store{
         const row={owner:uid,name:this.user.name,courseId:data.courseId,category:data.category,version:data.version,courseName:data.courseName,
           score,strokes:summary.strokes,par:summary.par,aces:summary.aces,longDrive:summary.longDrive,completed:data.completed,roundId:id};
         const top=this.doc('boards/'+courseKey+'/best/current'), leader=await t.get(top);
-        const venue=summary.aces&&!STARTERS.some(c=>c.id===data.courseId)?(await t.get(this.doc('clubs/'+data.courseId))).data():null;
+        const venue=summary.aces&&!BUILT_INS.some(c=>c.id===data.courseId)?(await t.get(this.doc('clubs/'+data.courseId))).data():null;
         const holeBests={...previous?.holeBests};
         for(const h of score)if(!holeBests[h.id]||h.strokes<holeBests[h.id].strokes)holeBests[h.id]=h;
         t.set(publicRound,row);
@@ -349,7 +349,7 @@ export class Store{
     return meta;
   }
   async club(id,version){
-    if(STARTERS.some(c=>c.id===id))return STARTERS.find(c=>c.id===id);
+    if(BUILT_INS.some(c=>c.id===id))return BUILT_INS.find(c=>c.id===id);
     if(version){
       const cached=await readLocal('course/'+id+'/'+version);
       if(cached)return cached;
@@ -369,7 +369,7 @@ export class Store{
     return doc.data()||null;
   }
   async versions(id){
-    if(this.offline||STARTERS.some(c=>c.id===id))return [];
+    if(this.offline||BUILT_INS.some(c=>c.id===id))return [];
     const docs=await this.f.getDocs(this.collection('clubs/'+id+'/versions'));
     return docs.docs.map(d=>d.data()).sort((a,b)=>b.updated-a.updated);
   }
@@ -474,7 +474,7 @@ export class Store{
       const result=fn(current);
       if(result===false)return current;
       current.updated=Math.max(Date.now(),current.updated+1);current.memberIds=Object.keys(current.members);
-      if(before==='playing'&&current.status==='eventEnd'&&!STARTERS.some(c=>c.id===current.event.course.id)){
+      if(before==='playing'&&current.status==='eventEnd'&&!BUILT_INS.some(c=>c.id===current.event.course.id)){
         const venue=(await t.get(this.doc('clubs/'+current.event.course.id))).data();
         if(venue)t.set(this.doc('inbox/'+venue.owner+'/items/'+id+'_'+current.season+'_'+current.eventIndex+'_tournament'),{
           kind:'event',recipient:venue.owner,owner:this.identity.uid,courseId:venue.id,courseName:current.event.course.name,

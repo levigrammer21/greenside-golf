@@ -1,5 +1,5 @@
-import {STARTERS,distance,hash,rng,clamp,surface} from './courses.mjs';
-import {recommendation,solveShot,preview,weatherFor,SKILLS,clubById} from './golf.mjs';
+import {STARTERS,distance,hash,rng,clamp,surface} from './courses.mjs?v=1.1.0';
+import {recommendation,solveShot,preview,weatherFor,SKILLS,clubById} from './golf.mjs?v=1.1.0';
 
 const names = [
 'Tiger Shrubs','Scottie Shuffler','Rory McBogey','Bryson DeShambles','Brooks Cupcake','Phil Mickelsand','Jon Wrong','Jordan Speithball',
@@ -154,9 +154,9 @@ export function pickCourse(comp,pool=STARTERS){
     const ref=comp.courses[comp.eventIndex%comp.courses.length];
     return pool.find(c=>c.id===ref.id&&c.version===ref.version);
   }
-  if(plan.kind==='Major')return STARTERS[plan.course];
+  if(plan.kind==='Major')return STARTERS[0];
   const extras=pool.filter(c=>!c.starter&&c.holes.length===18);
-  return extras.length&&comp.eventIndex%5===2?extras[Math.floor(comp.eventIndex/5)%extras.length]:STARTERS[(plan.course+comp.season-1)%STARTERS.length];
+  return extras.length&&comp.eventIndex%5===2?extras[Math.floor(comp.eventIndex/5)%extras.length]:STARTERS[0];
 }
 export function startEvent(comp,course){
   if(comp.status!=='eventReady')throw Error('This event already started.');

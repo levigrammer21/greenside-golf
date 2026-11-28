@@ -1,6 +1,6 @@
-import {TYPES,STYLES,clamp,distance,height,invalidate,holeProblem,suggestPar,publishLayout} from './courses.mjs';
-import {OBJECTS,View,editorOverlay,invalidateArt,overview} from './render.mjs';
-import { $,btn,esc,modal,listen,working,toast,htmlTable,yd } from './ui.mjs';
+import {TYPES,STYLES,clamp,distance,height,invalidate,holeProblem,suggestPar,publishLayout} from './courses.mjs?v=1.1.0';
+import {OBJECTS,View,editorOverlay,invalidateArt,overview} from './render.mjs?v=1.1.0';
+import { $,btn,esc,modal,listen,working,toast,htmlTable,yd } from './ui.mjs?v=1.1.0';
 const palette={fair:'#84a95d',green:'#adca7b',light:'#6e944f',rough:'#496c40',sand:'#e5ca99',water:'#4d8993',dirt:'#b59169',path:'#c3b18c',flower:'#de9eb6',forest:'#355941',tee:'#99b66c',ob:'#42443f'};
 const TOOLS={
   paint:'Terrain',elevation:'Elevation',objects:'Scenery',hole:'Holes',navigate:'Map'

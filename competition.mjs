@@ -1,10 +1,10 @@
-import {STARTERS,distance,STYLES} from './courses.mjs';
-import {relative,newRound,summarize} from './golf.mjs';
+import {STARTERS,BUILT_INS,distance,STYLES} from './courses.mjs?v=1.1.0';
+import {relative,newRound,summarize} from './golf.mjs?v=1.1.0';
 import {CALENDAR,makeCompetition,addMember,startSeason,startEvent,pickCourse,eventPlan,advanceEvent,canPlay,
   competitionKey,requiredPlayers,roundIdFor,standings,stablePoints,totalRows,worldRank,matchup,scrambleState,scrambleKey,
-  postResult,ifReadyNpc,continuationForCut,removeMember,submitCandidate} from './tour.mjs';
-import {code,handicapFor,humanError} from './store.mjs?v=1.0.2';
-import {$,$$,btn,esc,heading,htmlTable,modal,working,toast,listen,formatDate,stats} from './ui.mjs';
+  postResult,ifReadyNpc,continuationForCut,removeMember,submitCandidate} from './tour.mjs?v=1.1.0';
+import {code,handicapFor,humanError} from './store.mjs?v=1.1.0';
+import {$,$$,btn,esc,heading,htmlTable,modal,working,toast,listen,formatDate,stats} from './ui.mjs?v=1.1.0';
 
 const formatNames={stroke:'Stroke play',match:'Match play',stableford:'Stableford',scramble:'Team scramble'};
 const typeNames={solo:'Solo professional career',multi:'Multiplayer career',league:'League'};
@@ -110,14 +110,14 @@ export function setupCompetition(ctx){
       '<label>Rounds per event<input name="rounds" type="number" min="1" max="4" value="1" required></label>'+
       '<label>NPC entrants<input name="npcs" type="number" min="0" max="12" value="0" required></label>'+
       '<label>Season scoring<select name="scoring"><option value="points">Finishing points</option><option value="wins">Event wins</option></select></label></div>'+
-      '<label>Courses, in event order<input name="courses" placeholder="e.g. MAGNOLIA, SAWGRASS"></label><p class="tiny muted">Leave blank to rotate the four starter courses. Separate starter names or course codes with commas.</p>'+
+      '<label>Courses, in event order<input name="courses" placeholder="e.g. LAKESIDE"></label><p class="tiny muted">Leave blank to play Lakeside Country Club. Separate course names or course codes with commas.</p>'+
       '<div class="group"><label class="row"><input type="checkbox" name="handicap"> Use handicaps</label><label class="row"><input type="checkbox" name="championship" checked> League championship</label></div>':'')+
       '<button class="button primary">Create '+(league?'league':'career')+'</button></form>');
     $('#comp-form').onsubmit=e=>{e.preventDefault();const form=e.currentTarget,b=form.querySelector('button[type=submit],button');
       working(b,async()=>{
         const f=new FormData(form),id=code(8),all=String(f.get('courses')||'').split(',').map(x=>x.trim()).filter(Boolean);
         const courseRefs=await Promise.all(all.map(async val=>{
-          const starter=STARTERS.find(c=>c.id.toLowerCase()===val.toLowerCase()||c.name.toLowerCase()===val.toLowerCase());
+          const starter=BUILT_INS.find(c=>c.id.toLowerCase()===val.toLowerCase()||c.name.toLowerCase()===val.toLowerCase());
           const course=starter||await store.club(val.toUpperCase());
           if(course.holes.length<Number(f.get('holes')))throw Error(course.name+' has fewer holes than the selected layout.');
           return {id:course.id,version:course.version,name:course.name};

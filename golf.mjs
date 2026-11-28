@@ -1,4 +1,4 @@
-import {clamp,distance,mix,hash,rng,height,slope,surface,obstruction,STYLES} from './courses.mjs';
+import {clamp,distance,mix,hash,rng,height,slope,surface,obstruction,STYLES} from './courses.mjs?v=1.1.0';
 
 export const BAG=[
  {id:'D',name:'Driver',yd:250,loft:11,roll:24,spread:14,skill:'Driving'},

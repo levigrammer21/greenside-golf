@@ -26,6 +26,7 @@ export const STYLES = {
   magnolia:{label:'Woodland parkland',base:'#466c38',light:'#5d8648',fair:'#81ac56',green:'#a6c471',dark:'#284c34',water:'#377b81',accent:'#edb0ba',wind:0.8,slope:1.25},
   pebble:{label:'Pacific coast',base:'#777e47',light:'#8c9956',fair:'#a4b968',green:'#bfcc83',dark:'#485735',water:'#377e93',accent:'#f1d3a3',wind:1.55,slope:1.05},
   andrew:{label:'Scottish links',base:'#827d4c',light:'#939250',fair:'#a5aa60',green:'#c2c477',dark:'#575c37',water:'#558583',accent:'#deb67b',wind:1.65,slope:1.15},
+  lakeside:{label:'Lakeside parkland',base:'#58783e',light:'#71904a',fair:'#8fa459',green:'#b1c480',dark:'#2b523d',water:'#387d83',accent:'#e8be8a',wind:1,slope:.95},
   sawgrass:{label:'Wetland stadium',base:'#466d41',light:'#638849',fair:'#8bb15a',green:'#acc97a',dark:'#254c3d',water:'#366f73',accent:'#c1cf8f',wind:1,slope:0.65}
 };
 // Each entry sets the routing, scale and hazard composition of an individual hole.
@@ -144,14 +145,142 @@ function makeStarter([id,name,rows,description],index) {
   objects.push(object('clubhouse',[811,1385],1.35,0),object('shelter',[540,697],1,0),object('clubhouse',[1075,26],.85,0));
   return {id,version:'1',category:'starter1',name,description,theme:id,w:WIDTH,h:HEIGHT,seed:hash(id),base:[...base,...routing,...features],paint:[],elev:[],objects,holes,starter:true};
 }
-export const STARTERS=configs.map(makeStarter);
+const ring=(type,points)=>{
+  const outline=[];
+  for(let i=0;i<points.length;i++){
+    const a=points[(i+points.length-1)%points.length],b=points[i],c=points[(i+1)%points.length],d=points[(i+2)%points.length];
+    for(let k=0;k<5;k++){
+      const t=k/5;
+      outline.push(b.map((v,j)=>.5*(2*v+t*((-a[j]+c[j])+t*(2*a[j]-5*v+4*c[j]-d[j]+t*(-a[j]+3*v-3*c[j]+d[j]))))));
+    }
+  }
+  return {type,outline};
+};
+const routing = [
+  ['Clubhouse Bend',4,36,23,[[879,1300],[784,1276],[658,1250],[534,1186]]],
+  ['Tall Pines',5,37,23,[[489,1222],[351,1217],[217,1113],[179,977],[168,833]]],
+  ['Fern Gully',3,25,20,[[146,792],[140,746],[171,690],[188,625]]],
+  ['Willow Run',4,34,25,[[217,593],[267,504],[389,451],[472,407],[558,365]]],
+  ['Lookout',4,31,23,[[599,340],[653,277],[718,237],[812,151]]],
+  ['Sunlit Ridge',4,33,22,[[866,153],[948,145],[1056,169],[1116,204],[1184,234]]],
+  ['The Long Descent',5,38,27,[[1192,281],[1080,322],[987,403],[869,509],[752,622]]],
+  ['Stonebank',3,26,21,[[702,654],[664,686],[618,723],[565,753]]],
+  ['The Sycamores',4,35,25,[[581,798],[609,901],[678,1005],[752,1088],[864,1190]]],
+  ['South Meadow',4,38,26,[[962,1292],[1062,1334],[1182,1320],[1283,1275],[1341,1225]]],
+  ['Orchard Turn',4,31,23,[[1390,1249],[1454,1246],[1553,1219],[1641,1132]]],
+  ['High Bluff',3,23,22,[[1671,1074],[1694,1027],[1664,962],[1631,907]]],
+  ['Eagle Ridge',5,34,26,[[1668,861],[1695,749],[1658,618],[1610,493],[1543,346]]],
+  ['Pine Chute',4,29,23,[[1490,310],[1469,425],[1447,520],[1406,614],[1339,702]]],
+  ['Across the Valley',5,38,25,[[1292,737],[1178,751],[1053,774],[919,820],[787,867]]],
+  ['Creek Glass',3,23,19,[[781,917],[828,937],[875,947],[941,957]]],
+  ['Red Cedar',4,32,23,[[981,931],[1066,892],[1193,882],[1299,933],[1371,1008]]],
+  ['Lakeside Home',4,34,26,[[1405,1081],[1293,1061],[1166,1055],[1045,1074],[958,1145],[976,1204]]]
+];
+function makeLakeCourse(){
+  const id='lakeside',seed=hash(id),w=1810,h=1470,r=rng(seed),holes=[],base=[],paths=[],rough=[],mown=[],features=[],objects=[];
+  const add=(kind,x,y,s=1,a=0)=>objects.push(object(kind,point(x,y),s,a));
+  const valley=[[0,447],[148,486],[250,536],[384,567],[477,615],[505,676],[487,725],[520,785],[567,842],[628,875],[707,907],[767,958],[852,994],[919,1020],[975,1097],[1037,1131]];
+  const brook=[[703,908],[777,903],[867,924],[951,889],[1058,839],[1146,805],[1272,817],[1400,793],[1491,738],[1512,656],[1555,591]];
+  const shore=[[986,1138],[1032,1122],[1082,1110],[1129,1103],[1165,1089],[1220,1102],[1284,1148],[1295,1181],[1264,1205],[1202,1213],[1157,1241],[1096,1241],[1060,1220],[1011,1208],[990,1185],[976,1156]];
+  const pond=[[472,643],[499,657],[519,682],[551,698],[573,718],[556,743],[525,755],[500,779],[470,757],[451,726],[451,688]];
+  const woods=[
+    [[0,0],[696,0],[712,98],[577,178],[504,234],[343,230],[249,312],[147,398],[0,366]],
+    [[0,558],[95,596],[110,709],[88,923],[139,1051],[117,1205],[0,1256]],
+    [[176,1371],[312,1265],[459,1261],[561,1320],[681,1336],[775,1470],[208,1470]],
+    [[222,658],[358,553],[450,601],[438,760],[499,877],[445,1036],[319,1114],[261,1010],[215,841]],
+    [[590,573],[626,462],[796,352],[906,333],[979,276],[969,220],[1046,228],[1098,259],[1011,341],[888,438],[751,554]],
+    [[1250,0],[1810,0],[1810,326],[1615,313],[1550,221],[1396,186],[1278,182],[1200,94]],
+    [[1770,435],[1810,397],[1810,1302],[1732,1370],[1646,1320],[1706,1185],[1737,1027],[1738,887],[1768,687]],
+    [[1340,1354],[1498,1338],[1615,1351],[1725,1438],[1770,1470],[1226,1470]],
+    [[1493,465],[1543,456],[1561,574],[1508,665],[1480,624]],
+    [[1080,580],[1182,523],[1282,442],[1375,425],[1369,511],[1277,628],[1183,669]]
+  ];
+  for(const region of woods)base.push(ring('forest',region));
+  base.push(ring('light',[[740,1156],[754,1250],[847,1404],[1136,1382],[1297,1291],[1233,1176],[1024,1090],[945,1135]]));
+  base.push(ring('light',[[558,277],[654,174],[777,106],[914,101],[1034,107],[1139,179],[1128,251],[923,261],[712,294]]));
+  const waters=[ribbon('water',valley,9,.32,1),ribbon('water',brook,7,.3,2),ring('water',pond),ring('water',shore)];
+  const boardwalks=[];
+  const transitions=[
+    [[507,1203]],[[143,816]],[[196,610]],[[573,346]],[[840,133]],[[1212,259]],
+    [[728,641]],[[569,776]],[[884,1231],[932,1263]],[[1364,1245]],[[1647,1100]],
+    [[1655,884]],[[1517,324]],[[1316,726]],[[770,891]],[[952,938]],[[1396,1033]],[[952,1241],[911,1257]]
+  ];
+  for(let i=0;i<routing.length;i++){
+    const [name,par,width,green,route]=routing[i],tee=route[0],cup=route.at(-1);
+    const angle=Math.atan2(cup[1]-tee[1],cup[0]-tee[0]),n=[-Math.sin(angle),Math.cos(angle)];
+    const shaped=ribbon('light',route,width+15,.24,i*1.36);
+    rough.push(shaped);
+    if(par>3){
+      const fairRoute=[mix(route[0],route[1],.64),...route.slice(1)];
+      mown.push(ribbon('fair',fairRoute,width,.29,i*1.36));
+    }else{
+      const from=route.at(-2), short=mix(from,cup,.28);
+      mown.push(ribbon('fair',[short,cup],width,.31,i*.84));
+    }
+    const j=i%3===0?-1:1;
+    const greenSpot=(ds,side)=>[cup[0]+Math.cos(angle)*ds+n[0]*side,cup[1]+Math.sin(angle)*ds+n[1]*side];
+    features.push(ellipse('sand',greenSpot(-10,j*(green+8)),15+(i%4)*2,7+(i%3),angle+i*.13));
+    if(par===5||i%4===2){
+      const dog=route[2];
+      features.push(ellipse('sand',[dog[0]-n[0]*width*.82,dog[1]-n[1]*width*.82],17+i%5,8,angle-.22));
+    }
+    const greenCenter=(offset,side)=>[cup[0]+Math.cos(angle)*offset+n[0]*side,cup[1]+Math.sin(angle)*offset+n[1]*side];
+    const lobes=Array.from({length:11},(_,k)=>{
+      const a=k*2*Math.PI/11,z=1+.15*Math.sin(k*1.76+i*.71);
+      return greenCenter(Math.cos(a)*green*z,Math.sin(a)*green*.79*z);
+    });
+    features.push(ellipse('light',cup,green+7,green*.86+4,angle),ring('green',lobes),ellipse('tee',tee,12,8,angle));
+    const next=routing[(i+1)%18][4][0];
+    paths.push(ribbon('path',[cup,...transitions[i],next],2.6,.08,i));
+    const b=greenSpot(6,-j*(green+14));
+    add('bench',b[0],b[1],.9,angle+1.5);
+    if(i%4===0){
+      const p=greenSpot(28,j*22);
+      add('flowers',p[0],p[1],1.65,j*.5);
+    }
+    const approach=shaped.pts.filter((_,k)=>k%3===0).filter(p=>distance(p,tee)>65&&distance(p,cup)>22);
+    holes.push({id:'h'+(i+1),name,tee,cup,par,route:[tee,...approach,cup],dist:Math.round(distance(tee,cup))});
+  }
+  paths.push(ribbon('path',[[1810,1430],[1654,1432],[1513,1409],[1252,1393],[1101,1371],[1000,1361],[939,1347],[889,1329],[879,1300]],4.8,.12,3));
+  paths.push(ribbon('path',[[938,1340],[933,1309],[933,1284],[961,1287]],3,.12,0));
+  paths.push(ribbon('path',[[960,1216],[939,1244],[931,1290],[931,1331]],3.1,.08,0));
+  paths.push(ribbon('path',[[696,892],[709,923],[728,947],[763,968],[780,982]],3,.1,1));
+  boardwalks.push(object('bridge',[711,923],1.45,.88),object('bridge',[951,936],1.36,1.28));
+  const baseArt=[...base,...rough,...mown,...paths,...waters,...features];
+  const course={id,version:'1',category:'lakeside1',name:'Lakeside Country Club',description:'Eighteen holes wind from the clubhouse through pine ridges, a shared creek valley and the lake on the way home.',theme:id,w,h,seed,base:baseArt,paint:[],elev:[],objects,holes,starter:true};
+  const inRouting=p=>holes.some(h=>h.route.slice(1).some((end,i)=>segmentDistance(p[0],p[1],h.route[i],end)<22));
+  for(let y=13;y<course.h-12;y+=17){
+    for(let x=13;x<course.w-12;x+=17){
+      const p=point(x+(r()-.5)*18,y+(r()-.5)*18), lie=surface(course,p);
+      const chance=lie==='forest'?.85:lie==='rough'?.14:lie==='light'?.035:0;
+      if(r()>chance||inRouting(p)||holes.some(h=>distance(h.tee,p)<26||distance(h.cup,p)<27))continue;
+      if(distance(p,[928,1349])<72)continue;
+      const t=r(), kind=t<.46?'pine':t<.83?'oak':t<.93?'cypress':'bloom';
+      add(kind,p[0],p[1],.64+r()*.78,r()*6.28);
+    }
+  }
+  for(const [x,y,rx,ry,delta] of [[328,267,280,154,25],[852,190,230,155,21],[1445,272,240,170,30],[1600,623,170,300,25],[392,1010,214,198,13],[1098,457,185,138,12],[998,1144,223,168,-7]]){
+    course.elev.push({p:[x,y],rx,ry,angle:.24,delta});
+  }
+  add('clubhouse',931,1365,2.45,-.14);
+  add('shelter',895,1343,1.55,-.12);
+  add('shelter',1275,730,1.1,1.7);
+  add('shelter',1647,1110,.86,.12);
+  add('bridge',610,854,1.35,.76);
+  add('bloom',875,1358,1.28,.9);add('bloom',984,1355,1.38,.5);
+  add('flowers',912,1336,1.75,.11);add('flowers',978,1375,2,.1);
+  objects.push(...boardwalks);
+  invalidate(course);
+  return course;
+}
+
 export const blankCourse=(id,name,theme='magnolia')=>({id,name,theme,description:'',w:WIDTH,h:HEIGHT,seed:hash(id),paint:[],elev:[],objects:[],holes:[]});
 
 const compiled=new WeakMap();
 function buckets(items) {
   const result=new Map(), size=96;
   for(const item of items){
-    const pts=item.pts||[item.p], r=item.r||Math.max(item.rx||0,item.ry||0);
+    const pts=item.outline||item.pts||[item.p], r=item.r||Math.max(item.rx||0,item.ry||0);
     if(!pts.length)continue;
     let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity;
     for(const [x,y] of pts){minX=Math.min(minX,x);minY=Math.min(minY,y);maxX=Math.max(maxX,x);maxY=Math.max(maxY,y);}
@@ -175,6 +304,15 @@ function getCompiled(course){
   return compiled.get(course);
 }
 function shapeDistance(item,x,y){
+  if(item.outline){
+    let inside=false;
+    const p=item.outline;
+    for(let i=0,j=p.length-1;i<p.length;j=i++){
+      const [ax,ay]=p[i],[bx,by]=p[j];
+      if((ay>y)!==(by>y)&&x<(bx-ax)*(y-ay)/(by-ay)+ax)inside=!inside;
+    }
+    return inside?0:Infinity;
+  }
   if(item.pts){
     if(item.widths){
       let result=Infinity;
@@ -250,3 +388,6 @@ export function publishLayout(course,order){
 export function competitiveCategory(course){
   return hash(JSON.stringify([course.theme,course.paint.filter(x=>x.type!=='flower'),course.elev,course.objects.filter(o=>['oak','pine','palm','bloom','cypress','rock','clubhouse','shelter','fence'].includes(o.kind)),course.holes.map(h=>[h.id,h.tee,h.cup,h.par])])).toString(36);
 }
+
+export const STARTERS=[makeLakeCourse()];
+export const BUILT_INS=[...STARTERS,...configs.map(makeStarter)];
