@@ -3,7 +3,7 @@ import {relative,newRound,summarize} from './golf.mjs';
 import {CALENDAR,makeCompetition,addMember,startSeason,startEvent,pickCourse,eventPlan,advanceEvent,canPlay,
   competitionKey,requiredPlayers,roundIdFor,standings,stablePoints,totalRows,worldRank,matchup,scrambleState,scrambleKey,
   postResult,ifReadyNpc,continuationForCut,removeMember,submitCandidate} from './tour.mjs';
-import {code,handicapFor,humanError} from './store.mjs';
+import {code,handicapFor,humanError} from './store.mjs?v=1.0.2';
 import {$,$$,btn,esc,heading,htmlTable,modal,working,toast,listen,formatDate,stats} from './ui.mjs';
 
 const formatNames={stroke:'Stroke play',match:'Match play',stableford:'Stableford',scramble:'Team scramble'};

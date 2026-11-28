@@ -1,6 +1,6 @@
-const CACHE='greenside-1.0.1';
-const SHELL=['./','./index.html','./style.css','./app.mjs','./courses.mjs','./golf.mjs','./tour.mjs','./store.mjs','./render.mjs','./ui.mjs','./play.mjs','./editor.mjs','./competition.mjs','./club.mjs','./manifest.webmanifest','./img/flag.svg','./img/rec-club.svg','./img/clubhouse.webp','./img/magnolia.webp','./img/pebble.webp','./img/andrew.webp','./img/sawgrass.webp'];
-self.addEventListener('install',e=>e.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(SHELL))));
+const CACHE='greenside-1.0.2';
+const SHELL=['./','./index.html','./style.css','./app.mjs?v=1.0.2','./courses.mjs','./golf.mjs','./tour.mjs','./store.mjs?v=1.0.2','./render.mjs','./ui.mjs','./play.mjs','./editor.mjs','./competition.mjs?v=1.0.2','./club.mjs?v=1.0.2','./manifest.webmanifest?v=1.0.2','./img/flag.svg','./img/rec-club.svg','./img/clubhouse.webp','./img/magnolia.webp','./img/pebble.webp','./img/andrew.webp','./img/sawgrass.webp'];
+self.addEventListener('install',e=>e.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(SHELL)).then(()=>self.skipWaiting())));
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(x=>x.startsWith('greenside-')&&x!==CACHE).map(x=>caches.delete(x)))).then(()=>self.clients.claim())));
 self.addEventListener('fetch',e=>{
   if(e.request.method!=='GET')return;
@@ -13,7 +13,8 @@ self.addEventListener('fetch',e=>{
       })));
     return;
   }
-  e.respondWith(fetch(e.request).then(resp=>{
+  const options=e.request.mode==='navigate'?{cache:'no-cache'}:{};
+  e.respondWith(fetch(e.request,options).then(resp=>{
     if(resp.ok&&SHELL.some(p=>new URL(p,self.registration.scope).href===e.request.url)){
       const copy=resp.clone();e.waitUntil(caches.open(CACHE).then(c=>c.put(e.request,copy)));
     }

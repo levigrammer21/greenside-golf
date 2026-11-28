@@ -1,7 +1,7 @@
 import {STARTERS,STYLES,distance,holeProblem} from './courses.mjs';
 import {newRound,relative,summarize,SKILLS,level,BAG} from './golf.mjs';
 import {overview} from './render.mjs';
-import {handicapFor,humanError,VERSION,defaultOutfit,layoutId,boardId} from './store.mjs';
+import {handicapFor,humanError,VERSION,defaultOutfit,layoutId,boardId} from './store.mjs?v=1.0.2';
 import {$,$$,btn,esc,heading,icon,htmlTable,modal,working,toast,listen,stats,scoreCard,formatDate,yd,pct,avg} from './ui.mjs';
 
 export const hero=(head,copy,buttons='',tag='Greenside Golf')=>'<section class="hero"><img class="art" src="./img/clubhouse.webp" alt="">'+

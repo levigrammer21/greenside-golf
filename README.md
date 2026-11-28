@@ -1,4 +1,4 @@
-# The Rec Club — Greenside Golf 1.0.1
+# The Rec Club — Greenside Golf 1.0.2
 
 The Rec Club opens with Greenside Golf, a game you can play on your phone. Golf includes exhibition, a property workshop, 32-event professional seasons, and asynchronous careers and leagues.
 

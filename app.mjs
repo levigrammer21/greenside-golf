@@ -1,10 +1,10 @@
-import {Store,VERSION,humanError} from './store.mjs';
+import {Store,VERSION,humanError} from './store.mjs?v=1.0.2';
 import {newRound} from './golf.mjs';
 import {surface} from './courses.mjs';
 import {mountGame} from './play.mjs';
 import {mountEditor} from './editor.mjs';
-import {setupClub,hero} from './club.mjs';
-import {setupCompetition} from './competition.mjs';
+import {setupClub,hero} from './club.mjs?v=1.0.2';
+import {setupCompetition} from './competition.mjs?v=1.0.2';
 import {$,btn,icon,esc,routeButton,toast,listen,working,heading} from './ui.mjs';
 
 const host=$('#app'), top=$('#top'), bottom=$('#bottom');
