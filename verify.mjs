@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {STARTERS,BUILT_INS,blankCourse,competitiveCategory,publishLayout,holeProblem,distance,invalidate,surface} from './courses.mjs?v=1.1.1';
-import {BAG,preview,solveShot,weatherFor,newRound,takeShot,nextHole,summarize,level,earnedXP,relief} from './golf.mjs?v=1.1.1';
+import {STARTERS,BUILT_INS,blankCourse,competitiveCategory,publishLayout,holeProblem,distance,invalidate,surface} from './courses.mjs?v=1.1.2';
+import {BAG,PUTT_CUP_RADIUS,puttSway,preview,solveShot,weatherFor,newRound,takeShot,nextHole,summarize,level,earnedXP,relief} from './golf.mjs?v=1.1.2';
 import {NPCS,CALENDAR,npcRound,makeCompetition,startSeason,startEvent,addMember,ifReadyNpc,postResult,canPlay,
-  competitionKey,advanceEvent,standings,stablePoints,matchup,scrambleKey,submitCandidate,scrambleState,continuationForCut} from './tour.mjs?v=1.1.1';
+  competitionKey,advanceEvent,standings,stablePoints,matchup,scrambleKey,submitCandidate,scrambleState,continuationForCut} from './tour.mjs?v=1.1.2';
 const start=STARTERS[0], field=BUILT_INS.find(c=>c.id==='sawgrass');
 const u=id=>({id,name:id,npc:false,handicap:0}), golf=(type='solo',format='stroke',extras={})=>
   makeCompetition({id:'TEST'+type+format,owner:'a',user:u('a'),name:'Test Club',type,format,championship:false,...extras});
@@ -89,6 +89,28 @@ test('Putt power and tap-ins, deterministic replay, complete nine and eighteen-h
   assert.deepEqual(guide.path.at(-1),first.cup);
   assert.equal(solveShot(start,first,near,'PT',0,.047,fairWeather,profile,'4.3 ft').holed,true);
   assert.equal(solveShot(start,first,near,'PT',-.8,.047,fairWeather,profile,'off line').holed,false);
+  const flat=tiny(1),cup=flat.holes[0].cup;
+  flat.paint.push({type:'green',pts:[[cup[0]-24,cup[1]],[cup[0]+24,cup[1]]],r:4});
+  invalidate(flat);
+  const long=[cup[0]-15,cup[1]],power=17/BAG.at(-1).yd;
+  const centered=puttSway(15,400,profile),early=puttSway(15,0,profile),late=puttSway(15,800,profile);
+  assert.ok(Math.abs(centered)<.00001&&early>0&&late<0);
+  assert.ok(15*Math.sin(early)>PUTT_CUP_RADIUS);
+  const made=preview(flat,long,'PT',centered,power,fairWeather,profile,cup);
+  assert.equal(made.holed,true);
+  for(const seed of ['first','second','third']){
+    const shot=solveShot(flat,flat.holes[0],long,'PT',centered,power,fairWeather,profile,seed);
+    assert.deepEqual(shot.roll,made.path,'the released putt follows the displayed guide');
+    assert.deepEqual(shot.finish,cup);
+  }
+  assert.equal(preview(flat,long,'PT',early,power,fairWeather,profile,cup).holed,false);
+  assert.equal(preview(flat,long,'PT',late,power,fairWeather,profile,cup).holed,false);
+  assert.equal(preview(flat,long,'PT',centered,27/BAG.at(-1).yd,fairWeather,profile,cup).holed,false);
+  for(const offset of [.29,.42]){
+    const touch=[cup[0]-4.91,cup[1]+offset];
+    assert.equal(preview(flat,touch,'PT',0,.2,fairWeather,profile,cup).holed,offset<PUTT_CUP_RADIUS);
+  }
+  assert.ok(5*Math.sin(puttSway(5,0,profile))<PUTT_CUP_RADIUS);
   const h=field.holes[16], p=[h.cup[0]-4,h.cup[1]];
   const low=solveShot(field,h,p,'PT',0,.03,fairWeather,profile,'short');
   const fast=solveShot(field,h,p,'PT',0,.8,fairWeather,profile,'fast');

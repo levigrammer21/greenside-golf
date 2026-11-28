@@ -1,4 +1,5 @@
-import {STYLES,hash,rng,distance,clamp,mix,height,slope,surface} from './courses.mjs?v=1.1.1';
+import {STYLES,hash,rng,distance,clamp,mix,height,slope,surface} from './courses.mjs?v=1.1.2';
+import {PUTT_CUP_RADIUS} from './golf.mjs?v=1.1.2';
 const TWO=Math.PI*2;
 const colors={sand:'#e6c894',dirt:'#aa8561',path:'#c5b99a',flower:'#6a864c',tee:'#92b666',ob:'#313b30'};
 const worldCache=new WeakMap();
@@ -349,24 +350,6 @@ export function gameOverlay(ctx,z,t,view,g){
     }
   }
   const ui=Math.max(.49,1/z);
-  if(greenView){
-    const radius=29,step=3;
-    for(let gx=Math.floor((hole.cup[0]-radius)/step)*step;gx<hole.cup[0]+radius;gx+=step){
-      for(let gy=Math.floor((hole.cup[1]-radius)/step)*step;gy<hole.cup[1]+radius;gy+=step){
-        if(surface(course,[gx,gy])!=='green')continue;
-        if(surface(course,[gx+step,gy])==='green')line(ctx,[gx,gy],[gx+step,gy],'#fcf8ce41',.5/z);
-        if(surface(course,[gx,gy+step])==='green')line(ctx,[gx,gy],[gx,gy+step],'#fcf8ce41',.5/z);
-        const [a,b]=slope(course,[gx,gy]),s=Math.hypot(a,b);
-        if(s>.016&&(Math.round(gx/step)+Math.round(gy/step))%2===0){
-          const xm=gx+.5*step,ym=gy+.5*step,dx=-a/s,dy=-b/s;
-          const u=(t/1400+(gx+gy)*.02)%1,l=step*.25;
-          const x=xm+dx*step*(u-.5)*.48,y=ym+dy*step*(u-.5)*.48;
-          line(ctx,[x-dx*l,y-dy*l],[x+dx*l,y+dy*l],'#ffffdf9a',.75/z);
-          line(ctx,[x+dx*l,y+dy*l],[x+dy*l*.65,y-dx*l*.65],'#ffffdf9a',.75/z);
-        }
-      }
-    }
-  }
   const npcRoute=hole.route||[hole.tee,hole.cup];
   if(z<7&&!putting&&npcRoute.length>1){
     for(let i=0;i<2;i++){
@@ -412,9 +395,10 @@ export function gameOverlay(ctx,z,t,view,g){
   const bp=animation?.position||ball, bz=animation?.z||0;
   if(animation&&animation.trace?.length)drawPath(ctx,animation.trace,'#fff3c8b4',1.5/z);
   if(greenView||putting){
-    disc(ctx,...hole.cup,7/z,'#f1f0c9');
-    disc(ctx,...hole.cup,5.2/z,'#163227');
-    disc(ctx,...hole.cup,3.9/z,'#0e231e');
+    const radius=greenView?PUTT_CUP_RADIUS:Math.max(PUTT_CUP_RADIUS,2.5/z);
+    const onLine=putting&&plan?.holed;
+    disc(ctx,...hole.cup,radius+(onLine?2.4:1.3)/z,onLine?'#ffda7c':'#f1f0c9');
+    disc(ctx,...hole.cup,radius,'#0e231e');
   }
   if(!holed&&!(animation?.result.holed&&distance(bp,hole.cup)<=.05)){
     ellipse(ctx,bp[0]+1/z,bp[1]+1/z,4/z,2.1/z,.2,'#13291e88');

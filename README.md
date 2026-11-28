@@ -1,4 +1,4 @@
-# The Rec Club — Greenside Golf 1.1.1
+# The Rec Club — Greenside Golf 1.1.2
 
 The Rec Club opens with Greenside Golf, a game you can play on your phone. Golf includes exhibition, a property workshop, 32-event professional seasons, and asynchronous careers and leagues.
 
@@ -26,7 +26,7 @@ The Greenside rules are already published on this project. For future updates, r
 
 - Select a club from the bag or use the plus and minus buttons.
 - Start on your golfer or ball and drag backward, directly on the course. Aim opposite the drag. The flight arc and landing area appear while you pull. Release to hit, or drag back to the starting point to cancel.
-- On a green, the putter and break grid appear automatically. Look for the downhill chevrons. Tap your golfer inside tap-in range.
+- On the green, pull back until the guide reaches the cup and time your release as it sways across the opening. Longer putts sway farther to the side. Tap your golfer inside tap-in range.
 - The keyboard also supports arrow keys for power, Enter to strike and Escape to cancel while the course canvas has focus.
 - A completed shot saves on the device before the animation. Signed-in rounds sync to Firebase when connected. Local practice saves belong to that device and browser.
 - Previous layouts stay available to saved rounds and events. Front-nine, back-nine and eighteen-hole records are separate. Practice and picked-up exhibition rounds are ineligible for official records.

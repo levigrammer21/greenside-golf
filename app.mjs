@@ -1,11 +1,11 @@
-import {Store,VERSION,humanError} from './store.mjs?v=1.1.1';
-import {newRound} from './golf.mjs?v=1.1.1';
-import {surface} from './courses.mjs?v=1.1.1';
-import {mountGame} from './play.mjs?v=1.1.1';
-import {mountEditor} from './editor.mjs?v=1.1.1';
-import {setupClub,hero} from './club.mjs?v=1.1.1';
-import {setupCompetition} from './competition.mjs?v=1.1.1';
-import {$,btn,icon,esc,routeButton,toast,listen,working,heading} from './ui.mjs?v=1.1.1';
+import {Store,VERSION,humanError} from './store.mjs?v=1.1.2';
+import {newRound} from './golf.mjs?v=1.1.2';
+import {surface} from './courses.mjs?v=1.1.2';
+import {mountGame} from './play.mjs?v=1.1.2';
+import {mountEditor} from './editor.mjs?v=1.1.2';
+import {setupClub,hero} from './club.mjs?v=1.1.2';
+import {setupCompetition} from './competition.mjs?v=1.1.2';
+import {$,btn,icon,esc,routeButton,toast,listen,working,heading} from './ui.mjs?v=1.1.2';
 
 const host=$('#app'), top=$('#top'), bottom=$('#bottom');
 let active='auth', stamp=0, cleanup=()=>{}, syncLabel='Connecting', authMode='signin', authError='', unread=false, authReady=false;

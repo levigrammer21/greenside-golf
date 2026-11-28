@@ -1,7 +1,7 @@
-import {BAG,clubById,preview,recommendation,activeHole,takeShot,relief,pickup,nextHole,relative,summarize} from './golf.mjs?v=1.1.1';
-import {View,gameOverlay,courseMapOverlay,golferPosition,airbornePoint} from './render.mjs?v=1.1.1';
-import {distance,clamp,mix,height,surface,TYPES} from './courses.mjs?v=1.1.1';
-import { $,btn,esc,modal,scoreCard,sound,toast,stats,yd,working } from './ui.mjs?v=1.1.1';
+import {BAG,clubById,preview,puttSway,recommendation,activeHole,takeShot,relief,pickup,nextHole,relative,summarize} from './golf.mjs?v=1.1.2';
+import {View,gameOverlay,courseMapOverlay,golferPosition,airbornePoint} from './render.mjs?v=1.1.2';
+import {distance,clamp,mix,height,surface,TYPES} from './courses.mjs?v=1.1.2';
+import { $,btn,esc,modal,scoreCard,sound,toast,stats,yd,working } from './ui.mjs?v=1.1.2';
 
 export function mountGame(container,{course,round,profile,outfit,audio,save,onComplete,onBack,onScramble}){
   const first=activeHole(round,course);
@@ -18,7 +18,8 @@ export function mountGame(container,{course,round,profile,outfit,audio,save,onCo
     btn('＋','club-up',{label:'More club'})+'</div><p class="swing-info" id="swing-info"></p></div></section>';
   let hole=first,rec=recommendation(course,hole,round.ball,round.conditions,profile,round.strokes);
   let club=rec.club,aim=rec.angle,power=rec.power,animation=null,dead=false,committing=false;
-  let plan=null,pull=null,dragStart=null,moved=false,pinching=false,keyboardPreview=false,viewingMap=false;
+  let plan=null,pull=null,dragStart=null,moved=false,pinching=false,keyboardSince=null,viewingMap=false;
+  let shownPutt=null;
   let greenView=surface(course,round.ball)==='green',playCamera=null;
   const screenPoints=new Map();
   const field=$('#field'),stage=$('#golf-stage'),spot=$('#golfer-spot'),resultLabel=$('#shot-result');
@@ -58,6 +59,10 @@ export function mountGame(container,{course,round,profile,outfit,audio,save,onCo
       const [x,y]=v.screen(golferPosition(round.ball,aim,z));
       spot.style.left=x+'px';spot.style.top=y+'px';
     }
+    if(plan?.putt){
+      shownPutt=puttRelease(t);
+      plan=aimPreview(shownPutt.angle,shownPutt.power);
+    }
     gameOverlay(ctx,z,t,v,{course,hole,ball:animation?.from||round.ball,aim,plan,outfit,animation,
       putting:club==='PT',greenView,holed:round.pending&&!animation,
       pulling:plan?{power}:null,conditions:round.conditions});
@@ -80,9 +85,23 @@ export function mountGame(container,{course,round,profile,outfit,audio,save,onCo
     const [ox,oy]=view.rotate((x-view.w/2)/z,(y-view.h/2)/z,-view.bearing);
     view.set(ball[0]-ox,ball[1]-oy,z,instant);
   }
+  function aimPreview(angle,power){
+    return preview(course,round.ball,club,angle,power,round.conditions,profile,hole.cup);
+  }
+  function puttRelease(now){
+    const since=pull?.since??keyboardSince??now;
+    const sway=puttSway(distance(round.ball,hole.cup),now-since,profile);
+    return {angle:aim+sway,power};
+  }
   function update(){
     const d=distance(round.ball,hole.cup),c=clubById(club),delta=height(course,hole.cup)-height(course,round.ball);
-    plan=!viewingMap&&(pull?.active||keyboardPreview)&&power>0?preview(course,round.ball,club,aim,power,round.conditions,profile,hole.cup):null;
+    const previewing=!viewingMap&&(pull?.active||keyboardSince!==null)&&power>0;
+    if(previewing){
+      const angle=club==='PT'?puttRelease(performance.now()).angle:aim;
+      plan=aimPreview(angle,power);
+    }else{
+      plan=null;shownPutt=null;
+    }
     stage.dataset.swingState=plan?'pulling':'idle';
     $('#hole-head').textContent='Hole '+(round.index+1)+' of '+round.order.length+' · Par '+hole.par+' · '+(hole.name||yd(distance(hole.tee,hole.cup)));
     const a=Math.round((round.conditions.angle+view.bearing)*180/Math.PI);
@@ -96,7 +115,8 @@ export function mountGame(container,{course,round,profile,outfit,audio,save,onCo
     const msg=$('#swing-info');
     if(viewingMap)msg.textContent='Course map · Drag to pan';
     else if(plan)msg.innerHTML='<b>'+Math.round(power*100)+'%</b> · '+(plan.putt?(plan.carry*3).toFixed(1)+' ft roll':yd(plan.carry)+' carry');
-    else msg.textContent=tap?'Tap your golfer to putt':'Pull back from your golfer';
+    else if(tap)msg.textContent='Tap your golfer to putt';
+    else msg.textContent=club==='PT'?'Pull back and time the release':'Pull back from your golfer';
   }
   function choose(id){
     if(animation||committing||round.pending)return;
@@ -149,20 +169,21 @@ export function mountGame(container,{course,round,profile,outfit,audio,save,onCo
   const shortTap=()=>club==='PT'&&distance(round.ball,hole.cup)<=.38;
   function cancelPull(){
     if(pull){aim=pull.aim;power=pull.power;}
-    pull=null;keyboardPreview=false;update();
+    pull=null;keyboardSince=null;update();
   }
   function pullAt(p){
     const dx=p[0]-pull.from[0],dy=p[1]-pull.from[1],length=Math.hypot(dx,dy);
     pull.active=length>=pullThreshold;
     if(pull.active){
       pull.dragged=true;
+      pull.since??=performance.now();
       const [a,b]=view.rotate(-dx,-dy,-view.bearing);
       aim=Math.atan2(b,a);
       const cap=club==='PT'?clamp((distance(round.ball,hole.cup)+4)/22,.22,1):1;
       const room=Math.max(pull.from[1],view.h-pull.from[1],pull.from[0],view.w-pull.from[0]);
       const full=clamp(room*.43,99,139);
       power=clamp((length-4)/full,.012,1)*cap;
-    }
+    }else pull.since=null;
     update();
   }
   function aimAt(point){
@@ -178,7 +199,7 @@ export function mountGame(container,{course,round,profile,outfit,audio,save,onCo
     if(screenPoints.size>1){
       cancelPull();pinching=true;dragStart=null;return;
     }
-    dragStart=p;moved=false;pinching=false;keyboardPreview=false;
+    dragStart=p;moved=false;pinching=false;keyboardSince=null;
     const golfer=view.screen(golferPosition(round.ball,aim,view.camera.z)),ball=view.screen(round.ball);
     if(!viewingMap&&Math.min(distance(p,golfer),distance(p,ball))<=30){
       view.goal={...view.camera};
@@ -207,7 +228,9 @@ export function mountGame(container,{course,round,profile,outfit,audio,save,onCo
       const point=pointer(e);
       pullAt(point);
       if(pull.active||(!pull.dragged&&shortTap())){
-        pull=null;update();strike();
+        // Lock in the guide the player saw, including the pace of that frame.
+        const timing=club==='PT'&&pull.active?(shownPutt??puttRelease(performance.now())):null;
+        pull=null;update();strike(timing);
       }else{
         const tappedCup=club==='PT'&&!pull.dragged&&distance(point,view.screen(hole.cup))<=10;
         cancelPull();
@@ -232,27 +255,29 @@ export function mountGame(container,{course,round,profile,outfit,audio,save,onCo
     if(e.key==='Escape'){cancelPull();return;}
     if(viewingMap||committing||animation||round.pending||pull)return;
     if(['Enter',' '].includes(e.key)){
-      e.preventDefault();keyboardPreview=false;update();strike();return;
+      e.preventDefault();
+      const timing=club==='PT'&&keyboardSince!==null?(shownPutt??puttRelease(performance.now())):null;
+      keyboardSince=null;update();strike(timing);return;
     }
     if(!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key))return;
-    e.preventDefault();keyboardPreview=true;
+    e.preventDefault();keyboardSince??=performance.now();
     if(e.key==='ArrowLeft'||e.key==='ArrowRight')aim+=e.key==='ArrowRight'?.045:-.045;
     else power=clamp(power+(e.key==='ArrowUp'?.025:-.025),.01,1);
     update();
   });
-  async function strike(){
+  async function strike(timing){
     if(committing||animation||round.pending||dead)return;
     committing=true;
     const from=round.ball,previous=structuredClone(round);
     sound('swing',audio);
     try{
-      const {result,shot}=takeShot(round,course,club,aim,power,profile);
+      const {result,shot}=takeShot(round,course,club,timing?.angle??aim,timing?.power??power,profile);
       if(onScramble)await onScramble({finish:result.finish,holed:result.holed,penalty:result.penalty},shot);
       else await save(round);
       if(dead)return;
-      const timing=result.putt?(distance(from,result.finish)<2?330:590):460;
+      const rollMs=result.putt?(distance(from,result.finish)<2?330:590):460;
       animation={from,t:performance.now(),position:from,z:0,trace:[from],lastTrace:0,
-        result,flightMs:result.putt?0:Math.min(1450,530+result.carry*3.3),rollMs:timing,landed:false};
+        result,flightMs:result.putt?0:Math.min(1450,530+result.carry*3.3),rollMs,landed:false};
     }catch(e){Object.assign(round,previous);toast(e.message||'The shot could not be saved.');update();}
     finally{committing=false;}
   }
@@ -270,7 +295,7 @@ export function mountGame(container,{course,round,profile,outfit,audio,save,onCo
     hole=activeHole(round,course);
     greenView=surface(course,round.ball)==='green';
     rec=recommendation(course,hole,round.ball,round.conditions,profile,round.strokes);
-    club=rec.club;aim=rec.angle;power=rec.power;pull=null;keyboardPreview=false;
+    club=rec.club;aim=rec.angle;power=rec.power;pull=null;keyboardSince=null;
     focus({instant:!animate,newScale:hole!==previousHole||greenView!==wasGreen});update();
   }
   function showHole(){

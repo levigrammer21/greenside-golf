@@ -1,4 +1,4 @@
-import {clamp,distance,mix,hash,rng,height,slope,surface,obstruction,segmentDistance,STYLES} from './courses.mjs?v=1.1.1';
+import {clamp,distance,mix,hash,rng,height,slope,surface,obstruction,segmentDistance,STYLES} from './courses.mjs?v=1.1.2';
 
 export const BAG=[
  {id:'D',name:'Driver',yd:250,loft:11,roll:24,spread:14,skill:'Driving'},
@@ -37,6 +37,16 @@ const angleTo=(a,b)=>Math.atan2(b[1]-a[1],b[0]-a[0]);
 const skill=(profile,key)=>profile?.levels?.[key]??level(profile?.xp?.[key]);
 const playable=p=>!unplayable(p);
 const shortPutt=.38;
+export const PUTT_CUP_RADIUS=.34;
+const PUTT_SWAY_PERIOD=1600;
+const MAX_PUTT_ROLL_PAST=7;
+
+export function puttSway(yards,elapsed,profile){
+  const skillFactor=1-.0025*(skill(profile,'Putting')-25);
+  const sideToSide=Math.min(.82,.04+yards*.037)*skillFactor;
+  const amplitude=Math.atan2(sideToSide,Math.max(2,yards));
+  return amplitude*Math.cos(2*Math.PI*Math.max(0,elapsed)/PUTT_SWAY_PERIOD);
+}
 
 export function recommendation(course,hole,ball,weather,profile,strokeCount=0){
   const d=distance(ball,hole.cup), lie=surface(course,ball);
@@ -62,15 +72,15 @@ export function recommendation(course,hole,ball,weather,profile,strokeCount=0){
 
 export function preview(course,ball,id,angle,power,weather,profile,cup=null){
   const c=clubById(id), lie=surface(course,ball), p=clamp(power,0,1), putt=id==='PT';
+  if(putt){
+    const carry=c.yd*p*(weather.greenSpeed||1)*(lie==='green'?1:lie==='fair'?.64:.33);
+    const trace=puttTrace(course,ball,angle,carry,cup,lie);
+    const landing=trace.points.at(-1);
+    return {club:c,lie,carry,radius:0,landing,rollEnd:landing,path:trace.points,z:0,putt:true,holed:trace.holed};
+  }
   const [eff,variance]=LIES[lie];
   const control=skill(profile,c.skill), recovery=skill(profile,'Recovery');
   const [sx,sy]=slope(course,ball);
-  if(putt){
-    const carry=c.yd*p*(weather.greenSpeed||1)*(lie==='green'?1:lie==='fair'?.64:.33);
-    const radius=.08+carry*Math.hypot(.13-control*.0008,.064-control*.0004)*.97;
-    const trace=puttTrace(course,ball,angle,carry,cup,weather);
-    return {club:c,lie,carry,radius,landing:trace.points.at(-1),rollEnd:trace.points.at(-1),path:trace.points,z:0,putt:true,holed:trace.holed};
-  }
   const launchGrade=sx*Math.cos(angle)+sy*Math.sin(angle);
   const strength=.91+skill(profile,'Strength')*.0025;
   const recoveryFactor=variance>1.1?.9+recovery*.0017:1;
@@ -88,25 +98,26 @@ export function preview(course,ball,id,angle,power,weather,profile,cup=null){
   return {club:c,lie,carry,radius,landing,rollEnd:at(landing,angle,roll),roll,putt:false,z:Math.max(.4,carry*Math.sin(c.loft*Math.PI/180)*.34)};
 }
 
-function puttTrace(course,start,angle,length,cup,weather){
-  const points=[start]; let p=start, vx=Math.cos(angle),vy=Math.sin(angle), left=length, holed=false;
+function puttTrace(course,start,angle,length,cup,lie){
+  const points=[start],vx=Math.cos(angle),vy=Math.sin(angle);
+  let p=start,left=length,passedCup=false;
   if(cup&&distance(start,cup)<=shortPutt){points.push(cup);return {points,holed:true};}
   for(let i=0;i<165&&left>0.025;i++){
-    const step=Math.min(.42,left);
-    const [gx,gy]=slope(course,p,1.5);
-    const factor=.085+(.09*(1-left/(length||1)));
-    vx-=gx*factor;vy-=gy*factor;
-    const mag=Math.hypot(vx,vy)||1;vx/=mag;vy/=mag;
+    const friction=lie==='green'?1:1.55;
+    const step=Math.min(.42,left/friction);
     const next=[p[0]+vx*step,p[1]+vy*step];
-    const captureSpeed=5*(weather.greenSpeed||1);
-    if(cup&&left<captureSpeed&&segmentDistance(cup[0],cup[1],p,next)<=.23){
-      points.push(cup);holed=true;break;
+    if(cup&&!passedCup&&segmentDistance(cup[0],cup[1],p,next)<=PUTT_CUP_RADIUS){
+      passedCup=true;
+      // Check pace as the ball reaches the opening, even when it crosses between sample points.
+      const toCup=(cup[0]-p[0])*vx+(cup[1]-p[1])*vy;
+      const rollPast=left-clamp(toCup,0,step)*friction;
+      if(rollPast<=MAX_PUTT_ROLL_PAST){points.push(cup);return {points,holed:true};}
     }
-    points.push(next);p=next;
-    if(unplayable(surface(course,next)))break;
-    left-=step*(surface(course,next)==='green'?1:1.55);
+    points.push(next);p=next;lie=surface(course,next);
+    if(unplayable(lie))break;
+    left-=step*friction;
   }
-  return {points,holed};
+  return {points,holed:false};
 }
 
 function playableRelief(course,origin,from,tee){
@@ -120,13 +131,12 @@ function playableRelief(course,origin,from,tee){
   return playable(surface(course,from))?from:tee;
 }
 export function solveShot(course,hole,ball,id,angle,power,weather,profile,seed){
-  const p=preview(course,ball,id,angle,power,weather,profile);
-  const random=rng(hash(seed));let landing=p.landing,finish,points=[],flight=[],roll=[],holed=false,tree=false,penalty=0,hazard='';
+  const p=preview(course,ball,id,angle,power,weather,profile,hole.cup);
+  let landing=p.landing,finish,points=[],flight=[],roll=[],holed=p.holed??false,tree=false,penalty=0,hazard='';
   if(p.putt){
-    const error=(random()+random()-1),speed=1+error*(.13-skill(profile,'Putting')*.0008);
-    const trace=puttTrace(course,ball,angle+(random()+random()-1)*(.064-skill(profile,'Putting')*.0004),p.carry*speed,hole.cup,weather);
-    points=trace.points;roll=trace.points;finish=points.at(-1);holed=trace.holed;landing=finish;
+    points=p.path;roll=p.path;finish=p.landing;
   }else{
+    const random=rng(hash(seed));
     const r=(random()+random()+random())/3, a=random()*Math.PI*2;
     landing=at(p.landing,a,p.radius*r);
     const steps=Math.max(21,Math.ceil(distance(ball,landing)/5));

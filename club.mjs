@@ -1,8 +1,8 @@
-import {STARTERS,BUILT_INS,STYLES,distance,holeProblem} from './courses.mjs?v=1.1.1';
-import {newRound,relative,summarize,SKILLS,level,BAG} from './golf.mjs?v=1.1.1';
-import {overview} from './render.mjs?v=1.1.1';
-import {handicapFor,humanError,VERSION,defaultOutfit,layoutId,boardId} from './store.mjs?v=1.1.1';
-import {$,$$,btn,esc,heading,icon,htmlTable,modal,working,toast,listen,stats,scoreCard,formatDate,yd,pct,avg} from './ui.mjs?v=1.1.1';
+import {STARTERS,BUILT_INS,STYLES,distance,holeProblem} from './courses.mjs?v=1.1.2';
+import {newRound,relative,summarize,SKILLS,level,BAG} from './golf.mjs?v=1.1.2';
+import {overview} from './render.mjs?v=1.1.2';
+import {handicapFor,humanError,VERSION,defaultOutfit,layoutId,boardId} from './store.mjs?v=1.1.2';
+import {$,$$,btn,esc,heading,icon,htmlTable,modal,working,toast,listen,stats,scoreCard,formatDate,yd,pct,avg} from './ui.mjs?v=1.1.2';
 
 export const hero=(head,copy,buttons='',tag='Greenside Golf')=>'<section class="hero"><img class="art" src="./img/lakeside-hero.webp" alt="">'+
  '<div class="hero-copy"><span class="eyebrow">'+esc(tag)+'</span><h1>'+head+'</h1>'+(copy?'<p>'+esc(copy)+'</p>':'')+
