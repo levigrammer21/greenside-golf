@@ -1,4 +1,4 @@
-import {STYLES,hash,rng,distance,clamp,mix,height,slope,surface} from './courses.mjs?v=1.1.0';
+import {STYLES,hash,rng,distance,clamp,mix,height,slope,surface} from './courses.mjs?v=1.1.1';
 const TWO=Math.PI*2;
 const colors={sand:'#e6c894',dirt:'#aa8561',path:'#c5b99a',flower:'#6a864c',tee:'#92b666',ob:'#313b30'};
 const worldCache=new WeakMap();
@@ -333,7 +333,7 @@ export function editorOverlay(ctx,course,z,{live,cursor,selected,hole}){
   }
 }
 export function gameOverlay(ctx,z,t,view,g){
-  const {course,hole,ball,aim,plan,outfit,animation,conditions,putting,pulling}=g;
+  const {course,hole,ball,aim,plan,outfit,animation,conditions,putting,greenView,pulling,holed}=g;
   if(!putting&&z<7){
     const size=36,a=Math.abs(Math.cos(view.bearing)),b=Math.abs(Math.sin(view.bearing));
     const spanX=(view.w*a+view.h*b)/z,spanY=(view.w*b+view.h*a)/z;
@@ -349,8 +349,8 @@ export function gameOverlay(ctx,z,t,view,g){
     }
   }
   const ui=Math.max(.49,1/z);
-  if(putting){
-    const radius=distance(ball,hole.cup)>27?29:Math.max(7,Math.min(29,distance(ball,hole.cup)+5)),step=radius>17?4:2;
+  if(greenView){
+    const radius=29,step=3;
     for(let gx=Math.floor((hole.cup[0]-radius)/step)*step;gx<hole.cup[0]+radius;gx+=step){
       for(let gy=Math.floor((hole.cup[1]-radius)/step)*step;gy<hole.cup[1]+radius;gy+=step){
         if(surface(course,[gx,gy])!=='green')continue;
@@ -381,11 +381,15 @@ export function gameOverlay(ctx,z,t,view,g){
   }
   const teeAngle=hole.cup?Math.atan2(hole.cup[1]-hole.tee[1],hole.cup[0]-hole.tee[0]):0;
   for(const k of [-1,1])disc(ctx,hole.tee[0]+Math.sin(teeAngle)*k*4,hole.tee[1]-Math.cos(teeAngle)*k*4,ui*1.35,'#fff1c2');
-  ctx.save();ctx.translate(...hole.cup);ctx.rotate(-view.bearing);flag(ctx,[0,0],Math.min(1.65,ui*1.2),'#ffcf76');ctx.restore();
+  if(!greenView&&!putting){
+    ctx.save();ctx.translate(...hole.cup);ctx.rotate(-view.bearing);
+    flag(ctx,[0,0],1.6/z,'#ffcf76');ctx.restore();
+  }
   if(!animation&&plan){
     if(putting){
       drawPath(ctx,plan.path,'#172e2bbb',4/z);
       drawPath(ctx,plan.path,'#fff3bd',2.1/z);
+      if(!plan.holed)disc(ctx,...plan.landing,2.6/z,'#fff3bd');
     }else{
       const curve=[];
       for(let i=0;i<=30;i++){
@@ -395,11 +399,11 @@ export function gameOverlay(ctx,z,t,view,g){
       drawPath(ctx,curve,'#122e2a9e',5/z);
       drawPath(ctx,curve,'#fff1b5',2.7/z);
       drawPath(ctx,[plan.landing,plan.rollEnd],'#ffdf8ddd',1.65/z,[3/z,4/z]);
+      const r=Math.max(3.2/z,plan.radius);
+      ctx.beginPath();ctx.arc(...plan.landing,r,0,TWO);ctx.fillStyle='#eec26728';ctx.fill();ctx.strokeStyle='#ffdb85e0';ctx.lineWidth=1.2/z;ctx.stroke();
+      line(ctx,[plan.landing[0]-3/z,plan.landing[1]],[plan.landing[0]+3/z,plan.landing[1]],'#fff9d7',1.1/z);
+      line(ctx,[plan.landing[0],plan.landing[1]-3/z],[plan.landing[0],plan.landing[1]+3/z],'#fff9d7',1.1/z);
     }
-    const r=Math.max(3.2/z,plan.radius);
-    ctx.beginPath();ctx.arc(...plan.landing,r,0,TWO);ctx.fillStyle='#eec26728';ctx.fill();ctx.strokeStyle='#ffdb85e0';ctx.lineWidth=1.2/z;ctx.stroke();
-    line(ctx,[plan.landing[0]-3/z,plan.landing[1]],[plan.landing[0]+3/z,plan.landing[1]],'#fff9d7',1.1/z);
-    line(ctx,[plan.landing[0],plan.landing[1]-3/z],[plan.landing[0],plan.landing[1]+3/z],'#fff9d7',1.1/z);
   }
   const playerBall=animation?.from||ball;
   const p=golferPosition(playerBall,aim,z);
@@ -407,9 +411,15 @@ export function gameOverlay(ctx,z,t,view,g){
   golfer(ctx,p,aim,outfit,0,swing,2.1/z);
   const bp=animation?.position||ball, bz=animation?.z||0;
   if(animation&&animation.trace?.length)drawPath(ctx,animation.trace,'#fff3c8b4',1.5/z);
-  ellipse(ctx,bp[0]+1/z,bp[1]+1/z,4/z,2.1/z,.2,'#13291e88');
-  const airborne=airbornePoint(view,bp,bz);
-  disc(ctx,...airborne,3.2/z,'#fffbea');
+  if(greenView||putting){
+    disc(ctx,...hole.cup,7/z,'#f1f0c9');
+    disc(ctx,...hole.cup,5.2/z,'#163227');
+    disc(ctx,...hole.cup,3.9/z,'#0e231e');
+  }
+  if(!holed&&!(animation?.result.holed&&distance(bp,hole.cup)<=.05)){
+    ellipse(ctx,bp[0]+1/z,bp[1]+1/z,4/z,2.1/z,.2,'#13291e88');
+    disc(ctx,...airbornePoint(view,bp,bz),3.2/z,'#fffbea');
+  }
   if(conditions?.wet){
     ctx.save();ctx.setTransform(view.dpr,0,0,view.dpr,0,0);
     for(let i=0;i<45;i++){

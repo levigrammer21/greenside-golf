@@ -1,5 +1,5 @@
-const CACHE='greenside-1.1.0';
-const SHELL=['./','./index.html','./style.css?v=1.1.0','./app.mjs?v=1.1.0','./courses.mjs?v=1.1.0','./golf.mjs?v=1.1.0','./tour.mjs?v=1.1.0','./store.mjs?v=1.1.0','./render.mjs?v=1.1.0','./ui.mjs?v=1.1.0','./play.mjs?v=1.1.0','./editor.mjs?v=1.1.0','./competition.mjs?v=1.1.0','./club.mjs?v=1.1.0','./manifest.webmanifest?v=1.1.0','./img/flag.svg','./img/rec-club.svg','./img/lakeside.webp','./img/lakeside-hero.webp','./img/magnolia.webp','./img/pebble.webp','./img/andrew.webp','./img/sawgrass.webp'];
+const CACHE='greenside-1.1.1';
+const SHELL=['./','./index.html','./style.css?v=1.1.1','./app.mjs?v=1.1.1','./courses.mjs?v=1.1.1','./golf.mjs?v=1.1.1','./tour.mjs?v=1.1.1','./store.mjs?v=1.1.1','./render.mjs?v=1.1.1','./ui.mjs?v=1.1.1','./play.mjs?v=1.1.1','./editor.mjs?v=1.1.1','./competition.mjs?v=1.1.1','./club.mjs?v=1.1.1','./manifest.webmanifest?v=1.1.1','./img/flag.svg','./img/rec-club.svg','./img/lakeside.webp','./img/lakeside-hero.webp','./img/magnolia.webp','./img/pebble.webp','./img/andrew.webp','./img/sawgrass.webp'];
 self.addEventListener('install',e=>e.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(SHELL)).then(()=>self.skipWaiting())));
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(x=>x.startsWith('greenside-')&&x!==CACHE).map(x=>caches.delete(x)))).then(()=>self.clients.claim())));
 self.addEventListener('fetch',e=>{

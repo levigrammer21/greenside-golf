@@ -1,6 +1,6 @@
-import {BUILT_INS,blankCourse,competitiveCategory,publishLayout} from './courses.mjs?v=1.1.0';
-import {earnedXP,summarize} from './golf.mjs?v=1.1.0';
-export const VERSION='1.1.0';
+import {BUILT_INS,blankCourse,competitiveCategory,publishLayout} from './courses.mjs?v=1.1.1';
+import {earnedXP,summarize} from './golf.mjs?v=1.1.1';
+export const VERSION='1.1.1';
 export const ROOT='greenside/platform';
 const config={
   apiKey:'AIzaSyA4-X-N-wAFnmPwZcJ-SnWJKMI-mNa2kQs',authDomain:'micrommo-77c6e.firebaseapp.com',

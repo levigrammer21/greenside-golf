@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {STARTERS,BUILT_INS,blankCourse,competitiveCategory,publishLayout,holeProblem,distance,invalidate,surface} from './courses.mjs?v=1.1.0';
-import {BAG,preview,solveShot,weatherFor,newRound,takeShot,nextHole,summarize,level,earnedXP,relief} from './golf.mjs?v=1.1.0';
+import {STARTERS,BUILT_INS,blankCourse,competitiveCategory,publishLayout,holeProblem,distance,invalidate,surface} from './courses.mjs?v=1.1.1';
+import {BAG,preview,solveShot,weatherFor,newRound,takeShot,nextHole,summarize,level,earnedXP,relief} from './golf.mjs?v=1.1.1';
 import {NPCS,CALENDAR,npcRound,makeCompetition,startSeason,startEvent,addMember,ifReadyNpc,postResult,canPlay,
-  competitionKey,advanceEvent,standings,stablePoints,matchup,scrambleKey,submitCandidate,scrambleState,continuationForCut} from './tour.mjs?v=1.1.0';
+  competitionKey,advanceEvent,standings,stablePoints,matchup,scrambleKey,submitCandidate,scrambleState,continuationForCut} from './tour.mjs?v=1.1.1';
 const start=STARTERS[0], field=BUILT_INS.find(c=>c.id==='sawgrass');
 const u=id=>({id,name:id,npc:false,handicap:0}), golf=(type='solo',format='stroke',extras={})=>
   makeCompetition({id:'TEST'+type+format,owner:'a',user:u('a'),name:'Test Club',type,format,championship:false,...extras});
@@ -55,6 +55,14 @@ test('Carry uncertainty, bag distinctions, lies, sand recovery and penalties',()
   const c=tiny(9),h=c.holes[0];
   const a=preview(c,h.tee,'D',0,.31,fairWeather,profile),b=preview(c,h.tee,'D',0,.95,fairWeather,profile);
   assert.ok(BAG.length>=14&&b.radius>a.radius&&b.carry>a.carry);
+  const full=preview(c,h.tee,'D',0,1,fairWeather,profile);
+  assert.ok(full.radius>2*preview(c,h.tee,'D',0,.80,fairWeather,profile).radius);
+  const err=Array.from({length:24},(_,i)=>{
+    const shot=solveShot(c,h,h.tee,'D',0,1,fairWeather,profile,'full'+i);
+    return distance(full.landing,shot.landing);
+  });
+  assert.ok(err.every(d=>d<=full.radius));
+  assert.ok(err.some(d=>d>full.radius/1.8));
   const ball=[155,65], base=preview(c,ball,'7I',0,1,fairWeather,profile);
   c.paint.push({type:'rough',pts:[ball],r:7});invalidate(c);
   const rough=preview(c,ball,'7I',0,1,fairWeather,profile);
@@ -75,6 +83,12 @@ test('Carry uncertainty, bag distinctions, lies, sand recovery and penalties',()
   }
 });
 test('Putt power and tap-ins, deterministic replay, complete nine and eighteen-hole scorecards',()=>{
+  const first=start.holes[0],near=[first.cup[0]-4.3/3,first.cup[1]];
+  const guide=preview(start,near,'PT',0,.047,fairWeather,profile,first.cup);
+  assert.equal(guide.holed,true);
+  assert.deepEqual(guide.path.at(-1),first.cup);
+  assert.equal(solveShot(start,first,near,'PT',0,.047,fairWeather,profile,'4.3 ft').holed,true);
+  assert.equal(solveShot(start,first,near,'PT',-.8,.047,fairWeather,profile,'off line').holed,false);
   const h=field.holes[16], p=[h.cup[0]-4,h.cup[1]];
   const low=solveShot(field,h,p,'PT',0,.03,fairWeather,profile,'short');
   const fast=solveShot(field,h,p,'PT',0,.8,fairWeather,profile,'fast');

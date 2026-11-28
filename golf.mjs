@@ -1,4 +1,4 @@
-import {clamp,distance,mix,hash,rng,height,slope,surface,obstruction,STYLES} from './courses.mjs?v=1.1.0';
+import {clamp,distance,mix,hash,rng,height,slope,surface,obstruction,segmentDistance,STYLES} from './courses.mjs?v=1.1.1';
 
 export const BAG=[
  {id:'D',name:'Driver',yd:250,loft:11,roll:24,spread:14,skill:'Driving'},
@@ -60,7 +60,7 @@ export function recommendation(course,hole,ball,weather,profile,strokeCount=0){
   return {club,angle,power:club==='PT'?clamp(d/(BAG.at(-1).yd*green),.02,1):clamp((carry-(d<200?clubById(club).roll*.48:0))/max,.07,1),target};
 }
 
-export function preview(course,ball,id,angle,power,weather,profile){
+export function preview(course,ball,id,angle,power,weather,profile,cup=null){
   const c=clubById(id), lie=surface(course,ball), p=clamp(power,0,1), putt=id==='PT';
   const [eff,variance]=LIES[lie];
   const control=skill(profile,c.skill), recovery=skill(profile,'Recovery');
@@ -68,8 +68,8 @@ export function preview(course,ball,id,angle,power,weather,profile){
   if(putt){
     const carry=c.yd*p*(weather.greenSpeed||1)*(lie==='green'?1:lie==='fair'?.64:.33);
     const radius=.08+carry*Math.hypot(.13-control*.0008,.064-control*.0004)*.97;
-    const trace=puttTrace(course,ball,angle,carry,null,weather);
-    return {club:c,lie,carry,radius,landing:trace.points.at(-1),rollEnd:trace.points.at(-1),path:trace.points,z:0,putt:true};
+    const trace=puttTrace(course,ball,angle,carry,cup,weather);
+    return {club:c,lie,carry,radius,landing:trace.points.at(-1),rollEnd:trace.points.at(-1),path:trace.points,z:0,putt:true,holed:trace.holed};
   }
   const launchGrade=sx*Math.cos(angle)+sy*Math.sin(angle);
   const strength=.91+skill(profile,'Strength')*.0025;
@@ -82,7 +82,8 @@ export function preview(course,ball,id,angle,power,weather,profile){
   const air=clamp((c.loft/42+.28)*Math.sqrt(p),0,1.65);
   const landing=at(ball,angle,carry);
   landing[0]+=weather.x*air*2.0; landing[1]+=weather.y*air*2.0;
-  const radius=(.55+c.spread*(.21*p+.98*p*p))*variance*(1.18-control*.0072)*(1+Math.abs(launchGrade)*1.9+weather.speed*.017)/(variance>1.1?.80+recovery*.005:1);
+  const baseline=(.55+c.spread*(.21*p+.98*p*p))*variance*(1.18-control*.0072)*(1+Math.abs(launchGrade)*1.9+weather.speed*.017)/(variance>1.1?.80+recovery*.005:1);
+  const radius=baseline*(1+.8*p**6);
   const roll=c.roll*p*p*(LIES[surface(course,landing)]?.[2]||0)*(weather.wet?.67:1);
   return {club:c,lie,carry,radius,landing,rollEnd:at(landing,angle,roll),roll,putt:false,z:Math.max(.4,carry*Math.sin(c.loft*Math.PI/180)*.34)};
 }
@@ -97,8 +98,8 @@ function puttTrace(course,start,angle,length,cup,weather){
     vx-=gx*factor;vy-=gy*factor;
     const mag=Math.hypot(vx,vy)||1;vx/=mag;vy/=mag;
     const next=[p[0]+vx*step,p[1]+vy*step];
-    const ring=cup?distance(next,cup):Infinity, cross=cup?distance(p,cup)+ring-step:Infinity;
-    if(cup&&(ring<.23||cross<.12)&&left<5.0*(weather.greenSpeed||1)){
+    const captureSpeed=5*(weather.greenSpeed||1);
+    if(cup&&left<captureSpeed&&segmentDistance(cup[0],cup[1],p,next)<=.23){
       points.push(cup);holed=true;break;
     }
     points.push(next);p=next;

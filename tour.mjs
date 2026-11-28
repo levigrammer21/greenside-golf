@@ -1,5 +1,5 @@
-import {STARTERS,distance,hash,rng,clamp,surface} from './courses.mjs?v=1.1.0';
-import {recommendation,solveShot,preview,weatherFor,SKILLS,clubById} from './golf.mjs?v=1.1.0';
+import {STARTERS,distance,hash,rng,clamp,surface} from './courses.mjs?v=1.1.1';
+import {recommendation,solveShot,preview,weatherFor,SKILLS,clubById} from './golf.mjs?v=1.1.1';
 
 const names = [
 'Tiger Shrubs','Scottie Shuffler','Rory McBogey','Bryson DeShambles','Brooks Cupcake','Phil Mickelsand','Jon Wrong','Jordan Speithball',
