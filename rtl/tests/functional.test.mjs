@@ -125,7 +125,7 @@ test('Pack receipts, partially revealed packs and claimed copies are durable and
   const {api,repo}=await setup();
   const p={id:'first_pack',owner:'one',season:'2026-11-30',level:0,place:13,size:3,cards:[24993,24993,11],revealed:[],claimed:false};
   await repo.transaction(async tx=>tx.set('packs/'+p.id,p));
-  assert(!Object.hasOwn((await api.overview('one')).packs[0],'cards'));
+  assert(!Object.hasOwn((await api.overview('one')).packs.find(pack=>pack.id===p.id),'cards'));
   let reveal=await api.manage('one','reveal',{id:p.id,index:0},'card-0');
   assert.equal(reveal.revealed.length,1);
   reveal=await api.manage('one','reveal',{id:p.id,all:true},'all');
@@ -133,6 +133,62 @@ test('Pack receipts, partially revealed packs and claimed copies are durable and
   assert(reveal.revealed[1].duplicate);
   await api.manage('one','reveal',{id:p.id,all:true},'all-again');
   assert.equal((await api.roster('one')).rows.length,3);
+});
+test('New and existing franchises receive one durable welcome pack with five distinct positions',async()=>{
+  const {api,repo}=await setup(['new','legacy']);
+  await repo.transaction(async tx=>{
+    const legacy=await tx.get('franchises/legacy');
+    delete legacy.welcomePackId;
+    tx.set('franchises/legacy',legacy);
+    tx.delete('packs/legacy_welcome');
+  });
+  for(const id of ['new','legacy']){
+    const views=await Promise.all([api.overview(id),api.overview(id)]);
+    assert.equal(views[0].team.active.length,53);
+    assert.equal(views[0].reserve.length,0);
+    assert.deepEqual(views[0].packs,views[1].packs);
+    const [welcome]=views[0].packs;
+    assert.equal(views[0].packs.length,1);
+    assert.equal(welcome.kind,'welcome');
+    assert.equal(welcome.size,5);
+    assert(!Object.hasOwn(welcome,'cards'));
+    await assert.rejects(api.manage(id==='new'?'legacy':'new','reveal',{id:welcome.id,all:true}),/Pack not found/);
+    const [opened]=await Promise.all(['one','two'].map(key=>api.manage(id,'reveal',{id:welcome.id,all:true},key)));
+    assert.equal(opened.kind,'welcome');
+    const cards=opened.revealed.map(card=>identity(card.player));
+    assert.equal(new Set(cards.map(card=>card.position)).size,5);
+    assert.equal(cards.filter(card=>card.tier===0&&card.overall>=54).length,4);
+    assert.equal(cards.filter(card=>card.tier===1&&card.overall>=65).length,1);
+    assert(opened.revealed.every(card=>!card.duplicate));
+    assert((await api.roster(id)).rows.every(copy=>copy.source==='Welcome pack'));
+    assert.equal((await api.roster(id)).rows.length,5);
+  }
+});
+test('Daily recruiting is idempotent across requests and resets at midnight Central',async()=>{
+  const {api,time}=await setup();
+  time.value=centralTime('2026-11-30',0)-1;
+  const before=await api.overview('one');
+  assert.equal(before.dailyRecruit.pack,null);
+  assert.equal(before.dailyRecruit.resetsAt,time.value+1);
+  const [one,retry]=await Promise.all(['first','second'].map(nonce=>api.manage('one','dailyRecruit',{},nonce)));
+  assert.deepEqual(one,retry);
+  const copyId=one.revealed[0].id;
+  const [copy]=(await api.roster('one')).rows;
+  assert.equal(copy.id,copyId);
+  assert.equal(copy.source,'Daily recruit');
+  assert(identity(copy.player).tier<=1);
+  assert.equal((await api.overview('one')).team.active.length,53);
+  await api.manage('one','sell',{id:copyId},'sell-recruit');
+  assert.equal((await api.manage('one','dailyRecruit',{},'after-sale')).id,one.id);
+  assert.equal((await api.roster('one')).rows.length,0);
+  time.value++;
+  assert.equal((await api.overview('one')).dailyRecruit.pack,null);
+  assert.equal((await api.manage('one','dailyRecruit',{},'first')).id,one.id);
+  const next=await api.manage('one','dailyRecruit',{},'third');
+  assert.notEqual(next.id,one.id);
+  assert.deepEqual((await api.overview('one')).dailyRecruit.pack,next);
+  assert.equal((await api.roster('one')).rows.length,1);
+  assert.equal((await api.overview('one')).packs.length,1);
 });
 test('Exhibitions are limited by Central day, retries pay once, friendlies require their recipient',async()=>{
   const {api,time,repo}=await setup(['alpha','beta','gamma'],3);
@@ -196,14 +252,14 @@ test('Scheduled ticks recover from a missed run, count each official game once a
   await api.tick();
   const state=await repo.get('control/season');
   assert(state.complete);
-  const packs=(await api.overview('manager')).packs;
+  const packs=(await api.overview('manager')).packs.filter(p=>p.kind!=='welcome');
   assert.equal(packs.length,1);
   assert.equal(packs[0].size,packSize(packs[0].place));
   assert.equal((await api.history('manager')).results.length,1);
   const teams=await api.allTeams();
   for(let level=1;level<5;level++)assert.equal(teams.filter(t=>t.level===level).length,16);
   await api.tick();
-  assert.equal((await api.overview('manager')).packs.length,1);
+  assert.equal((await api.overview('manager')).packs.filter(p=>p.kind!=='welcome').length,1);
 });
 
 test('Scoped Spark rule update preserves all other lines and rejects a mismatched worker',async()=>{

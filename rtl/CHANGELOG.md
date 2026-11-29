@@ -1,4 +1,10 @@
-# Road to the League 1.0.0
+# Road to the League 1.0.1
+
+- Grants every new and existing franchise a one-time welcome pack. It contains four Common players and one Uncommon player across five positions.
+- Adds one free daily recruit, with a new claim at midnight Central. Daily recruits are 95% Common and 5% Uncommon.
+- Makes the training picker searchable by name and filterable by position and roster role. Every result shows OVR and starter, bench, or reserve status.
+
+## 1.0.0
 
 - Adds Road to the League as the third game in The Rec Club.
 - Generates 25,000 stable football identities and the eight named generational athletes.

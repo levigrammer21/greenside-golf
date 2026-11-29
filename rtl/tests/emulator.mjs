@@ -41,6 +41,12 @@ assert.equal(blocked.status,403);
 const profile={city:'Stroud',name:'Coyotes',abbreviation:'STC',logo:4,colors:['#354968','#d7f878']};
 assert.equal((await call('manage',{mode:'create',data:profile})).result.id,user.uid);
 assert.equal((await call('overview',{})).result.team.active.length,53);
+const welcome=(await call('overview',{})).result.packs.find(pack=>pack.kind==='welcome');
+assert(welcome&&!Object.hasOwn(welcome,'cards'));
+assert.equal((await call('manage',{mode:'reveal',data:{id:welcome.id,index:0}},signed.idToken,'welcome-card')).result.revealed.length,1);
+const recruits=await Promise.all(['first','retry'].map(nonce=>call('manage',{mode:'dailyRecruit'},signed.idToken,nonce)));
+assert.equal(recruits[0].result.revealed[0].id,recruits[1].result.revealed[0].id);
+assert.equal((await call('overview',{})).result.reserve.filter(copy=>copy.source==='Daily recruit').length,1);
 const raw=dbHost+'/v1/projects/demo-rtl/databases/(default)/documents';
 async function status(path,token){return (await fetch(raw+path,{headers:{Authorization:'Bearer '+token}})).status;}
 assert.equal(await status('/rtl/v1/franchises/'+user.uid,signed.idToken),403);
