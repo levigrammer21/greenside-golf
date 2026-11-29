@@ -1,13 +1,13 @@
-import {christmasOpen} from './garden-holiday.mjs?v=4.2.0';
-import {incubatorNests} from './garden-incubators.mjs?v=4.2.0';
-import {cropArt} from './garden-plant-art.mjs?v=4.2.0';
-import {detailedPet} from './garden-pet-art.mjs?v=4.2.0';
-import {layoutBeds,BED_SITES,EXHIBITS,PATH_SPOTS,PATH_STYLES,gardenPaths,specimens,bedSite,siteOccupant,BUILD_GRID,GRID_STEP,gridHit,gridPieces} from './garden-landscape.mjs?v=4.2.0';
-import {awardColors,trophyScene} from './garden-endgame.mjs?v=4.2.0';
-import {lineScene} from './garden-homestead.mjs?v=4.2.0';
-import {CROPS, MUTATIONS, PETS, PLOTS, DECOR_SPOTS, START, random, phenotype, plotCount, weather, yardIds, mutationKeys, isShiny} from './garden-core.mjs?v=4.2.0';
+import {christmasOpen} from './garden-holiday.mjs?v=4.2.1';
+import {incubatorNests} from './garden-incubators.mjs?v=4.2.1';
+import {cropArt} from './garden-plant-art.mjs?v=4.2.1';
+import {detailedPet} from './garden-pet-art.mjs?v=4.2.1';
+import {layoutBeds,BED_SITES,EXHIBITS,PATH_SPOTS,PATH_STYLES,gardenPaths,specimens,bedSite,BUILD_GRID,GRID_STEP,gridHit,gridPieces,unplacedBeds,freeBedSquares} from './garden-landscape.mjs?v=4.2.1';
+import {awardColors,trophyScene} from './garden-endgame.mjs?v=4.2.1';
+import {lineScene} from './garden-homestead.mjs?v=4.2.1';
+import {CROPS, MUTATIONS, PETS, DECOR_SPOTS, START, random, phenotype, plotCount, weather, yardIds, mutationKeys, isShiny} from './garden-core.mjs?v=4.2.1';
 
-import {FARM_MARKERS, farmTerrain, farmForeground, farmFigures, penAt} from './garden-farm-map.mjs?v=4.2.0';
+import {FARM_MARKERS, farmTerrain, farmForeground, farmFigures, penAt} from './garden-farm-map.mjs?v=4.2.1';
 
 const W=1120, H=1110;
 const minmax=(n,min,max)=>Math.max(min,Math.min(max,n));
@@ -225,22 +225,18 @@ function background() {
   bloomPatch(ctx,461,503,'entrance',17);bloomPatch(ctx,605,529,'entry two',24);
   return c;
 }
-function bed(ctx,plot,unlocked,selected) {
-  const x=plot.x,y=plot.y, c=unlocked?'#9d7255':'#768568';
+function bed(ctx,plot,selected) {
+  const x=plot.x,y=plot.y;
   oval(ctx,x+3,y+16,36,12,'#34432c50');
-  round(ctx,x-32,y-21,64,47,7,c,'#526044');
-  round(ctx,x-32,y-25,64,43,6,unlocked?'#c19b6e':'#949e72',unlocked?'#806649':'#6f815d');
-  round(ctx,x-27,y-20,54,33,5,unlocked?'#69503d':'#677756');
-  path(ctx,[[x-28,y-22],[x+25,y-23],[x+30,y-20]],unlocked?'#e0ba88':'#bbc095',1.25);
-  path(ctx,[[x-27,y+16],[x+26,y+16]],unlocked?'#d7ad7e':'#b5bb95',1.05);
-  if(unlocked){
-    for(let i=0;i<4;i++)path(ctx,[[x-22,y-13+i*7],[x+21,y-12+i*7]],i%2?'#7f654b':'#826549',1.1);
-    for(let i=0;i<4;i++){
-      oval(ctx,x-25+i*16,y+21,1.25,1.25,'#604d3a');
-      oval(ctx,x-24+i*16,y-11+(i%3)*7,1.8,.65,'#af856247',i);
-    }
-  } else {
-    ctx.font='700 16px Georgia';ctx.fillStyle='#e6e9bca0';ctx.textAlign='center';ctx.fillText('·',x,y+1);
+  round(ctx,x-32,y-21,64,47,7,'#9d7255','#526044');
+  round(ctx,x-32,y-25,64,43,6,'#c19b6e','#806649');
+  round(ctx,x-27,y-20,54,33,5,'#69503d');
+  path(ctx,[[x-28,y-22],[x+25,y-23],[x+30,y-20]],'#e0ba88',1.25);
+  path(ctx,[[x-27,y+16],[x+26,y+16]],'#d7ad7e',1.05);
+  for(let i=0;i<4;i++)path(ctx,[[x-22,y-13+i*7],[x+21,y-12+i*7]],i%2?'#7f654b':'#826549',1.1);
+  for(let i=0;i<4;i++){
+    oval(ctx,x-25+i*16,y+21,1.25,1.25,'#604d3a');
+    oval(ctx,x-24+i*16,y-11+(i%3)*7,1.8,.65,'#af856247',i);
   }
   if(selected){ctx.lineWidth=2.3;round(ctx,x-36,y-29,72,58,10,null,'#fff1af');}
 }
@@ -661,12 +657,14 @@ export function mountMap(canvas, get, select, open, decorate) {
   const scale=()=>Math.max(w/1040,h/685)*zoom;
   const wx=(x)=>center.x+(x-w/2)/scale();
   const wy=(y)=>center.y+(y-h/2)/scale();
-  let layoutSource, layoutVisible, blockers;
+  let layoutSource, layoutVisible, blockers, bedSquares;
   const visibleBeds=()=>{
     const {view,garden}=get(),source=view||garden;
     if(source!==layoutSource){
       layoutSource=source;
-      layoutVisible=layoutBeds(source,view?plotCount(view):Math.min(24,plotCount(garden)+8));
+      const count=plotCount(source);
+      layoutVisible=layoutBeds(source,count);
+      bedSquares=!view&&unplacedBeds(source,count).length?new Set(freeBedSquares(source,count).map(p=>p.i)):undefined;
       blockers=[...layoutVisible,...Object.entries(gridPieces(source)).flatMap(([i,piece])=>
         piece.startsWith('d:')&&BED_SITES[i]&&piece!=='d:flowers'?[BED_SITES[i]]:[])];
     }
@@ -718,9 +716,8 @@ export function mountMap(canvas, get, select, open, decorate) {
       const spot=DECOR_SPOTS.findIndex(o=>dist(o,{x,y})<22);
       if(spot>=0){focus(x,y+17);decorate(spot);return;}
     }
-    const owned=state.view?plotCount(state.view):plotCount(state.garden);
     if(!state.view&&state.layoutMode==='grid'){
-      const layout=visibleBeds().find(p=>p.i<plotCount(state.garden)&&Math.abs(x-p.x)<32&&Math.abs(y-p.y)<26);
+      const layout=visibleBeds().find(p=>Math.abs(x-p.x)<32&&Math.abs(y-p.y)<26);
       if(layout&&!state.editorSource){open('gridBed',layout.i);return;}
       const legacy=DECOR_SPOTS.find(p=>state.garden.decor[p.i]&&Math.hypot(x-p.x,y-p.y)<18);
       if(legacy&&!state.editorSource){open('gridLegacy',legacy.i);return;}
@@ -737,7 +734,7 @@ export function mountMap(canvas, get, select, open, decorate) {
     const plot=visibleBeds().find(({x:px,y:py})=>Math.abs(x-px)<=34&&y>=py-39&&y<=py+26);
     if(plot){
       focus(plot.x,plot.y+32);
-      select(plot.i,plot.i<owned,true);
+      select(plot.i,true);
       return;
     }
     if(!state.view&&Math.abs(x-614)<37&&Math.abs(y-609)<28){
@@ -809,7 +806,6 @@ export function mountMap(canvas, get, select, open, decorate) {
     move(dt);
     const now=Date.now(), g=state.garden, v=state.view || g;
     const pet=state.view?v.pet:g.pets.find(p=>p.id===g.pet);
-    const plots=plotCount(v);
     const signature=state.view?state.view.owner+':'+v.updated:String(g.rev);
     if(yardRef!==v||yardSignature!==signature){
       yardRef=v;yardSignature=signature;
@@ -823,8 +819,7 @@ export function mountMap(canvas, get, select, open, decorate) {
     ctx.drawImage(base,0,0,W,H);
     const tm=reduced.matches?0:t;
     for(const plot of visibleBeds()) {
-      if(plot.i>=plots&&(plot.i>=plots+8||state.view||state.layoutMode==='grid'))continue;
-      bed(ctx,plot,plot.i<plots,state.layoutMode==='grid'?state.editorSource?.kind==='bed'&&state.editorSource.plot===plot.i:state.selection===plot.i);
+      bed(ctx,plot,state.layoutMode==='grid'?state.editorSource?.kind==='bed'&&state.editorSource.plot===plot.i:state.selection===plot.i);
       const plant=v.slots[plot.i];
       if(plant?.fertilizer){
         const color=plant.fertilizer==='stardust'?'#e2c0ff':'#e2dfa0';
@@ -852,12 +847,15 @@ export function mountMap(canvas, get, select, open, decorate) {
     const pieces=Object.entries(gridPieces(v)).filter(([id])=>BED_SITES[id]);
     for(const [id,piece] of pieces)if(piece.startsWith('p:'))pathTile(ctx,BED_SITES[id],piece.slice(2),true);
     if(state.layoutMode==='grid'){
-      const occupied=new Set(visibleBeds().filter(p=>p.i<plots).map(p=>bedSite(g,p.i)));
+      const occupied=new Set(visibleBeds().map(p=>bedSite(g,p.i)));
+      const placing=state.editorSource?.kind==='newBed';
       for(const spot of BUILD_GRID){
         if(Math.abs(spot.x-center.x)>w/s*.56||Math.abs(spot.y-center.y)>h/s*.56)continue;
         const chosen=state.editorSource?.site===spot.i&&state.editorSource.kind==='grid';
+        const free=placing&&bedSquares?.has(spot.i);
         round(ctx,spot.x-GRID_STEP/2+1,spot.y-GRID_STEP/2+1,GRID_STEP-2,GRID_STEP-2,3,
-          chosen?'#f4d68b8a':occupied.has(spot.i)||gridPieces(g)[spot.i]?'#344a4272':'#e7f2cd29','#edf2c279');
+          chosen?'#f4d68b8a':free?'#d5f09b5c':placing||occupied.has(spot.i)||gridPieces(g)[spot.i]?'#344a4272':'#e7f2cd29',
+          free?'#f1ffc6cc':'#edf2c279');
         ctx.font='600 10px system-ui';ctx.textAlign='left';ctx.fillStyle='#fbefcc';
         ctx.fillText(spot.label,spot.x-21,spot.y+20);
       }
@@ -991,8 +989,8 @@ export function mountMap(canvas, get, select, open, decorate) {
       else center.x=790;
     },
     focusPlot(i,fn){
-      if(!PLOTS[i])return;
       const spot=BED_SITES[bedSite(get().view||get().garden,i)];
+      if(!spot)return;
       focus(spot.x,spot.y+31);targetAction=fn||null;
     },
     effect(i,text){const plot=BED_SITES[bedSite(get().view||get().garden,i)];if(plot)events.push({x:plot.x,y:plot.y-27,text,at:performance.now()});},

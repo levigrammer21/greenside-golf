@@ -1,6 +1,6 @@
 import {CHRISTMAS_START, CHRISTMAS_END, christmasOpen, christmasDay, winterState} from "./garden-holiday.mjs";
 import {incubatorNests, INCUBATOR_PRICES} from "./garden-incubators.mjs";
-import {BUILD_GRID, bedSite, gridPieces, placementConflict} from "./garden-landscape.mjs";
+import {BUILD_GRID, bedSite, layoutBeds, unplacedBeds, freeBedSquares, gridPieces, placementConflict} from "./garden-landscape.mjs";
 import {encounter} from "./garden-tackle.mjs";
 import {advancedTasks} from "./garden-quest-progress.mjs";
 import {FAIR_BEGINS,roundEnds,fairEvents,fairScore,fairEndgame,fairStandings} from "./garden-endgame.mjs";
@@ -273,6 +273,7 @@ test('A storm hold excludes bulk picking, an away report spots ripening, and man
   const p=play();
   p.garden.coins=500;
   p.do('expand');
+  p.do('placeBed',{plot:1,site:freeBedSquares(p.garden,plotCount(p.garden))[0].i});
   p.do('plant',{plot:0,seed:p.garden.seeds[0].id});
   p.do('plant',{plot:1,seed:p.garden.seeds[0].id});
   const now=start+125000;
@@ -560,7 +561,7 @@ test('Creek restoration consumes exact eligible items and gives personal contrib
   assert.deepEqual(fairEndgame(p.garden).mill,{coins:1000,fleece:2,fish:1});
 });
 
-test('Layout moves keep crop and compost, preserve locked sites, and publish exact showcase specimens',()=>{
+test('Layout moves keep crop and compost and publish exact showcase specimens',()=>{
   const p=play();
   p.garden.coins=1500;
   p.do('compost',{plot:0});
@@ -568,7 +569,6 @@ test('Layout moves keep crop and compost, preserve locked sites, and publish exa
   const planted=p.garden.slots[0];
   p.do('moveBed',{plot:0,site:1,from:0});
   assert.equal(p.garden.decor.bedSites[0],1);
-  assert.equal(p.garden.decor.bedSites[1],0);
   assert.deepEqual(p.garden.slots[0],planted);
   assert.equal(p.garden.compost[0],true);
   assert.throws(()=>p.do('moveBed',{plot:0,site:24,from:0}),/bed moved/);
@@ -665,13 +665,37 @@ test('The design grid protects fixed areas and moves and stores furniture withou
   assert.equal(p.garden.decor.storage.lantern,undefined);
   assert.equal(gardenSnapshot(p.garden,'owner','Garden').decor.grid[free[1].i],'d:lantern');
 
-  const garden=play('expansion');
-  garden.garden.coins=3000;
-  const tile=BUILD_GRID.find(p=>p.x===493&&p.y===300);
-  garden.do('gridPlace',{site:tile.i,piece:'p:brick'});
-  garden.do('expand');
-  assert.notEqual(bedSite(garden.garden,1),1);
-  assert.equal(gridPieces(garden.garden)[tile.i],'p:brick');
+});
+
+test('New beds wait for placement while already placed beds keep their sites',()=>{
+  const p=play('expansion');
+  p.garden.coins=3000;
+  p.do('moveBed',{plot:0,site:1,from:0});
+  assert.deepEqual(layoutBeds(p.garden,plotCount(p.garden)).map(b=>b.i),[0]);
+  const tile=BUILD_GRID.find(p=>p.x===493&&p.y===404);
+  p.do('gridPlace',{site:tile.i,piece:'p:brick'});
+  const balance=p.garden.coins;
+  assert.equal(p.do('expand',{expectedPlot:1}),1);
+  assert.equal(p.garden.coins,balance-EXPANSIONS[1].cost);
+  assert.throws(()=>p.do('expand',{expectedPlot:1}),/next bed changed/);
+  const reloaded=JSON.parse(JSON.stringify(p.garden));
+  assert.equal(bedSite(reloaded,1),null);
+  assert.deepEqual(unplacedBeds(reloaded,plotCount(reloaded)),[1]);
+  const snapshot=gardenSnapshot(reloaded,'owner','Garden');
+  assert.deepEqual(layoutBeds(snapshot,plotCount(snapshot)).map(b=>b.i),[0]);
+  const seed=p.garden.seeds[0].id;
+  assert.throws(()=>p.do('plant',{plot:1,seed}),/Place this bed/);
+  assert.throws(()=>p.do('placeBed',{plot:2,site:tile.i}),/Choose a bed/);
+  assert.throws(()=>p.do('placeBed',{plot:1,site:tile.i}),/nearby beds and decorations/);
+  assert.throws(()=>p.do('placeBed',{plot:1,site:1}),/design grid/);
+  const open=freeBedSquares(p.garden,plotCount(p.garden))[0];
+  p.do('placeBed',{plot:1,site:open.i});
+  assert.throws(()=>p.do('placeBed',{plot:1,site:open.i}),/already placed/);
+  assert.equal(bedSite(p.garden,0),1);
+  assert.equal(bedSite(p.garden,1),open.i);
+  assert.equal(p.garden.coins,balance-EXPANSIONS[1].cost);
+  p.do('plant',{plot:1,seed});
+  assert.equal(p.garden.slots[1].seed.id,seed);
 });
 
 test('Christmas errands roll over at Central midnight and market goods remain usable after closing',()=>{

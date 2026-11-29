@@ -1,14 +1,14 @@
-import {INCUBATOR_PRICES,incubatorCount,incubatorNests,firstFreeIncubator,setIncubatorNest} from './garden-incubators.mjs?v=4.2.0';
-import {HOLIDAY_DECOR,noteWinterAction,winterAction} from './garden-holiday.mjs?v=4.2.0';
-import {PLOTS,BED_SITES,EXHIBITS,PATH_SPOTS,PATH_STYLES,DECOR_SPOTS,bedSite,siteOccupant,specimens,placementConflict,pieceAt,stashKey,removePiece,openBedSite} from './garden-landscape.mjs?v=4.2.0';
+import {INCUBATOR_PRICES,incubatorCount,incubatorNests,firstFreeIncubator,setIncubatorNest} from './garden-incubators.mjs?v=4.2.1';
+import {HOLIDAY_DECOR,noteWinterAction,winterAction} from './garden-holiday.mjs?v=4.2.1';
+import {PLOTS,BED_SITES,EXHIBITS,PATH_SPOTS,PATH_STYLES,DECOR_SPOTS,bedSite,setBedSite,siteOccupant,specimens,placementConflict,pieceAt,stashKey,removePiece} from './garden-landscape.mjs?v=4.2.1';
 export {PLOTS,DECOR_SPOTS};
-import {applyEndgame,trophyScene} from './garden-endgame.mjs?v=4.2.0';
-import {applyCrew,compareSeeds,handActive} from './garden-crew.mjs?v=4.2.0';
-import {HOMESTEAD_ACTIONS,applyHomestead,farmScene,lineScene} from './garden-homestead.mjs?v=4.2.0';
-import {CROPS,MUTATIONS,WEATHER,WEATHER_ODDS,EGGS,PETS,EXPANSIONS,MILESTONES, BREEDING_LESSONS, BREEDING_CONTRACTS, CLUB_TRACKS, CLUB_PRIZE, SHINY_CHANCE} from './garden-catalog.mjs?v=4.2.0';
+import {applyEndgame,trophyScene} from './garden-endgame.mjs?v=4.2.1';
+import {applyCrew,compareSeeds,handActive} from './garden-crew.mjs?v=4.2.1';
+import {HOMESTEAD_ACTIONS,applyHomestead,farmScene,lineScene} from './garden-homestead.mjs?v=4.2.1';
+import {CROPS,MUTATIONS,WEATHER,WEATHER_ODDS,EGGS,PETS,EXPANSIONS,MILESTONES, BREEDING_LESSONS, BREEDING_CONTRACTS, CLUB_TRACKS, CLUB_PRIZE, SHINY_CHANCE} from './garden-catalog.mjs?v=4.2.1';
 export {CROPS,MUTATIONS,WEATHER,EGGS,PETS,EXPANSIONS,MILESTONES, BREEDING_LESSONS, BREEDING_CONTRACTS, CLUB_TRACKS, CLUB_PRIZE, SHINY_CHANCE};
 export const SEASON='long-haul-2026';
-export const GARDEN_VERSION='4.2.0';
+export const GARDEN_VERSION='4.2.1';
 export const YARD_LIMIT=6;
 export const PET_CAPACITY=64;
 export const MARKET_LIMIT=12;
@@ -435,18 +435,21 @@ export function action(garden, op) {
     for (let i=0; i<qty; i++) g.seeds.push(newSeed(op.crop,id+'-'+i,roll));
     if (offer.rare) g.shop={slot:cycle(at),buys:2-offer.left+qty};
     message = 'Picked up '+qty+' '+offer.name+' '+(qty===1?'seed.':'seeds.');
-  } else if(type==='moveBed'){
+  } else if(type==='moveBed'||type==='placeBed'){
     const {plot,site,from}=op;
     if(!Number.isInteger(plot)||plot<0||plot>=plotCount(g)||!Number.isInteger(site)||!BED_SITES[site])throw Error('Choose a bed and an open site.');
-    if(from!==undefined&&bedSite(g,plot)!==from)throw Error('That bed moved. Open the layout again.');
-    const occupied=siteOccupant(g,site);
-    if(occupied!==undefined&&occupied<plotCount(g))throw Error('Another bed already occupies that site.');
+    const current=bedSite(g,plot), placing=type==='placeBed';
+    if(placing){
+      if(current!==null)throw Error('That bed is already placed.');
+      if(!BED_SITES[site].label)throw Error('Choose a square on the design grid.');
+    }else{
+      if(current===null)throw Error('Place this bed before moving it.');
+      if(from!==undefined&&current!==from)throw Error('That bed moved. Open the layout again.');
+    }
+    if(siteOccupant(g,site,plotCount(g))!==undefined)throw Error('A bed already occupies that site.');
     if(placementConflict(g,plotCount(g),site,'bed',{plot}))throw Error('Leave room for nearby beds and decorations.');
-    const positions=PLOTS.map(p=>bedSite(g,p.i));
-    if(occupied!==undefined)positions[occupied]=positions[plot];
-    positions[plot]=site;
-    g.decor.bedSites=positions;
-    message='Bed '+(plot+1)+' moved with its crop and soil.';
+    setBedSite(g,plot,site);
+    message='Bed '+(plot+1)+(placing?' placed and ready to plant.':' moved with its crop and soil.');
   } else if(type==='gridPlace'||type==='gridMove'||type==='gridStore'){
     const from=op.from, moving=type!=='gridPlace';
     const piece=moving?pieceAt(g,from):op.piece;
@@ -517,6 +520,7 @@ export function action(garden, op) {
   } else if (['plant','water','harvest','clear','compost','holdCrop','fertilize'].includes(type)) {
     const i = op.plot;
     if (!Number.isInteger(i) || i<0 || i>=plotCount(g)) throw Error('That bed is still locked.');
+    if(bedSite(g,i)===null)throw Error('Place this bed in Garden Designer first.');
     const plant = g.slots[i];
     if(op.expectedPlant!==undefined&&op.expectedPlant!==(plant?plant.id+'#'+plant.n:null))throw Error('This bed changed. Open it again to continue.');
     if(type==='compost'){
@@ -675,14 +679,14 @@ export function action(garden, op) {
   } else if (type==='expand') {
     const unlock=EXPANSIONS[g.expansion+1];
     if (!unlock) throw Error('Your garden is fully expanded.');
+    const plot=unlock.count-1;
+    if(op.expectedPlot!==undefined&&op.expectedPlot!==plot)throw Error('The next bed changed. Check the Garden menu.');
     if (level(g)<unlock.level) throw Error('Reach Garden Level '+unlock.level+' first.');
-    const plot=unlock.count-1, original=bedSite(g,plot);
-    const site=openBedSite(g,plot,original);
-    if(site===undefined)throw Error('Make room in Garden Designer before unlocking another bed.');
     coins(g,unlock.cost);
-    if(site!==original)g.decor.bedSites=PLOTS.map(p=>p.i===plot?site:bedSite(g,p.i));
+    setBedSite(g,plot,null);
     g.expansion++;
-    message='Bed '+unlock.count+' is open!';
+    payload=plot;
+    message='Bed '+unlock.count+' unlocked. Pick a square to place it.';
   } else if(type==='winterClaim'||type==='winterBuy'){
     message=winterAction(g,op,newSeed);
   } else if(type==='buyIncubator'){

@@ -1,6 +1,6 @@
 # The Rec Club
 
-[Play The Rec Club](https://levigrammer21.github.io/therecclub/). The club includes Greenside Golf 1.2.0 and Backyard Bounty 4.2.0. Golf includes exhibition, a property workshop, 32-event professional seasons, and asynchronous careers and leagues.
+[Play The Rec Club](https://levigrammer21.github.io/therecclub/). The club includes Greenside Golf 1.2.0 and Backyard Bounty 4.2.1. Golf includes exhibition, a property workshop, 32-event professional seasons, and asynchronous careers and leagues.
 
 ## Backyard Bounty
 
@@ -16,7 +16,7 @@ Open **Sell seeds** in the Seed Tin or Seed Shed. Use the spare-common shortcut 
 
 The **County Fair** runs in four-week seasons with crop, livestock, and fishing events. Hit a weekly target for a personal ribbon. Your best three weeks count toward shared standings. After judging ends, claim your award and choose up to three to show on your farm. Open the **Breeding Book** in the Barnyard to found a line at generation 3 and 90 quality, or contribute goods and coins to restore the **Creek Mill** together.
 
-Open **Garden Designer** to move beds, paths, and decorations on the grid or store pieces for reuse, and put harvested specimens in **Showcase Beds** to preserve their size, coloring, and mutations for visitors. The **Tackle Shop** sells bait and stronger rods. Difficult fish need multiple timed pulls, and order progress appears as you gather matching items.
+Open **Garden Designer** to place newly unlocked beds and move beds, paths, and decorations on the grid. You can also store decorations and paths for reuse. Put harvested specimens in **Showcase Beds** to preserve their size, coloring, and mutations for visitors. The **Tackle Shop** sells bait and stronger rods. Difficult fish need multiple timed pulls, and order progress appears as you gather matching items.
 
 The Pet Lodge has three incubator slots. The first is included, and the second and third are coin upgrades. **Christmas in the Creek** runs through December 30, 2026, Central time. Earn Jingle Bells from daily errands and redeem them for seasonal seeds, decorations, or Snowglobe Eggs. Redeemed items stay in your inventory after the market closes.
 

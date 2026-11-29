@@ -1,9 +1,9 @@
-import {RODS,BAIT,tackle,specialFish} from './garden-tackle.mjs?v=4.2.0';
+import {RODS,BAIT,tackle,specialFish} from './garden-tackle.mjs?v=4.2.1';
 import {
   FISH,LIVESTOCK,GRADE_NAMES,ANIMAL_SHINY_CHANCE,adult,animalPrice,animalTitle,animalWorth,animalGenetics,animalSaleBlock,
   breedingMales,breedingPrice,hasLivestockCollection,canProduce,orderItems,penCapacity,penOccupancy,penPrice,productGrade,
   productReady,productWorth,sexLabel,townEnds,townOrders
-} from './garden-homestead.mjs?v=4.2.0';
+} from './garden-homestead.mjs?v=4.2.1';
 
 export function homesteadUI({btn,empty,esc,genes,hint,row,saleLabel,section,tags,timer,token,weightLabel}) {
   const coins=n=>saleLabel(n)+' coins';

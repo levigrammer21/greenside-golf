@@ -1,23 +1,23 @@
-import {CHRISTMAS_END,christmasOpen,christmasReset,winterState,WINTER_ERRANDS,WINTER_MARKET} from './garden-holiday.mjs?v=4.2.0';
-import {INCUBATOR_PRICES,incubatorCount,incubatorNests,firstFreeIncubator} from './garden-incubators.mjs?v=4.2.0';
-import {advancedTasks,progressText} from './garden-quest-progress.mjs?v=4.2.0';
-import {BED_SITES,EXHIBITS,PATH_SPOTS,PATH_STYLES,siteOccupant,bedSite,specimens,gardenPaths,BUILD_GRID,gridPieces,pieceAt,storedDecor,stashKey,placementConflict} from './garden-landscape.mjs?v=4.2.0';
-import {tackle,encounter,specialFish,fishPortrait} from './garden-tackle.mjs?v=4.2.0';
-import {endgameUI} from './garden-endgame-ui.mjs?v=4.2.0';
-import {fairRound,fairSeason,millDone,MILL_TRACKS,awardColors} from './garden-endgame.mjs?v=4.2.0';
+import {CHRISTMAS_END,christmasOpen,christmasReset,winterState,WINTER_ERRANDS,WINTER_MARKET} from './garden-holiday.mjs?v=4.2.1';
+import {INCUBATOR_PRICES,incubatorCount,incubatorNests,firstFreeIncubator} from './garden-incubators.mjs?v=4.2.1';
+import {advancedTasks,progressText} from './garden-quest-progress.mjs?v=4.2.1';
+import {BED_SITES,EXHIBITS,PATH_SPOTS,PATH_STYLES,siteOccupant,bedSite,unplacedBeds,freeBedSquares,specimens,gardenPaths,BUILD_GRID,gridPieces,pieceAt,storedDecor,stashKey,placementConflict} from './garden-landscape.mjs?v=4.2.1';
+import {tackle,encounter,specialFish,fishPortrait} from './garden-tackle.mjs?v=4.2.1';
+import {endgameUI} from './garden-endgame-ui.mjs?v=4.2.1';
+import {fairRound,fairSeason,millDone,MILL_TRACKS,awardColors} from './garden-endgame.mjs?v=4.2.1';
 import {
   CROPS, MUTATIONS, EGGS, PETS, EXPANSIONS, DECOR, FAIR_CLASSES, GARDEN_VERSION, WEATHER, MILESTONES, FERTILIZERS, seedBuyback, ordinarySeed, spareSeedIds,
   BREEDING_LESSONS, BREEDING_CONTRACTS, CLUB_PRIZE, SHINY_CHANCE,
   weather, market, orders, ordersEnd, fairWeek, fairEnd, weightLabel, saleLabel, duration,
   level, levelTarget, plotCount, petOf, phenotype, compatible, canFair, seedGroups, previewSeed, seedInheritance, yardIds, YARD_LIMIT, mutationKeys, inheritedKeys, pendingWeather, random, standoutCrop, compostCost, crossCost, marketPayout, milestoneProgress,
   breedingLesson, breedingMatch, seedBonusChance, clubProject, clubTotal, clubComplete, clubMatch, awayReport, isShiny
-} from './garden-core.mjs?v=4.2.0';
-import {gardenAudio} from './garden-audio.mjs?v=4.2.0';
-import {GardenStore} from './garden-store.mjs?v=4.2.0';
-import {mountMap, cropPortrait, petPortrait, PET_COATS} from './garden-map.mjs?v=4.2.0';
-import {FISH,LIVESTOCK,homestead,adult,animalPrice,animalTitle,animalWorth,animalSaleBlock,sexLabel,canFoundLine,penCapacity,penPrice,penOccupancy,productReady,productWorth,townEnds} from './garden-homestead.mjs?v=4.2.0';
-import {HANDS,handState,handActive,crewPen,pendingCrew} from './garden-crew.mjs?v=4.2.0';
-import {homesteadUI,playFishing} from './garden-homestead-ui.mjs?v=4.2.0';
+} from './garden-core.mjs?v=4.2.1';
+import {gardenAudio} from './garden-audio.mjs?v=4.2.1';
+import {GardenStore} from './garden-store.mjs?v=4.2.1';
+import {mountMap, cropPortrait, petPortrait, PET_COATS} from './garden-map.mjs?v=4.2.1';
+import {FISH,LIVESTOCK,homestead,adult,animalPrice,animalTitle,animalWorth,animalSaleBlock,sexLabel,canFoundLine,penCapacity,penPrice,penOccupancy,productReady,productWorth,townEnds} from './garden-homestead.mjs?v=4.2.1';
+import {HANDS,handState,handActive,crewPen,pendingCrew} from './garden-crew.mjs?v=4.2.1';
+import {homesteadUI,playFishing} from './garden-homestead-ui.mjs?v=4.2.1';
 import {esc, icon, toast, modal} from './ui.mjs?v=1.2.0';
 
 const TABS=[
@@ -196,8 +196,7 @@ export async function mountGarden(host,{store,active,go}) {
       const ready=clock()>=plot.ready;
       bed='<div class="bb-quick-bed"><div><b>'+esc(cropName(plot.seed))+'</b><small>'+
         (ready?'Ready to pick':timer(plot.ready))+'</small></div>'+btn('Details','bed',selection,ready?'primary':'')+'</div>';
-    } else if(selection!==null&&selection>=plotCount(garden))bed='<span class="bb-quick-hint">Bed locked</span>';
-    else if(selection!==null)bed=btn('Choose seed','bed',selection,'primary');
+    } else if(selection!==null)bed=btn('Choose seed','bed',selection,'primary');
     else if(garden.stats.harvests<2)bed='<span class="bb-quick-hint">Tap an empty bed to plant</span>';
     return btn((seed?artCrop(seed):token('✿'))+'<span><b>'+esc(seed?cropName(seed):'Seed Tin')+
       '</b><small>'+(seed?count+' '+CROPS[seed.crop].name+(count===1?' seed':' seeds'):'Choose a seed')+'</small></span>','sheet','seeds','quick-seed')+bed;
@@ -210,8 +209,6 @@ export async function mountGarden(host,{store,active,go}) {
       sub:(clock()>=p.ready?'Ready to harvest':'Ready in '+timer(p.ready))+' '+mutationTag({mutations:p.weatherHits}),
       actions:btn('Details','bed',selection,'primary')}));
     if(view)return section(number,empty('Empty bed.'));
-    if(selection>=plotCount(garden))return section(number,hint('Buy the earlier beds to reach this plot.')+
-      (selection===plotCount(garden)?btn('Unlock bed · '+saleLabel(EXPANSIONS[selection].cost),'expand','','primary'):''));
     return section(number,hint('Empty bed')+btn('Choose seed','bed',selection,'primary'));
   }
   const cropKey=p=>p.id+'#'+p.n;
@@ -330,10 +327,21 @@ export async function mountGarden(host,{store,active,go}) {
           actions:btn(p?'Inspect':'Choose crop','showcaseSite',spot.i,p?'quiet':'primary')});
       }).join('');
   }
+  function bedsToPlace(){
+    const beds=unplacedBeds(garden,plotCount(garden));
+    return beds.length?section('Beds to Place',hint('Pick where each new bed goes before you plant.')+
+      '<div class="bb-small-actions">'+beds.map(i=>btn('Place Bed '+(i+1),'startBedPlacement',i,'primary')).join('')+'</div>'):'';
+  }
+  function startBedPlacement(plot){
+    if(view||plot>=plotCount(garden)||bedSite(garden,plot)!==null)return;
+    if(sheet?.open)sheet.close();
+    tab='layout';decorating=false;layoutMode='grid';toolsOpen=false;
+    editorSource={kind:'newBed',plot};render();
+  }
   function layoutPane(){
-    const open=BED_SITES.filter(p=>{const i=siteOccupant(garden,p.i);return i===undefined||i>=plotCount(garden);});
+    const open=BED_SITES.filter(p=>siteOccupant(garden,p.i,plotCount(garden))===undefined);
     const form='<form class="bb-form" data-form="layoutMove"><label>Bed<select name="plot" required>'+
-      Array.from({length:plotCount(garden)},(_,i)=>'<option value="'+i+'">Bed '+(i+1)+(garden.slots[i]?' · '+esc(cropName(garden.slots[i].seed)):'')+'</option>').join('')+
+      garden.slots.slice(0,plotCount(garden)).map((p,i)=>bedSite(garden,i)===null?'':'<option value="'+i+'">Bed '+(i+1)+(p?' · '+esc(cropName(p.seed)):'')+'</option>').join('')+
       '</select></label><label>Open site<select name="site" required>'+open.map(p=>'<option value="'+p.i+'">'+(p.label??'Site '+(p.i+1))+'</option>').join('')+
       '</select></label><button class="bb-button" type="submit">Move bed</button></form>';
     const coordinates='<form class="bb-form" data-form="gridOpen"><label>Grid square<select name="site">'+
@@ -343,7 +351,7 @@ export async function mountGarden(host,{store,active,go}) {
     const saved=Object.entries(storedDecor(garden)).filter(([,qty])=>qty>0);
     return '<div class="bb-designer-hero"><h2>Garden Designer</h2><p>Tap a bed or feature, then tap a new square to move it. Empty squares open the decoration and path catalog.</p></div>'+
       '<div class="bb-small-actions">'+btn(layoutMode==='grid'?'Return to grid':'Open design grid','layoutMap','grid','primary')+
-      btn('Showcase Beds','tab','showcase')+'</div>'+
+      btn('Showcase Beds','tab','showcase')+'</div>'+bedsToPlace()+
       (saved.length?section('Stored pieces',saved.map(([id,qty])=>{
         const spec=id.startsWith('p:')?PATH_STYLES[id.slice(2)]:DECOR[id];
         return row({art:token(spec.icon??'▧',spec.color),title:esc(spec.name),sub:qty+' in storage'});
@@ -427,19 +435,20 @@ export async function mountGarden(host,{store,active,go}) {
       (recap?section('While You Were Away',hint(recap.ripe.length?
         recap.ripe.length+' '+(recap.ripe.length===1?'crop became':'crops became')+' ready.':recap.egg?(recap.eggs.length===1?'An egg is ready to hatch.':recap.eggs.length+' eggs are ready to hatch.'):'The weather changed.'),
         btn('See updates','sheet','recap')):'')+
-      section('Farm & Creek','<div class="bb-small-actions">'+btn('Barnyard','farmNav','barnyard')+btn('Fishing Dock','farmNav','fishing')+
+      bedsToPlace()+section('Farm & Creek','<div class="bb-small-actions">'+btn('Barnyard','farmNav','barnyard')+btn('Fishing Dock','farmNav','fishing')+
         btn('Town Orders','tab','town')+btn('Farmhands','tab','crew')+btn('County Fair','tab','fairSeason','primary')+'</div>')+
       (christmasOpen(clock())?btn('❄ Christmas in the Creek','tab','christmas','bb-festival-link'):'')+
       '<div class="bb-small-actions">'+btn('Garden Designer','tab','layout')+btn('Showcase Beds','tab','showcase')+'</div>'+
       plotCard()+section('Seed Tin',seedStrip(),'<div class="bb-small-actions">'+btn('View all · '+garden.seeds.length,'sheet','seeds','quiet')+
         (garden.seeds.length?btn('Sell seeds','seedBuyback','','quiet'):'')+'</div>')+
       section('Garden Beds','<div class="bb-bed-key" aria-label="Select a garden bed">'+garden.slots.slice(0,plotCount(garden)).map((p,i)=>{
+        if(bedSite(garden,i)===null)return '';
         const done=p&&clock()>=p.ready;
         return btn((p?CROPS[p.seed.crop].icon:'·')+' <span>'+ (i+1)+'</span>','bed',i,
           'bed '+(selection===i?'is-selected ':'')+(done?'ripe':''),'aria-label="Bed '+(i+1)+', '+(p?(done?'ready to harvest':'growing'):'empty')+'" aria-pressed="'+(selection===i)+'"');
       }).join('')+'</div>'+ (ready>1?'<div class="bb-multi">'+btn('Harvest '+ready+' ready beds','harvestReady','','primary')+'</div>':''))+
       (expansion?section('Next Bed',row({art:token('↗','#dbc79c'),title:'Bed '+expansion.count+' · '+esc(expansion.name),
-        sub:'Unlock one plot · Level '+expansion.level,actions:btn(saleLabel(expansion.cost)+' coins','expand','','',
+        sub:'Unlock one bed · Level '+expansion.level,actions:btn(saleLabel(expansion.cost)+' coins','expand',expansion.count-1,'',
           level(garden)<expansion.level?'disabled':'')})):'')+
       section('Garden Goals','<div class="bb-small-actions">'+btn('Breeding Board','tab','breeding')+btn('Milestones','sheet','milestones')+btn('Journal','tab','journal')+'</div>')+
       section('Make it yours',hint(decorating?'Tap a marked spot to place a decoration.':'Add flowers, path lights, a bench, or a rose arch.'),
@@ -693,14 +702,16 @@ export async function mountGarden(host,{store,active,go}) {
     element('quick').innerHTML=phone.matches&&!layoutMode?quickTools():'';
     const badge=element('winter-badge');
     badge.innerHTML=christmasOpen(now)&&!view&&!layoutMode?btn('❄ Christmas','tab','christmas','bb-winter-badge'):'';
-    element('map-note').textContent=layoutMode==='grid'?(editorSource?'Tap a clear square · move '+(editorSource.kind==='bed'?'Bed '+(editorSource.plot+1):pieceSpec(editorSource.piece).name):
+    const placingBed=editorSource?.kind==='newBed';
+    element('map-note').textContent=placingBed?'Place Bed '+(editorSource.plot+1)+' · Tap a highlighted square':layoutMode==='grid'?(editorSource?'Tap a clear square · move '+(editorSource.kind==='bed'?'Bed '+(editorSource.plot+1):pieceSpec(editorSource.piece).name):
       'Design grid · Tap any square'):decorating?'Choose a decoration spot':view?'Visiting '+view.name:
       petOf(g)?petTitle(petOf(g))+' is with you':'Tap a bed or path';
     element('game-foot').innerHTML='<span>v'+GARDEN_VERSION+' · '+gameStatus()+'</span>'+
       '<div>'+(service.mode==='disconnected'?btn('Reconnect','reconnect','','quiet'):'')+
       (!view&&!layoutMode?btn('Barnyard','farmNav','barnyard','quiet')+btn('Fish','farmNav','fishing','quiet')+
         btn('Greenhouse','tab','bench','quiet bb-foot-greenhouse'):'')+(recap&&!view&&!layoutMode?btn('Updates','sheet','recap','quiet'):'')+
-      (layoutMode?(editorSource?btn('Cancel move','cancelGridMove','','quiet'):'')+btn('Done','stopLayout','','primary'):btn('Controls','sheet','help','quiet'))+'</div>';
+      (placingBed?btn('Place later','stopLayout','','quiet')+btn('Choose square','bedSquare',editorSource.plot,'primary'):
+        layoutMode?(editorSource?btn('Cancel move','cancelGridMove','','quiet'):'')+btn('Done','stopLayout','','primary'):btn('Controls','sheet','help','quiet'))+'</div>';
     shell.querySelectorAll('.bb-nav button').forEach(b=>{
       const selected=b.dataset.item===tab;
       if(selected)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');
@@ -798,14 +809,16 @@ export async function mountGarden(host,{store,active,go}) {
     }catch{nextCrew=clock()+18000;}
     finally{crewBusy=false;}
   }
-  function selectPlot(i,unlocked,fromMap=false) {
+  function selectPlot(i,fromMap=false) {
+    const g=view||garden;
+    if(i>=plotCount(g)||bedSite(g,i)===null)return;
     if(!view)tab='garden';
     if(fromMap&&phone.matches)toolsOpen=false;
     selection=i;
     if(!fromMap)map.focusPlot(i);
     render();
-    if(!unlocked||busy||decorating)return;
-    if((view||garden).slots[i])return plotDetails(i);
+    if(busy||decorating)return;
+    if(g.slots[i])return plotDetails(i);
     if(!view)return plantChoices(i);
   }
   function grow(type,plot,detail={}) {
@@ -848,7 +861,8 @@ export async function mountGarden(host,{store,active,go}) {
         '<strong>'+esc(animalTitle(a))+'</strong><span>Generation '+a.generation+' · Grows up in '+timer(a.matureAt)+'</span></div>'+
         genes(a)+btn('View animal','animalCare',a.id,'primary'));
     }
-    if(['moveBed','gridMove','gridStore'].includes(type)){editorSource=null;render();}
+    if(type==='expand')startBedPlacement(r.payload);
+    if(['placeBed','moveBed','gridMove','gridStore'].includes(type)){editorSource=null;render();}
     if(type==='hatch'){
       show('hatch',r.payload.id);
     }
@@ -1077,16 +1091,26 @@ export async function mountGarden(host,{store,active,go}) {
       if(view)return;
       editorSource={kind:'bed',plot:id,site:bedSite(g,id)};render();return;
     }
+    if(kind==='bedSquare'){
+      if(view||bedSite(g,id)!==null)return;
+      const available=freeBedSquares(g,plotCount(g));
+      return newSheet('Place Bed '+(id+1),available.length?
+        '<form class="bb-form" data-form="placeBed" data-item="'+id+'"><label>Open square<select name="site" required>'+
+        available.map(p=>'<option value="'+p.i+'">'+p.label+'</option>').join('')+
+        '</select></label><button class="bb-button primary" type="submit">Place bed</button></form>':
+        hint('Make room by moving or storing a feature in Garden Designer.'));
+    }
     if(kind==='gridTile'){
       if(view||!BED_SITES[id]?.label)return;
       if(editorSource){
         const source=editorSource;
+        if(source.kind==='newBed')return run(()=>service.mutate('placeBed',{plot:source.plot,site:id}),'placeBed',source.plot);
         if(source.kind==='bed')return run(()=>service.mutate('moveBed',{plot:source.plot,site:id,from:source.site}),'moveBed',source.plot);
         return run(()=>service.mutate('gridMove',{from:source,piece:source.piece,site:id}),'gridMove');
       }
       if(gridPieces(g)[id])return featureSheet({kind:'grid',site:id});
-      const occupant=siteOccupant(g,id);
-      if(occupant!==undefined&&occupant<plotCount(g))return show('gridBed',occupant);
+      const occupant=siteOccupant(g,id,plotCount(g));
+      if(occupant!==undefined)return show('gridBed',occupant);
       if(placementConflict(g,plotCount(g),id,'d'))return toast('This square is too close to an existing bed or feature.');
       const line=(piece,spec)=>{
         const qty=storedDecor(g)[stashKey(piece)]??0;
@@ -1377,6 +1401,10 @@ export async function mountGarden(host,{store,active,go}) {
     e.preventDefault();
     const f=new FormData(form),id=form.dataset.item;
     if(form.dataset.form==='gridOpen')return show('gridTile',Number(f.get('site')));
+    if(form.dataset.form==='placeBed'){
+      const plot=Number(id),site=Number(f.get('site'));
+      return run(()=>service.mutate('placeBed',{plot,site}),'placeBed',plot);
+    }
     if(form.dataset.form==='layoutMove'){
       const plot=Number(f.get('plot')), site=Number(f.get('site'));
       return run(()=>service.mutate('moveBed',{plot,site,from:bedSite(garden,plot)}),'moveBed',plot);
@@ -1423,7 +1451,8 @@ export async function mountGarden(host,{store,active,go}) {
       if(sheet?.open)sheet.close();
       layoutMode='grid';toolsOpen=false;render();return;
     }
-    if(event==='gridTile'||event==='incubatorPick')return show(event,Number(id));
+    if(event==='startBedPlacement')return startBedPlacement(Number(id));
+    if(event==='gridTile'||event==='incubatorPick'||event==='bedSquare')return show(event,Number(id));
     if(event==='incubatorAsk'){
       const count=incubatorCount(garden), price=INCUBATOR_PRICES[count];
       if(price===undefined)return;
@@ -1538,7 +1567,7 @@ export async function mountGarden(host,{store,active,go}) {
       return;
     }
     if(event==='sheet')return show(id);
-    if(event==='bed')return selectPlot(Number(id),Number(id)<plotCount(view||garden));
+    if(event==='bed')return selectPlot(Number(id));
     if(event==='seedGroup')return show('seeds',id);
     if(event==='listSeed'||event==='listPet')return show('listing',{kind:event==='listSeed'?'seed':'pet',item:id});
     if(event==='marketFilter'){marketFilter=id;render();return;}
@@ -1587,7 +1616,7 @@ export async function mountGarden(host,{store,active,go}) {
       confirmBuy:['buy',{crop:id,qty:Number(b.dataset.qty)}],confirmClear:['clear',{plot:Number(id),expectedPlant:b.dataset.plant}],
       placeDecor:['decorate',{slot:decorSlot,decor:id==='clear'?null:id}],fill:['order',{order:id}],
       enterFair:['fair',{contest:Number(b.dataset.contest),crop:id}],
-      breedingLesson:['breedingLesson',{task:id}],holdCrop:['holdCrop',{plot:Number(id)}],milestone:['milestone',{task:id}],compost:['compost',{plot:Number(id)}],expand:['expand'],harvestReady:['harvestReady'],sellAll:['sellAll'],
+      breedingLesson:['breedingLesson',{task:id}],holdCrop:['holdCrop',{plot:Number(id)}],milestone:['milestone',{task:id}],compost:['compost',{plot:Number(id)}],expand:['expand',{expectedPlot:Number(id)}],harvestReady:['harvestReady'],sellAll:['sellAll'],
       sell:['sell',{crop:id}],display:['display',{crop:id}],undisplay:['undisplay',{crop:id}],
       incubate:['incubate',{egg:id,slot:b.dataset.slot===undefined?undefined:Number(b.dataset.slot)}],buyEgg:['buyEgg',{egg:id}],hatch:['hatch',{slot:Number(id),expectedEgg:b.dataset.egg}],equip:['equip',{pet:id}],
       letPetOut:['movePet',{pet:id,out:true}],storePet:['movePet',{pet:id,out:false}],releasePet:['releasePet',{pet:id}]

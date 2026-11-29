@@ -28,9 +28,14 @@ export const BUILD_GRID=Array.from({length:108},(_,n)=>{
   .map((p,i)=>({...p,i:starterSites.length+i,label:String.fromCharCode(65+p.col)+(p.row+1)}));
 export const BED_SITES=[...starterSites.map(([x,y],i)=>({x,y,i})),...BUILD_GRID];
 export const PLOTS=BED_SITES.slice(0,24);
-export const bedSite=(g,i)=>g.decor?.bedSites?.[i]??i;
-export const layoutBeds=(g,limit)=>PLOTS.slice(0,limit).map(({i})=>({...BED_SITES[bedSite(g,i)],i}));
-export const siteOccupant=(g,i)=>PLOTS.find(p=>bedSite(g,p.i)===i)?.i;
+export const bedSite=(g,i)=>g.decor?.bedSites?.[i]===undefined?i:g.decor.bedSites[i];
+export const setBedSite=(g,plot,site)=>{g.decor.bedSites=PLOTS.map(({i})=>i===plot?site:bedSite(g,i));};
+export const layoutBeds=(g,limit)=>PLOTS.slice(0,limit).flatMap(({i})=>{
+  const site=BED_SITES[bedSite(g,i)];
+  return site?[{...site,i}]:[];
+});
+export const siteOccupant=(g,site,limit)=>PLOTS.slice(0,limit).find(({i})=>bedSite(g,i)===site)?.i;
+export const unplacedBeds=(g,limit)=>PLOTS.slice(0,limit).filter(({i})=>bedSite(g,i)===null).map(({i})=>i);
 export const specimens=g=>g.decor?.specimens??{};
 export const gardenPaths=g=>g.decor?.paths??{};
 export const gridPieces=g=>g.decor?.grid??{};
@@ -53,13 +58,7 @@ export function placementConflict(g,plots,site,type,{plot,from}={}){
   if(DECOR_SPOTS.some(p=>!(from?.kind==='decor'&&p.i===from.site)&&g.decor[p.i]&&near(point,p,bed?46:33,bed?37:29)))return true;
   return PATH_SPOTS.some(p=>!(from?.kind==='path'&&p.i===from.site)&&gardenPaths(g)[p.i]&&near(point,p,bed?39:16,bed?31:16));
 }
-export function openBedSite(g,plot,site){
-  if(!placementConflict(g,plot,site,'bed'))return site;
-  const started=BED_SITES[site];
-  const available=BED_SITES.filter(p=>siteOccupant(g,p.i)===undefined&&!placementConflict(g,plot,p.i,'bed'));
-  available.sort((a,b)=>Math.hypot(a.x-started.x,a.y-started.y)-Math.hypot(b.x-started.x,b.y-started.y));
-  return available[0]?.i;
-}
+export const freeBedSquares=(g,limit)=>BUILD_GRID.filter(({i})=>!placementConflict(g,limit,i,'bed'));
 export function removePiece(g,from){
   if(from.kind==='grid')delete g.decor.grid[from.site];
   else if(from.kind==='decor')delete g.decor[from.site];
