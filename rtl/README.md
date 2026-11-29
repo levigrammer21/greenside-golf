@@ -30,6 +30,12 @@ The three Netlify functions are `rtl-api`, `rtl-scheduler` and `rtl-worker-backg
 - Regular-season tiebreakers are win percentage, considered among equal records. Head-to-head is the tied teams’ win totals against each other if they all met. If the tie group is incomplete, head-to-head is omitted. Next comes average opponent win percentage, point differential limited to ±21 per game and franchise ID ascending.
 - Market fees round up to the nearest whole dollar. Founding players can be sold after three completed sessions. Players in training or listed on the market cannot take the field. If depth does not cover a role, the simulator rates available out-of-position players, then uses replacement-level emergency participants.
 
+## Recruiting
+
+- The pack shop charges franchise cash for three cards. A club may buy a pack from its current league or any lower league. Every card uses the existing rarity table for the pack’s league.
+- Each completed league gets its own pool of unique prospects from the same rarity table. All three rounds follow final placement, with the champion picking first every round. A promoted or relegated club drafts in the league it just finished.
+- Human clubs get up to 20 minutes per turn. The draft closes Monday at 7 p.m. Central. When time expires, the worker picks the highest available prospect in the manager’s saved queue, or the highest-rated prospect remaining. NPC selections take prospects off the board immediately. Human selections go to the reserve collection.
+
 ## Validation
 
 ```bash

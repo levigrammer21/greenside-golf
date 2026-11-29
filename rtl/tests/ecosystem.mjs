@@ -26,6 +26,8 @@ repo.transaction=fn=>originalTransact(tx=>fn({
 }));
 async function improve(id,index,week){
   const team=await api.team(id),pack=await repo.get('packs/'+week+'_'+id);
+  const board=await api.draft(id);
+  for(const pick of board?.picks.filter(p=>p.club===id)||[])cards[identity(pick.player).tier]++;
   if(pack){
     for(const p of pack.cards)cards[identity(p).tier]++;
     await api.manage(id,'reveal',{id:pack.id,all:true},week+'-reveal-'+id);
@@ -87,6 +89,8 @@ for(let w=0;w<weeks;w++){
   for(const row of transfers){marketSales++;price+=row.price;}
   npcTraining+=(await repo.query('ledger',[['at','==',weekSlots(week)[6]],['kind','==','NPC training']],[],10000)).length;
   npcRecruits+=(await repo.query('ledger',[['at','==',weekSlots(week)[6]],['kind','==','NPC recruiting']],[],10000)).length;
+  clock.now=weekSlots(week)[6]+5*3600000;
+  await api.advanceDrafts(clock.now);
   for(let i=0;i<size;i++)await improve(humans[i],i,week);
   const npc=teams.filter(t=>t.npc),hs=npc.filter(t=>t.level===0);
   const beginner=hs.filter(t=>t.ratings.overall<=58).length;

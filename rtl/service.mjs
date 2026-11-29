@@ -1,8 +1,10 @@
 import {createHmac, randomUUID} from 'node:crypto';
-import {attributes, identity, combinedStats, copyRating, values, random, fromTier, clamp} from './catalog.mjs';
+import {attributes, identity, combinedStats, copyRating, values, random, fromTier, rollPlayer, clamp} from './catalog.mjs';
 import {available, DEFAULT_PLAN, roles, roleLabels, starterConflict, recommended, repairDepth, roleRating, unitRatings, gameInput, simulateGame} from './engine.mjs';
 import {centralDay, centralTime, dayOffset, weekKey, weekSlots, leagues, regularSchedule, standings, nextBracket, placements,
-  npcTeam, makeFranchise, trainingTerms, duration, upgradeCost, rewardPack, npcPlan, payouts} from './league.mjs';
+  npcTeam, makeFranchise, trainingTerms, duration, upgradeCost, npcPlan, payouts} from './league.mjs';
+import {gameStakes,kickoffAbsences,matchupNotes} from './gameday.mjs';
+import {createDraft,draftTurnFor,draftTurn,draftView,draftQueueLimit,packPrices} from './draft.mjs';
 
 export class GameError extends Error {
   constructor(code,message){super(message);this.code=code;}
@@ -15,6 +17,8 @@ const FRANCHISE_PAGE=150;
 const teamPath=id=>'franchises/'+id;
 const reservePath=id=>'players/'+id;
 const schedulePath=id=>'fixtures/'+id;
+const rivalPath=(team,opponent)=>'rivalries/'+idFor(team,opponent);
+const draftPath=id=>'drafts/'+id;
 const recruitingGroups=[['QB','RB','WR','TE'],['OT','OG','C'],['DE','DT','LB'],['CB','FS','SS']];
 const packView=({cards,...pack})=>({...pack,size:cards.length});
 const publicTeam=({id,name,city,logo,npc,level,colors,abbreviation,ratings,coach,management})=>({id,name,city,logo,npc,level,colors,abbreviation,ratings,...(npc?{coach,management}:{})});
@@ -30,6 +34,8 @@ const cleanPlan=p=>Object.fromEntries(Object.keys(DEFAULT_PLAN).map(k=>{
   requireGame(Number.isInteger(p?.[k])&&p[k]>=0&&p[k]<=100,'A coaching preference is out of range.','invalid-argument');
   return [k,p[k]];
 }));
+const starterMap=chart=>Object.fromEntries(Object.entries(chart).map(([role,[starter]])=>[role,starter]));
+const roleConflictMessage=(role,other)=>(roleLabels[role]||role)+' and '+(roleLabels[other]||other)+' can share the field. Choose a different starter for one of those roles.';
 function cleanDepth(t,depth) {
   requireGame(depth&&typeof depth==='object'&&!Array.isArray(depth),'Choose a valid depth chart.','invalid-argument');
   const owned=new Set(t.active.map(c=>c.id));
@@ -38,12 +44,19 @@ function cleanDepth(t,depth) {
     requireGame(Array.isArray(ids)&&ids.length<=9&&new Set(ids).size===ids.length&&ids.every((id,i)=>owned.has(id)||(i===0&&id===null)),'A depth-chart player is unavailable.');
     return [role,ids];
   }));
-  const starters=Object.fromEntries(Object.entries(chart).map(([role,[starter]])=>[role,starter]));
+  const starters=starterMap(chart);
   for(const [role,starter] of Object.entries(starters)){
     const other=starterConflict(starters,role,starter);
-    if(other)throw new GameError('failed-precondition',(roleLabels[role]||role)+' and '+(roleLabels[other]||other)+' can share the field. Choose a different starter for one of those roles.');
+    if(other)throw new GameError('failed-precondition',roleConflictMessage(role,other));
   }
   return chart;
+}
+function assignStarter(team,copy,role){
+  requireGame(Object.hasOwn(roles,role),'Choose a valid role.','invalid-argument');
+  requireGame(!copy.training,'Finish training before assigning this player.');
+  const chart=team.depth, other=starterConflict(starterMap(chart),role,copy.id);
+  requireGame(!other,other?roleConflictMessage(role,other):'');
+  chart[role]=[copy.id,...(chart[role]||[]).filter(id=>id&&id!==copy.id)].slice(0,9);
 }
 function replaceActive(team,copy) {
   team.active=team.active.map(p=>p.id===copy.id?copy:p);
@@ -58,8 +71,8 @@ function transactionEntry(tx,team,delta,kind,key,at,detail=''){
   tx.set('ledger/'+id,{id,owner:team.id,at,delta,kind,detail,balance:team.balance});
 }
 function playerView(p){return {...p,...(p.training&&p.training.end<=Date.now()?{ready:true}:{})};}
-function awardReserve(tx,team,id,player,at,source){
-  tx.set(reservePath(id),{id,player,owner:team.id,active:false,skills:{},trained:0,training:null,acquiredAt:at,source});
+function awardReserve(tx,owner,id,player,at,source){
+  tx.set(reservePath(id),{id,player,owner,active:false,skills:{},trained:0,training:null,acquiredAt:at,source});
 }
 function addStats(dest,source) {
   const results={...dest};
@@ -127,25 +140,47 @@ export class LeagueService {
       this.repo.query('players',[['owner','==',id]],[['id','asc']],RESERVED_LIMIT),
       this.repo.get('allowances/'+id)
     ]);
+    const packNext=packs.length===40?packs.at(-1).season:null;
     const season=stand?.week||null;
     const row=season?await this.repo.get('standings/'+season+'_'+team.level):null;
     const ids=new Set([...upcoming,...recent].flatMap(f=>f.participants));
     const loaded=new Set([...team.active,...reserve].map(copy=>copy.id));
     const unlistedTraining=(team.trainingIds||[]).filter(id=>!loaded.has(id));
-    const [opponents,extraTraining,welcome]=await Promise.all([
+    const next=upcoming[0], rivalId=next?.participants.find(opponent=>opponent!==id);
+    const [opponents,extraTraining,welcome,rivalry,launch]=await Promise.all([
       Promise.all([...ids].map(opponent=>this.team(opponent))),
       Promise.all(unlistedTraining.map(id=>this.repo.get(reservePath(id)))),
-      team.welcomePackId&&!packs.some(p=>p.id===team.welcomePackId)?this.repo.get('packs/'+team.welcomePackId):null
+      team.welcomePackId&&!packs.some(p=>p.id===team.welcomePackId)?this.repo.get('packs/'+team.welcomePackId):null,
+      rivalId?this.repo.get(rivalPath(id,rivalId)):null,
+      !next&&!season?this.repo.get('control/launch'):null
     ]);
     if(welcome)packs.push(welcome);
     const lineup={...team,depth:repairDepth(team.depth,team.active)};
     if(team.exhibitionDepth)lineup.exhibitionDepth=repairDepth(team.exhibitionDepth,team.active);
-    return {team:lineup,season,seasonNumber:stand?.number||0,standing:row?.rows.find(r=>r.id===id)||null,upcoming,recent,reserve:reserve.map(playerView),
+    const standing=row?.rows.find(r=>r.id===id)||null;
+    const rival=opponents.find(opponent=>opponent?.id===rivalId);
+    const nextWeek=season?dayOffset(season,7):launch?.week;
+    const previous=recent[0];
+    const awaitingPairing=!next&&standing&&stand&&!stand.complete&&(
+      standing.wins+standing.losses<4||previous?.season===season&&previous.bracket==='regular'&&(standing.seed<=8||team.level>0)||
+      previous?.season===season&&previous.bracket==='title'&&previous.winner===id&&previous.round<6);
+    const gameWeek=next?{
+      ...matchupNotes(rival?.recentTendencies), absences:kickoffAbsences(lineup,next.scheduled),
+      stakes:gameStakes(next,next.season===season?standing:null,row?.rows.find(r=>r.seed===8)),
+      rivalry:rivalry&&{games:rivalry.games,wins:rivalry.wins,losses:rivalry.losses,lastGame:rivalry.lastGame,
+        lastPlayoffLoss:rivalry.lastPlayoffLoss}
+    }:{nextSeason:!awaitingPairing&&nextWeek?weekSlots(nextWeek)[0]:null,awaitingPairing:!!awaitingPairing};
+    return {team:lineup,season,seasonNumber:stand?.number||0,standing,gameWeek,upcoming,recent,reserve:reserve.map(playerView),
       reserveNext:reserve.length===RESERVED_LIMIT?reserve.at(-1).id:null,
-      packs:packs.map(packView), extraTraining:extraTraining.filter(copy=>copy?.owner===id&&copy.training).map(playerView),
+      packs:packs.map(packView),packNext, extraTraining:extraTraining.filter(copy=>copy?.owner===id&&copy.training).map(playerView),
       dailyRecruit:{pack:team.dailyRecruit?.day===day?team.dailyRecruit:null,resetsAt:centralTime(dayOffset(day,1),0)},
       exhibition:exhibition?.day===day?exhibition.used:0,serverTime:at,
       opponents:opponents.filter(Boolean).map(publicTeam)};
+  }
+  async packs(uid,after){
+    requireGame(typeof after==='string'&&after.length<=250,'Invalid pack page.','invalid-argument');
+    const rows=await this.repo.query('packs',[['owner','==',uid]],[['season','desc']],40,[after]);
+    return {rows:rows.map(packView),next:rows.length===40?rows.at(-1).season:null};
   }
   async roster(id,after=null){
     requireGame(!after||idValid(after),'Invalid reserve page.');
@@ -208,6 +243,29 @@ export class LeagueService {
         delete team.presets[p.name];
       } else if(mode==='depth'){
         team[p.exhibition?'exhibitionDepth':'depth']=p.auto?recommended(team.active,p.auto==='scheme'):cleanDepth(team,p.depth);
+      } else if(mode==='recruitingNeeds'){
+        requireGame(Array.isArray(p.roles)&&p.roles.length<=3&&new Set(p.roles).size===p.roles.length&&p.roles.every(role=>Object.hasOwn(roles,role)),'Choose up to three different recruiting roles.','invalid-argument');
+        team.recruitingNeeds=p.roles;
+      } else if(mode==='assignRole'){
+        const copy=team.active.find(c=>c.id===p.id);
+        requireGame(copy,'Activate this player before assigning a role.');
+        team.depth=repairDepth(team.depth,team.active);
+        assignStarter(team,copy,p.role);
+      } else if(mode==='retireNumber'){
+        const copy=await this.obtain(tx,team,p.id), number=p.number;
+        requireGame(Number.isInteger(number)&&number>=0&&number<=99,'Choose a number from 0 to 99.');
+        requireGame(at-copy.acquiredAt>=14*86400000,'A player needs at least 14 days with the club.');
+        const honors=team.retiredNumbers||[];
+        requireGame(!honors.some(h=>h.number===number||h.player===copy.player),'That number or player is already honored.');
+        let snaps=0;
+        for(let after=null;snaps<200;){
+          const boards=await tx.query('leaderBoards',[['owner','==',uid],['period','==','all-time']],[['id','asc']],50,after);
+          for(const board of boards)snaps+=board.players?.[copy.id]?.stats.snaps||0;
+          if(boards.length<50)break;
+          after=[boards.at(-1).id];
+        }
+        requireGame(snaps>=200,'A player needs 200 official snaps for this club.');
+        team.retiredNumbers=[...honors,{number,player:copy.player,at}];
       } else if(mode==='upgrade'){
         const cost=upgradeCost(team.facility);
         requireGame(cost,'The facility is fully upgraded.');
@@ -236,6 +294,7 @@ export class LeagueService {
         }
         team.depth=repairDepth(team.depth,team.active);
         if(team.exhibitionDepth)team.exhibitionDepth=repairDepth(team.exhibitionDepth,team.active);
+        if(mode==='activate'&&p.role)assignStarter(team,copy,p.role);
         updateRatings(team);
       } else if(mode==='train'){
         const copy=await this.obtain(tx,team,p.id);
@@ -274,6 +333,20 @@ export class LeagueService {
         }
       } else if(mode==='buy'){
         await this.buyTx(tx,team,p.id,at,nonce);
+      } else if(mode==='buyPack'){
+        const level=p.level;
+        requireGame(Number.isInteger(level)&&level>=0&&level<=4,'Choose a league pack.','invalid-argument');
+        requireGame(level<=team.level,'Reach this league before buying its packs.');
+        const id=idFor(uid,'purchase_'+nonce), rng=random(this.seed(id));
+        const cards=Array.from({length:3},()=>rollPlayer(rng,level));
+        const pack={id,owner:uid,kind:'purchase',level,purchasedAt:at,season:new Date(at).toISOString()+':'+nonce,
+          size:cards.length,cards,revealed:[],claimed:false};
+        transactionEntry(tx,team,-packPrices[level],'Pack purchase',nonce,at,leagues[level]);
+        tx.set('packs/'+id,pack);
+        tx.set(teamPath(uid),team);
+        const result=packView(pack);
+        tx.set(receipt,{id:idFor(uid,nonce),at,result});
+        return result;
       } else if(mode==='dailyRecruit'){
         const day=centralDay(at), latest=team.dailyRecruit;
         if(latest?.day===day)return latest;
@@ -284,7 +357,7 @@ export class LeagueService {
           (await tx.query('players',[['owner','==',uid],['player','==',player]],[],1)).length>0;
         const result={id,kind:'daily',day,level:0,size:1,revealed:[{index:0,player,id:copyId,duplicate}],claimed:true};
         team.dailyRecruit=result;
-        awardReserve(tx,team,copyId,player,at,'Daily recruit');
+        awardReserve(tx,team.id,copyId,player,at,'Daily recruit');
         tx.set(teamPath(uid),team);
         tx.set(receipt,{id:idFor(uid,nonce),at,result});
         return result;
@@ -303,7 +376,8 @@ export class LeagueService {
           const prior=seen.has(player)||(await tx.query('players',[['owner','==',uid],['player','==',player]],[],1)).length>0;
           const copyId=pack.id+'_'+i;
           pack.revealed.push({index:i,player,id:copyId,duplicate:prior});
-          awardReserve(tx,team,copyId,player,at,pack.kind==='welcome'?'Welcome pack':'Season '+pack.season+' reward');
+          const source=pack.kind==='welcome'?'Welcome pack':pack.kind==='purchase'?leagues[pack.level]+' pack':'Season '+pack.season+' reward';
+          awardReserve(tx,team.id,copyId,player,at,source);
           seen.add(player);
         }
         pack.claimed=pack.revealed.length===pack.cards.length;
@@ -446,6 +520,8 @@ export class LeagueService {
     const official=mode==='official';
     const record=official?'record':'exhibitionRecord';
     team[record] ||= {wins:0,losses:0};
+    const won=game.winner===side;
+    if(official&&won&&!team.record.wins)team.firstWin={id:game.id,at};
     team[record][game.winner===side?'wins':'losses']++;
     if(official){
       for(const copy of team.active){
@@ -480,11 +556,11 @@ export class LeagueService {
       tx.set(path,{id:path.split('/')[1],owner:id,level:game.level,period,players:leagueStats[i]});
     }
     if(official){
-      const rival=game.teams[1-side], key=idFor(id,rival.id), prev=await tx.get('rivalries/'+key);
-      const win=game.winner===side;
-      tx.set('rivalries/'+key,{id:key,owner:id,rival:rival.id,name:rival.city+' '+rival.name,games:(prev?.games||0)+1,
-        wins:(prev?.wins||0)+Number(win),losses:(prev?.losses||0)+Number(!win),lastGame:game.id});
-      transactionEntry(tx,team,payouts[game.level][win?0:1],'Official game',game.id,at);
+      const rival=game.teams[1-side], key=idFor(id,rival.id), path=rivalPath(id,rival.id), prev=await tx.get(path);
+      const lastPlayoffLoss=!won&&game.bracket==='title'?{id:game.id,week:game.season}:prev?.lastPlayoffLoss;
+      tx.set(path,{id:key,owner:id,rival:rival.id,name:rival.city+' '+rival.name,games:(prev?.games||0)+1,
+        wins:(prev?.wins||0)+Number(won),losses:(prev?.losses||0)+Number(!won),lastGame:game.id,lastPlayoffLoss});
+      transactionEntry(tx,team,payouts[game.level][won?0:1],'Official game',game.id,at);
     }
     tx.set(teamPath(id),team);
   }
@@ -508,7 +584,7 @@ export class LeagueService {
     await this.repo.transaction(async tx=>{
       const current=await tx.get(schedulePath(fixture.id));
       if(current.status==='final')return;
-      result.id=fixture.id;result.season=fixture.season;result.level=fixture.level;
+      result.id=fixture.id;result.season=fixture.season;result.level=fixture.level;result.bracket=fixture.bracket;
       this.writeReport(tx,result,{type:'official',at,participants:fixture.participants,bracket:fixture.bracket});
       tx.set(schedulePath(fixture.id),{...current,status:'final',score:result.score,winner:result.teams[result.winner].id});
       await this.matchStats(fixture.home,'official',result,at,tx);
@@ -555,49 +631,143 @@ export class LeagueService {
     const states=await Promise.all(leagues.map((_,i)=>this.repo.get('seasonLeagues/'+week+'_'+i)));
     if(!states.every(s=>s?.complete))return;
     const results=states.flatMap(s=>s.placements);
+    const orders=Array.from({length:5},()=>[]);
     // Movements use an atomic membership epoch. Reward processing uses one transaction per team.
     for(const place of results){
-      await this.repo.transaction(async tx=>{
+      const club=await this.repo.transaction(async tx=>{
         const key=idFor(week,place.id), marker='outcomes/'+key;
-        if(await tx.get(marker))return;
+        const previous=await tx.get(marker);
+        if(previous?.draftClub)return previous.draftClub;
         const t=await tx.get(teamPath(place.id));
-        const pack=rewardPack(week,place,this.salt);
-        tx.set(marker,{...place,id:key,owner:t.id,week,npc:t.npc,at});
-        if(!t.npc)tx.set('packs/'+key,{...pack,owner:t.id,size:pack.cards.length});
-        else await this.npcReward(tx,t,pack,at);
-                tx.set(teamPath(t.id),t);
+        const draftClub={id:t.id,npc:t.npc,name:t.city+' '+t.name,place:place.place};
+        if(previous){
+          tx.set(marker,{...previous,draftClub});
+          if(!t.npc){t.latestDraft=week+'_'+place.level;tx.set(teamPath(t.id),t);}
+          return draftClub;
+        }
+        tx.set(marker,{...place,id:key,owner:t.id,week,npc:t.npc,at,draftClub});
+        if(!t.npc){
+          t.latestDraft=week+'_'+place.level;
+          if(place.place===1&&!t.firstTitle)t.firstTitle={week,level:place.level};
+          if(place.next>place.level&&!t.firstPromotion)t.firstPromotion={week,level:place.next};
+        }else await this.npcOffseason(tx,t,week,at);
+        tx.set(teamPath(t.id),t);
+        return draftClub;
+      });
+      orders[place.level].push(club);
+    }
+    const draftIds=orders.flatMap((order,level)=>order.length?[week+'_'+level]:[]);
+    const closesAt=weekSlots(dayOffset(week,7))[0]-3600000;
+    for(const [level,order] of orders.entries()){
+      if(!order.length)continue;
+      const id=week+'_'+level;
+      await this.repo.transaction(async tx=>{
+        if(await tx.get(draftPath(id)))return;
+        const board=createDraft(id,week,level,order.sort((a,b)=>a.place-b.place),this.now(),closesAt,this.seed('draft:'+id));
+        tx.set(draftPath(id),board);
       });
     }
     const upper=results.filter(p=>p.level!==p.next);
     await this.repo.transaction(async tx=>{
       const current=await tx.get('control/season');
       if(current?.week!==week||current.complete)return;
+      const queued=await tx.get('control/activeDrafts');
       for(const row of upper){
         const team=await tx.get(teamPath(row.id));
         team.level=row.next;
         tx.set(teamPath(team.id),team);
       }
       tx.set('control/season',{...current,complete:true,endedAt:at});
+      tx.set('control/activeDrafts',{ids:[...new Set([...(queued?.ids||[]),...draftIds])]});
     });
   }
-  async npcReward(tx,t,pack,at){
-    const rng=random(this.seed('npc:'+pack.id));
-    const retention=t.management==='Talent developer'?.65:t.management==='Rebuilder'?.27:.44;
+  progressDraft(tx,board,at,manual=null){
+    const open=new Set(board.pool), initially=board.picks.length;
+    for(const pick of board.picks)open.delete(pick.player);
+    for(let step=0;step<100;step++){
+      const club=draftTurnFor(board);
+      if(!club)break;
+      const choosing=step===0&&manual!==null;
+      if(!choosing&&!club.npc&&at<board.turnUntil)break;
+      const index=board.picks.length;
+      const queued=board.queues[club.id]?.find(player=>open.has(player));
+      const fallback=club.npc?[...open].slice(0,8):[[...open][0]];
+      const player=choosing?manual:queued??fallback[Math.floor(random(this.seed(board.id+':'+index))()*fallback.length)];
+      const pickedAt=choosing?at:club.npc?board.turnSince:board.turnUntil;
+      const copy=club.npc?null:'draft_'+board.id+'_'+index;
+      const kind=choosing?'manual':club.npc?'npc':queued!==undefined?'queue':'auto';
+      board.picks.push({club:club.id,player,kind,copy,at:pickedAt});
+      open.delete(player);
+      if(copy)awardReserve(tx,club.id,copy,player,pickedAt,leagues[board.level]+' draft · '+board.week);
+      board.turnSince=pickedAt;
+      board.turnUntil=Math.min(pickedAt+draftTurn,board.closesAt);
+    }
+    if(board.picks.length!==initially)tx.set(draftPath(board.id),board);
+    return board;
+  }
+  async advanceDraft(id,at){
+    const board=await this.repo.get(draftPath(id));
+    const club=board&&draftTurnFor(board);
+    if(!club||!club.npc&&at<board.turnUntil)return board;
+    return this.repo.transaction(async tx=>this.progressDraft(tx,await tx.get(draftPath(id)),at));
+  }
+  async managerDraft(uid){
+    const team=await this.team(uid);
+    return team&&!team.npc?team.latestDraft:null;
+  }
+  async draft(uid){
+    const id=await this.managerDraft(uid);
+    const board=id&&await this.advanceDraft(id,this.now());
+    return board?draftView(board,uid):null;
+  }
+  async draftQueue(uid,{players,board:asked}){
+    const id=await this.managerDraft(uid);
+    requireGame(id&&id===asked,'This draft board is no longer current.');
+    requireGame(Array.isArray(players)&&players.length<=draftQueueLimit&&new Set(players).size===players.length&&players.every(Number.isInteger),
+      'Save up to '+draftQueueLimit+' different players in your draft queue.','invalid-argument');
+    return this.repo.transaction(async tx=>{
+      const board=await tx.get(draftPath(id));
+      requireGame(board&&draftTurnFor(board)&&this.now()<board.closesAt,'This draft is complete.');
+      const remaining=draftView(board,uid).open;
+      requireGame(players.every(player=>remaining.includes(player)),'A player on your list was already picked. Refresh the board.');
+      board.queues[uid]=players;
+      tx.set(draftPath(id),board);
+      return draftView(board,uid);
+    });
+  }
+  async draftPick(uid,{board:asked,turn,player}){
+    requireGame(Number.isInteger(player)&&Number.isInteger(turn)&&turn>=0,'Choose a player from the draft board.','invalid-argument');
+    const id=await this.managerDraft(uid);
+    requireGame(id&&id===asked,'This draft board is no longer current.');
+    const at=this.now();
+    await this.advanceDraft(id,at);
+    return this.repo.transaction(async tx=>{
+      const board=await tx.get(draftPath(id));
+      const previous=board?.picks[turn];
+      if(previous?.club===uid&&previous.player===player)return draftView(board,uid);
+      requireGame(board&&board.picks.length===turn&&draftTurnFor(board)?.id===uid&&at<board.turnUntil,
+        'That pick is no longer on your clock. Refresh the draft board.');
+      requireGame(board.pool.includes(player)&&!board.picks.some(p=>p.player===player),'That player has already been picked.');
+      return draftView(this.progressDraft(tx,board,at,player),uid);
+    });
+  }
+  async advanceDrafts(at){
+    const pending=(await this.repo.get('control/activeDrafts'))?.ids||[];
+    if(!pending.length)return;
+    const completed=[];
+    for(const id of pending){
+      const board=await this.advanceDraft(id,at);
+      if(!board||!draftTurnFor(board))completed.push(id);
+    }
+    if(completed.length)await this.repo.transaction(async tx=>{
+      const current=await tx.get('control/activeDrafts');
+      tx.set('control/activeDrafts',{ids:(current?.ids||[]).filter(id=>!completed.includes(id))});
+    });
+  }
+  async npcOffseason(tx,t,week,at){
+    const rng=random(this.seed('npc:'+week+'_'+t.id));
     const activeIds=new Set(t.active.map(p=>p.player));
     let changed=false;
-    for(const [i,player] of pack.cards.entries()){
-      const prospect={id:pack.id+'_'+i,player,owner:t.id,active:false,skills:{},trained:0,training:null,acquiredAt:at,source:'Season '+pack.season+' reward'};
-      const base=identity(player);
-      const weakest=t.active.filter(c=>identity(c.player).position===base.position&&!c.training).sort((a,b)=>copyRating(a)-copyRating(b))[0];
-      if(!activeIds.has(player)&&weakest&&copyRating(prospect)>copyRating(weakest)+3&&rng()<retention){
-        activeIds.delete(weakest.player);activeIds.add(player);
-        t.active=t.active.map(c=>c.id===weakest.id?{...prospect,active:true}:c);
-        this.list(tx,t,{...weakest,active:false},Math.max(values[identity(weakest.player).tier],copyRating(weakest)**2/4|0),weakest.id+'_'+pack.season,at);
-        changed=true;
-      }else if(base.tier>=1||rng()<.12){
-        this.list(tx,t,prospect,values[base.tier]*2+base.overall*4,prospect.id+'_npc',at);
-      }else transactionEntry(tx,t,values[base.tier],'NPC surplus',prospect.id,at,base.name);
-    }
     const turnover=.55+(t.management==='Rebuilder'?.2:0);
     if(rng()<turnover){
       const candidate=t.active.filter(c=>!c.training&&at-c.acquiredAt>21*86400000).sort((a,b)=>(b.acquiredAt===a.acquiredAt?0:a.acquiredAt-b.acquiredAt)||copyRating(b)-copyRating(a))[Math.floor(rng()*10)];
@@ -611,12 +781,12 @@ export class LeagueService {
           if(!activeIds.has(roll)&&value.position===position){player=roll;break;}
         }
         if(player!==null){
-          const prospect={id:t.id+'_scout_'+pack.season,player,owner:t.id,active:true,skills:{},trained:0,training:null,acquiredAt:at,source:'NPC recruiting'};
+          const prospect={id:t.id+'_scout_'+week,player,owner:t.id,active:true,skills:{},trained:0,training:null,acquiredAt:at,source:'NPC recruiting'};
           const fee=values[identity(player).tier];
           if(t.balance>=fee){
             transactionEntry(tx,t,-fee,'NPC recruiting',prospect.id,at);
             t.active=t.active.map(c=>c.id===candidate.id?prospect:c);
-            this.list(tx,t,{...candidate,active:false},values[identity(candidate.player).tier]*2+copyRating(candidate)*6,candidate.id+'_turn_'+pack.season,at);
+            this.list(tx,t,{...candidate,active:false},values[identity(candidate.player).tier]*2+copyRating(candidate)*6,candidate.id+'_turn_'+week,at);
             changed=true;
           }
         }
@@ -632,7 +802,7 @@ export class LeagueService {
         const training={id:copy.id,owner:t.id,attribute,start:at,end:at+terms.hours*3600000,cost:terms.cost};
         copy.training=training;t.trainingIds.push(copy.id);
         tx.set('training/'+copy.id,training);
-        transactionEntry(tx,t,-terms.cost,'NPC training',pack.id+'_training',at);
+        transactionEntry(tx,t,-terms.cost,'NPC training',week+'_training',at);
       }
     }
   }
@@ -673,6 +843,7 @@ export class LeagueService {
     });
     if(!claimed)return {status:'busy'};
     try{
+      await this.advanceDrafts(at);
       let control=await this.repo.get('control/season');
       if(!control){
         const currentWeek=weekKey(at);
@@ -705,7 +876,7 @@ export class LeagueService {
           if(round===6){
             await this.repo.transaction(async tx=>tx.set('control/barrier',{until:this.now()+450000,done:false}));
             const rollover=await this.repo.get('control/season');
-            if(!rollover.complete)await this.transition(week,kickoff);
+            if(!rollover.complete){await this.transition(week,kickoff);await this.advanceDrafts(at);}
             await this.npcMarket(week,kickoff);
             await this.repo.transaction(async tx=>tx.set('control/barrier',{until:0,done:true}));
           }
@@ -854,7 +1025,7 @@ export class LeagueService {
     requireGame(Number.isInteger(level)&&level>=0&&level<5,'Choose a league.');
     const control=await this.repo.get('control/season');
     const selected=week||control?.week;
-    if(!selected)return {level,week:null,fixtures:[],rows:[],teams:[]};
+    if(!selected)return {level,week:null,fixtures:[],rows:[],teams:[],history:[],placements:[]};
     requireGame(/^\d{4}-\d\d-\d\d$/.test(selected),'Choose a season.');
     const [board,state,games,history]=await Promise.all([
       this.repo.get('standings/'+selected+'_'+level),this.repo.get('seasonLeagues/'+selected+'_'+level),
