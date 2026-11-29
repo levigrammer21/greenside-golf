@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {amounts,attributes,catalogSize,copyRating,identity,initialRoster,overall,packOdds,packSize} from '../catalog.mjs';
-import {available, gameInput, simulateGame, summarize} from '../engine.mjs';
+import {available, depthUnits, gameInput, recommended, roles, simulateGame, summarize} from '../engine.mjs';
 import {centralDay,centralTime,dayOffset,weekKey,weekSlots,npcTeam,regularSchedule,standings} from '../league.mjs';
 import {MemoryRepository} from '../repository.mjs';
 import {LeagueService} from '../service.mjs';
@@ -62,6 +62,43 @@ test('Founding roster is balanced, unique, repeatable and limited to 53 active c
   assert(v.team.ratings.overall>=53&&v.team.ratings.overall<=57);
   assert.deepEqual(await api.manage('one','create',profile(),'one-create'),{id:'one'});
   await assert.rejects(api.manage('one','create',profile(),'repeat'),/already/);
+});
+test('Both automatic depth charts assign one starter per unit, including specialists',()=>{
+  const units=Object.values(depthUnits);
+  assert.deepEqual(units.flat().sort(),Object.keys(roles).sort());
+  const roster=initialRoster('one','one');
+  const identical=roster.map(copy=>({...copy,stats:identity(roster[0].player).stats}));
+  for(const scheme of [true,false])for(const players of [identical,identical.slice(0,6)]){
+    const chart=recommended(players,scheme);
+    for(const unit of units){
+      const starters=unit.map(role=>chart[role][0]).filter(Boolean);
+      assert.equal(starters.length,Math.min(players.length,unit.length));
+      assert.equal(new Set(starters).size,starters.length);
+    }
+  }
+});
+test('Legacy starter conflicts are repaired for both lineups and repeated manual starters are rejected',async()=>{
+  const {api,repo,time}=await setup();
+  const team=await api.team('one');
+  const [versatile,backup,preferred,interior]=team.active.map(c=>c.id);
+  const old={QB:[versatile],Nickel:[versatile],Dime:[versatile,preferred,backup],RunDL:[preferred],Edge:[interior],Interior:[interior]};
+  await repo.transaction(async tx=>tx.set('franchises/one',{...team,depth:old,exhibitionDepth:old}));
+  const restored=(await api.overview('one')).team;
+  for(const [exhibition,chart] of [[false,restored.depth],[true,restored.exhibitionDepth]]){
+    assert.equal(chart.QB[0],versatile);
+    assert.equal(chart.Nickel[0],versatile);
+    assert.equal(chart.Dime[0],backup);
+    assert.equal(chart.RunDL[0],preferred);
+    assert.equal(chart.Edge[0],interior);
+    assert.equal(new Set(depthUnits.defense.map(role=>chart[role]?.[0]).filter(Boolean)).size,5);
+    assert.deepEqual(gameInput(await api.team('one'),time.value,exhibition).depth,chart);
+    await assert.rejects(api.manage('one','depth',{exhibition,depth:old}),/only one position per unit/);
+    await api.manage('one','depth',{exhibition,depth:{...chart,Nickel:[null,backup],Dime:[versatile]}});
+    const saved=await api.team('one');
+    const depth=exhibition?saved.exhibitionDepth:saved.depth;
+    assert.deepEqual(depth.Nickel,[null,backup]);
+    assert.equal(depth.QB[0],depth.Dime[0]);
+  }
 });
 test('Duplicate copies require explicit swap, capacity is validated and emergency lineups finish games',async()=>{
   const {api,repo,time}=await setup(['alpha','beta']);

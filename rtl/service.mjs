@@ -1,6 +1,6 @@
 import {createHmac, randomUUID} from 'node:crypto';
 import {attributes, identity, combinedStats, copyRating, values, random, fromTier, clamp} from './catalog.mjs';
-import {available, DEFAULT_PLAN, roles, recommended, roleRating, unitRatings, gameInput, simulateGame} from './engine.mjs';
+import {available, DEFAULT_PLAN, depthUnits, roles, roleLabels, recommended, repairDepth, roleRating, unitRatings, gameInput, simulateGame} from './engine.mjs';
 import {centralDay, centralTime, dayOffset, weekKey, weekSlots, leagues, regularSchedule, standings, nextBracket, placements,
   npcTeam, makeFranchise, trainingTerms, duration, upgradeCost, rewardPack, npcPlan, payouts} from './league.mjs';
 
@@ -31,12 +31,24 @@ const cleanPlan=p=>Object.fromEntries(Object.keys(DEFAULT_PLAN).map(k=>{
   return [k,p[k]];
 }));
 function cleanDepth(t,depth) {
+  requireGame(depth&&typeof depth==='object'&&!Array.isArray(depth),'Choose a valid depth chart.','invalid-argument');
   const owned=new Set(t.active.map(c=>c.id));
-  return Object.fromEntries(Object.keys(roles).map(role=>{
-    const ids=depth[role]||[];
-    requireGame(Array.isArray(ids)&&ids.length<=9&&new Set(ids).size===ids.length&&ids.every(id=>owned.has(id)),'A depth-chart player is unavailable.');
+  const chart=Object.fromEntries(Object.keys(roles).map(role=>{
+    const ids=depth[role]??[];
+    requireGame(Array.isArray(ids)&&ids.length<=9&&new Set(ids).size===ids.length&&ids.every((id,i)=>owned.has(id)||(i===0&&id===null)),'A depth-chart player is unavailable.');
     return [role,ids];
   }));
+  for(const unit of Object.values(depthUnits)){
+    const assigned=new Map();
+    for(const role of unit){
+      const starter=chart[role][0];
+      if(!starter)continue;
+      const previous=assigned.get(starter);
+      requireGame(!previous,'A player can start at only one position per unit. Choose a different starter for '+(roleLabels[role]||role)+' or move them from '+(roleLabels[previous]||previous)+'.');
+      assigned.set(starter,role);
+    }
+  }
+  return chart;
 }
 function replaceActive(team,copy) {
   team.active=team.active.map(p=>p.id===copy.id?copy:p);
@@ -131,7 +143,9 @@ export class LeagueService {
       team.welcomePackId&&!packs.some(p=>p.id===team.welcomePackId)?this.repo.get('packs/'+team.welcomePackId):null
     ]);
     if(welcome)packs.push(welcome);
-    return {team,season,seasonNumber:stand?.number||0,standing:row?.rows.find(r=>r.id===id)||null,upcoming,recent,reserve:reserve.map(playerView),
+    const lineup={...team,depth:repairDepth(team.depth,team.active)};
+    if(team.exhibitionDepth)lineup.exhibitionDepth=repairDepth(team.exhibitionDepth,team.active);
+    return {team:lineup,season,seasonNumber:stand?.number||0,standing:row?.rows.find(r=>r.id===id)||null,upcoming,recent,reserve:reserve.map(playerView),
       reserveNext:reserve.length===RESERVED_LIMIT?reserve.at(-1).id:null,
       packs:packs.map(packView), extraTraining:extraTraining.filter(copy=>copy?.owner===id&&copy.training).map(playerView),
       dailyRecruit:{pack:team.dailyRecruit?.day===day?team.dailyRecruit:null,resetsAt:centralTime(dayOffset(day,1),0)},
@@ -225,9 +239,8 @@ export class LeagueService {
           team.active.push({...copy,active:true});
           tx.delete(reservePath(copy.id));
         }
-        const clean=depth=>Object.fromEntries(Object.entries(depth).map(([role,ids])=>[role,ids.filter(id=>team.active.some(c=>c.id===id))]));
-        team.depth=clean(team.depth);
-        if(team.exhibitionDepth)team.exhibitionDepth=clean(team.exhibitionDepth);
+        team.depth=repairDepth(team.depth,team.active);
+        if(team.exhibitionDepth)team.exhibitionDepth=repairDepth(team.exhibitionDepth,team.active);
         updateRatings(team);
       } else if(mode==='train'){
         const copy=await this.obtain(tx,team,p.id);
