@@ -19,26 +19,41 @@ const baseOff=['QB','RB','WR1','WR2','TE','LT','LG','C','RG','RT'];
 const line=['LT','LG','C','RG','RT'];
 const front=['LE','DT1','DT2','RE'];
 const baseDef=[...front,'LB1','LB2','CB1','CB2','FS','SS'];
-export const packages = {
+const offensivePackages = {
   Standard:[...baseOff,'Slot'], Power:[...baseOff,'FB'], Spread:[...baseOff.filter(r=>r!=='TE'),'Slot','Deep'],
   'Two tight ends':[...baseOff,'BlockTE'], 'Goal line':[...baseOff.filter(r=>r!=='RB'),'GoalRB','FB'],
-  Empty:[...baseOff.filter(r=>r!=='RB'),'Slot','Deep'],
+  Empty:[...baseOff.filter(r=>r!=='RB'),'Slot','Deep']
+};
+const defensivePackages = {
   Base:[...baseDef,'LB3'], Nickel:[...baseDef,'Nickel'],
   Dime:[...baseDef.filter(r=>r!=='LB2'),'Nickel','Dime'],
   Heavy:['LE','DT1','RunDL','RE','LB1','LB2','LB3','CB1','CB2','FS','SS'],
   Rush:['Edge','DT1','Interior','RE','LB1','LB2','CB1','CB2','Nickel','FS','SS']
 };
+export const packages = {...offensivePackages,...defensivePackages};
 export const roles = {
   QB:'QB', RB:'RB', ThirdRB:'RB', PowerRB:'RB', GoalRB:'RB', FB:'FB', WR1:'WR', WR2:'WR', Slot:'WR', Deep:'WR',
   TE:'TE', BlockTE:'TE', LT:'OT', LG:'OG', C:'C', RG:'OG', RT:'OT', LE:'DE', DT1:'DT', DT2:'DT', RE:'DE',
   Edge:'DE', Interior:'DT', RunDL:'DT', LB1:'LB', LB2:'LB', LB3:'LB', CB1:'CB', CB2:'CB', Nickel:'CB', Dime:'CB',
   FS:'FS', SS:'SS', K:'K', P:'P', LS:'LS', KR:'RETURN', PR:'RETURN'
 };
+const backRoles=['RB','ThirdRB','PowerRB'];
+const offenseWithBack=(formation,back)=>formation.map(role=>role==='RB'?back:role);
+const placekickRoles=['K','LS'], puntRoles=['P','LS'];
+const offense=Object.values(offensivePackages), defense=Object.values(defensivePackages);
 export const depthUnits = {
-  offense:[...new Set([...Object.values(packages).slice(0,6).flat(),'ThirdRB','PowerRB'])],
-  defense:[...new Set(Object.values(packages).slice(6).flat())],
+  offense:[...new Set([...offense.flat(),...backRoles])],
+  defense:[...new Set(defense.flat())],
   special:['K','P','LS','KR','PR']
 };
+const depthOrder=Object.values(depthUnits).flat();
+const sharedSnapRoles=Object.fromEntries(depthOrder.map(role=>[role,new Set()]));
+for(const lineup of [...offense.flatMap(formation=>backRoles.map(back=>offenseWithBack(formation,back))),...defense,placekickRoles,puntRoles]){
+  for(const role of lineup)for(const other of lineup)if(other!==role)sharedSnapRoles[role].add(other);
+}
+export function starterConflict(starters,role,player){
+  if(player)for(const other of sharedSnapRoles[role])if(starters[other]===player)return other;
+}
 export const roleLabels={ThirdRB:'Third-down back',PowerRB:'Power back',GoalRB:'Goal-line back',Slot:'Slot receiver',Deep:'Deep threat',BlockTE:'Blocking TE',Edge:'Edge rusher',Interior:'Interior rusher',RunDL:'Run-stopping lineman',Nickel:'Nickel corner',Dime:'Dime corner',KR:'Kick returner',PR:'Punt returner'};
 const specialties = {
   ThirdRB:['catching','security','passBlock','vision'], PowerRB:['strength','trucking','breakTackle','balance'], GoalRB:['trucking','strength','security'],
@@ -69,39 +84,32 @@ function rankRole(players,role){
 }
 const depthSlots=(starter,backups)=>starter||backups.length?[starter??null,...backups.slice(0,8)]:[];
 export function recommended(roster, scheme = false) {
-  const players=withStats(roster);
-  const result={};
-  for (const unit of Object.values(depthUnits)) {
-    const used=new Set();
-    for(const role of unit){
-      const ranked=rankRole(players,scheme?role:roles[role]);
-      const starter=ranked.find(id=>!used.has(id));
-      if(starter)used.add(starter);
-      result[role]=depthSlots(starter,ranked.filter(id=>id!==starter));
-    }
+  const players=withStats(roster),result={},starters={};
+  for(const role of depthOrder){
+    const ranked=rankRole(players,scheme?role:roles[role]);
+    const starter=ranked.find(id=>!starterConflict(starters,role,id));
+    if(starter)starters[role]=starter;
+    result[role]=depthSlots(starter,ranked.filter(id=>id!==starter));
   }
   return result;
 }
 export function repairDepth(depth,roster){
-  const owned=new Set(roster.map(copy=>copy.id)), result={...depth};
+  const owned=new Set(roster.map(copy=>copy.id)),result={...depth},starters={},conflicts=[];
   let players;
-  for(const unit of Object.values(depthUnits)){
-    const used=new Set(), conflicts=[];
-    for(const role of unit){
-      if(!result[role]?.length)continue;
-      const [saved,...backups]=result[role], starter=owned.has(saved)?saved:null;
-      const eligible=backups.filter(id=>owned.has(id));
-      if(starter&&used.has(starter)){conflicts.push([role,starter,eligible]);continue;}
-      if(starter)used.add(starter);
-      if(starter!==saved||eligible.length!==backups.length)result[role]=depthSlots(starter,eligible);
-    }
-    // Preserve every unambiguous starter before taking a backup or ranking a replacement.
-    for(const [role,previous,backups] of conflicts){
-      const starter=backups.find(id=>!used.has(id))||
-        rankRole(players??=withStats(roster),role).find(id=>!used.has(id));
-      if(starter)used.add(starter);
-      result[role]=depthSlots(starter,[...backups.filter(id=>id!==starter),previous]);
-    }
+  for(const role of depthOrder){
+    if(!result[role]?.length)continue;
+    const [saved,...backups]=result[role], starter=owned.has(saved)?saved:null;
+    const eligible=backups.filter(id=>owned.has(id));
+    if(starterConflict(starters,role,starter)){conflicts.push([role,starter,eligible]);continue;}
+    if(starter)starters[role]=starter;
+    if(starter!==saved||eligible.length!==backups.length)result[role]=depthSlots(starter,eligible);
+  }
+  // Keep valid assignments before drawing from the bench for overlapping roles.
+  for(const [role,previous,backups] of conflicts){
+    const fits=id=>!starterConflict(starters,role,id);
+    const starter=backups.find(fits)||rankRole(players??=withStats(roster),role).find(fits);
+    if(starter)starters[role]=starter;
+    result[role]=depthSlots(starter,[...backups.filter(id=>id!==starter),previous]);
   }
   return result;
 }
@@ -238,7 +246,7 @@ export function simulateGame(home,away,seed,{weather=0,compact=false}={}) {
       const good=rng()<clamp(.44+(ability(runner,'trucking')-ability(stopper,'tackle'))*.007,.15,.8);
       push({kind:'two-point',side,actor:runner.id,made:good,points:good?2:0});
     } else {
-      const [k,ls]=field(sides[side],['K','LS'],rng);
+      const [k,ls]=field(sides[side],placekickRoles,rng);
       const good=rng()<clamp(.94+(ability(k,'kickAccuracy')-55)*.0016+(ability(ls,'snapping')-55)*.0006-weather*.025,.61,.995);
       push({kind:'extra-point',side,actor:k.id,snapper:ls.id,made:good,points:good?1:0});
     }
@@ -279,7 +287,7 @@ export function simulateGame(home,away,seed,{weather=0,compact=false}={}) {
       continue;
     }
     if(down===4) {
-      const [k,ls]=field(side,['K','LS'],rng), distance=117-spot;
+      const [k,ls]=field(side,placekickRoles,rng), distance=117-spot;
       const kickRating=ability(k,'kickPower'), max=38+kickRating*.30;
       const goodChance=distance<=max?clamp(.96-(Math.max(0,distance-30)*.014)+(ability(k,'kickAccuracy')-55)*.007 +(ability(ls,'snapping')-55)*.002-weather*.10,.04,.98):0;
       const needTD=late&&diff<-3&&diff>=-16;
@@ -295,7 +303,7 @@ export function simulateGame(home,away,seed,{weather=0,compact=false}={}) {
         continue;
       }
       if(!go) {
-        const [punter,snapper]=field(side,['P','LS'],rng);
+        const [punter,snapper]=field(side,puntRoles,rng);
         const receiver=field(opp,['PR'],rng)[0],roll=30+rng()*21+(ability(punter,'puntPower')-48)*.34;
         const desired=100-spot-(ability(punter,'puntAccuracy')>=55?6:1);
         const distance=Math.round(Math.max(9,Math.min(roll,spot>49?desired+rng()*13-6:roll)));
@@ -323,7 +331,7 @@ export function simulateGame(home,away,seed,{weather=0,compact=false}={}) {
     const outer=rng()*100<p.outside, power=!passing&&(oform==='Power'||oform==='Goal line'||!outer&&need<=3);
     const option=!passing&&!power&&rng()<p.scramble*.0025;
     const draw=!passing&&!power&&!option&&rng()<.14;
-    const shell=packages[oform].map(role=>role==='RB'?(down===3&&passing?'ThirdRB':power?'PowerRB':'RB'):role);
+    const shell=offenseWithBack(packages[oform],down===3&&passing?'ThirdRB':power?'PowerRB':'RB');
     const own=field(side,shell,rng), foe=field(opp,packages[dform],rng);
     const qb=own.find(c=>c.role==='QB'), blockers=keyed(own,line);
     const dl=foe.filter(c=>['DE','DT'].includes(keyRole(c.role))), backers=foe.filter(c=>keyRole(c.role)==='LB');
@@ -481,7 +489,7 @@ export function simulateGame(home,away,seed,{weather=0,compact=false}={}) {
     if(score[0]===score[1]){
       q++;clock=600;
       const winner=rng()<.5?0:1;
-      const [k,ls]=field(sides[winner],['K','LS'],rng);
+      const [k,ls]=field(sides[winner],placekickRoles,rng);
       push({kind:'field goal',side:winner,actor:k.id,snapper:ls.id,distance:20,made:true,points:3});
     }
   }

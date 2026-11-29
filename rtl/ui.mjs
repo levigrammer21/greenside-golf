@@ -1,6 +1,6 @@
 import {RTL_API} from './backend-config.mjs';
-import {VERSION,rarities,positions,groups,attributes,identity,combinedStats,attributeName,copyRating,values} from './catalog.mjs?v=1.0.2';
-import {depthUnits,roles,roleLabels,roleRating,PLAN_GROUPS,DEFAULT_PLAN,counters,available} from './engine.mjs?v=1.0.2';
+import {VERSION,rarities,positions,groups,attributes,identity,combinedStats,attributeName,copyRating,values} from './catalog.mjs?v=1.0.3';
+import {depthUnits,roles,roleLabels,roleRating,starterConflict,PLAN_GROUPS,DEFAULT_PLAN,counters,available} from './engine.mjs?v=1.0.3';
 import {leagues,roundName,trainingTerms,upgradeCost,ZONE} from './league.mjs';
 import {emblem,logoNames,portrait} from './art.mjs';
 
@@ -180,22 +180,15 @@ export async function mountRTL(host,{store,active,go,call:override}){
   const currentDepth=()=>depthMode==='exhibition'?data.team.exhibitionDepth||data.team.depth:data.team.depth;
   function refreshDepthStarters(form){
     const chart=currentDepth();
-    for(const unit of Object.values(depthUnits)){
-      const visible=unit.map(role=>[role,form.elements[role+'-0']]).filter(([,el])=>el);
-      if(!visible.length)continue;
-      const assigned=new Map(unit.flatMap(role=>{
-        const starter=form.elements[role+'-0']?.value??chart[role]?.[0];
-        return starter?[[starter,role]]:[];
-      }));
-      for(const [role,select] of visible){
-        const summary=form.querySelector(`[data-depth-summary="${role}"]`), starter=own(select.value);
-        summary.textContent=rname(role)+' · '+(starter?identity(starter.player).name:'Automatic');
-        for(const option of select.options){
-          option.dataset.choiceLabel??=option.textContent;
-          const other=assigned.get(option.value);
-          option.disabled=!!other&&other!==role;
-          option.textContent=option.dataset.choiceLabel+(option.disabled?' · Starts at '+rname(other):'');
-        }
+    const starters=Object.fromEntries(Object.keys(roles).map(role=>[role,form.elements[role+'-0']?.value??chart[role]?.[0]]));
+    for(const select of form.querySelectorAll('[data-depth-starter]')){
+      const role=select.dataset.depthStarter, starter=own(select.value);
+      form.querySelector(`[data-depth-summary="${role}"]`).textContent=rname(role)+' · '+(starter?identity(starter.player).name:'Automatic');
+      for(const option of select.options){
+        option.dataset.choiceLabel??=option.textContent;
+        const other=starterConflict(starters,role,option.value);
+        option.disabled=!!other;
+        option.textContent=option.dataset.choiceLabel+(other?' · Conflicts with '+rname(other):'');
       }
     }
   }
@@ -210,11 +203,11 @@ export async function mountRTL(host,{store,active,go,call:override}){
       `<div class="rtl-segment">${chip('Official lineup','depth-mode','official',depthMode)}${chip('Exhibition lineup','depth-mode','exhibition',depthMode)}</div>`+
       `<div class="rtl-segment">${['offense','defense','special','specialists'].map(v=>chip(v[0].toUpperCase()+v.slice(1),'depth-tab',v,depthTab)).join('')}</div>`+
       `<div class="rtl-row">${btn('Best overall','auto-depth','overall')}${btn('Scheme recommended','auto-depth','scheme')}</div>`+
-      panel(`<form data-form="depth" class="rtl-form"><p class="rtl-muted">Players can start once per unit. To move a starter, set their old slot to Automatic and save that tab.</p>
+      panel(`<form data-form="depth" class="rtl-form"><p class="rtl-muted">A player can cover multiple roles when those roles never share the field. Conflicting assignments are marked in the starter list.</p>
       ${unit.map(r=>{
         const choices=players(r);
         return `<details><summary data-depth-summary="${r}"></summary><div class="rtl-grid three">${[0,1,2].map(i=>
-          field(i?'Backup '+i:'Starter',select(r+'-'+i,choices,chart[r]?.[i]??'',i?'':'data-depth-starter'))).join('')}</div></details>`;
+          field(i?'Backup '+i:'Starter',select(r+'-'+i,choices,chart[r]?.[i]??'',i?'':`data-depth-starter="${r}"`))).join('')}</div></details>`;
       }).join('')}<div>${submit('Save depth chart')}</div></form>`);
   }
   function plan(){

@@ -1,6 +1,6 @@
 import {createHmac, randomUUID} from 'node:crypto';
 import {attributes, identity, combinedStats, copyRating, values, random, fromTier, clamp} from './catalog.mjs';
-import {available, DEFAULT_PLAN, depthUnits, roles, roleLabels, recommended, repairDepth, roleRating, unitRatings, gameInput, simulateGame} from './engine.mjs';
+import {available, DEFAULT_PLAN, roles, roleLabels, starterConflict, recommended, repairDepth, roleRating, unitRatings, gameInput, simulateGame} from './engine.mjs';
 import {centralDay, centralTime, dayOffset, weekKey, weekSlots, leagues, regularSchedule, standings, nextBracket, placements,
   npcTeam, makeFranchise, trainingTerms, duration, upgradeCost, rewardPack, npcPlan, payouts} from './league.mjs';
 
@@ -38,15 +38,10 @@ function cleanDepth(t,depth) {
     requireGame(Array.isArray(ids)&&ids.length<=9&&new Set(ids).size===ids.length&&ids.every((id,i)=>owned.has(id)||(i===0&&id===null)),'A depth-chart player is unavailable.');
     return [role,ids];
   }));
-  for(const unit of Object.values(depthUnits)){
-    const assigned=new Map();
-    for(const role of unit){
-      const starter=chart[role][0];
-      if(!starter)continue;
-      const previous=assigned.get(starter);
-      requireGame(!previous,'A player can start at only one position per unit. Choose a different starter for '+(roleLabels[role]||role)+' or move them from '+(roleLabels[previous]||previous)+'.');
-      assigned.set(starter,role);
-    }
+  const starters=Object.fromEntries(Object.entries(chart).map(([role,[starter]])=>[role,starter]));
+  for(const [role,starter] of Object.entries(starters)){
+    const other=starterConflict(starters,role,starter);
+    if(other)throw new GameError('failed-precondition',(roleLabels[role]||role)+' and '+(roleLabels[other]||other)+' can share the field. Choose a different starter for one of those roles.');
   }
   return chart;
 }
