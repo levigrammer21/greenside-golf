@@ -1,10 +1,12 @@
-import {applyEndgame,trophyScene} from './garden-endgame.mjs?v=4.0.0';
-import {applyCrew,compareSeeds,handActive} from './garden-crew.mjs?v=4.0.0';
-import {HOMESTEAD_ACTIONS,applyHomestead,farmScene,lineScene} from './garden-homestead.mjs?v=4.0.0';
-import {CROPS,MUTATIONS,WEATHER,WEATHER_ODDS,EGGS,PETS,EXPANSIONS,MILESTONES, BREEDING_LESSONS, BREEDING_CONTRACTS, CLUB_TRACKS, CLUB_PRIZE, SHINY_CHANCE} from './garden-catalog.mjs?v=4.0.0';
+import {PLOTS,BED_SITES,EXHIBITS,PATH_SPOTS,PATH_STYLES,bedSite,siteOccupant,specimens} from './garden-landscape.mjs?v=4.1.0';
+export {PLOTS};
+import {applyEndgame,trophyScene} from './garden-endgame.mjs?v=4.1.0';
+import {applyCrew,compareSeeds,handActive} from './garden-crew.mjs?v=4.1.0';
+import {HOMESTEAD_ACTIONS,applyHomestead,farmScene,lineScene} from './garden-homestead.mjs?v=4.1.0';
+import {CROPS,MUTATIONS,WEATHER,WEATHER_ODDS,EGGS,PETS,EXPANSIONS,MILESTONES, BREEDING_LESSONS, BREEDING_CONTRACTS, CLUB_TRACKS, CLUB_PRIZE, SHINY_CHANCE} from './garden-catalog.mjs?v=4.1.0';
 export {CROPS,MUTATIONS,WEATHER,EGGS,PETS,EXPANSIONS,MILESTONES, BREEDING_LESSONS, BREEDING_CONTRACTS, CLUB_TRACKS, CLUB_PRIZE, SHINY_CHANCE};
 export const SEASON='long-haul-2026';
-export const GARDEN_VERSION='4.0.0';
+export const GARDEN_VERSION='4.1.0';
 export const YARD_LIMIT=6;
 export const PET_CAPACITY=64;
 export const MARKET_LIMIT=12;
@@ -30,14 +32,6 @@ export const DECOR_SPOTS = [
   {x:445,y:477}, {x:505,y:477}, {x:591,y:466}, {x:694,y:468}, {x:580,y:600}, {x:744,y:480},
   {x:348,y:372}, {x:761,y:376}
 ];
-
-export const PLOTS = [
-  [420,301],[502,301],[420,389],[502,389],
-  [605,301],[687,301],[605,389],[687,389],
-  [405,191],[488,191],[607,191],[689,191],
-  [785,267],[867,267],[785,355],[867,355],[785,443],[867,443],
-  [246,278],[327,278],[246,366],[327,366],[245,449],[327,449]
-].map(([x,y], i) => ({x,y,i}));
 
 export const FAIR_CLASSES = [
   { name:'Biggest Harvest', description:'Your heaviest single crop', field:'weight', kind:'weight' },
@@ -267,8 +261,11 @@ const get = (list,id,what) => {
 };
 const remove = (list,id) => list.splice(list.findIndex(x=>x.id===id),1)[0];
 export const plotCount = g => EXPANSIONS[g.expansion].count;
+export const standoutCrop=p=>CROPS[p.crop].rare||p.weight>=CROPS[p.crop].weight*2.7||
+  mutationKeys(p).length>=3||mutationKeys(p).some(key=>MUTATIONS[key]?.exotic||['crystal','rainbow','aurora','giant'].includes(key));
 export const canFair = (crop, kind) => kind === 'weight' || (kind==='bloom' ? CROPS[crop.crop].family==='bloom' : !!crop.mutation);
 
+const exoticMutations=Object.entries(MUTATIONS).filter(([,m])=>m.exotic).reverse();
 export function phenotype(plant, g) {
   const roll = random(plant.id+'#'+plant.n);
   const crop = CROPS[plant.seed.crop];
@@ -287,9 +284,15 @@ export function phenotype(plant, g) {
   for(const key of passive){
     if(!hits.has(key)&&roll()<MUTATIONS[key].chance*(1+perk(g,'mutation'))*fertilizerBoost(plant)){hits.add(key);break;}
   }
+  if(plant.exotics){
+    const wonder=random(plant.id+':wonder:'+plant.n);
+    for(const [key,trait] of exoticMutations){
+      if(!hits.has(key)&&wonder()<trait.chance*fertilizerBoost(plant)*(1+perk(g,'mutation'))){hits.add(key);break;}
+    }
+  }
   const mutations=[...hits].sort((a,b)=>MUTATIONS[b].value-MUTATIONS[a].value);
   const mutation=mutations[0]??null;
-  const weight=Math.round(crop.weight*weightFactor(genes.size)*(.73+roll()*.65)*(hits.has('giant')?2.8:1));
+  const weight=Math.round(crop.weight*weightFactor(genes.size)*(.73+roll()*.65)*(hits.has('titan')?5:hits.has('giant')?2.8:1));
   const count=1+(roll()<doubleChance(genes.yield)?1:0);
   const inherited=mutations.filter(key=>inheritedSeed.includes(key)||roll()<(key==='aurora'||key==='crystal'?.20:.37)+perk(g,'breed')*.38);
   const boost=mutation?MUTATIONS[mutation].value+mutations.slice(1).reduce((sum,key)=>sum+(MUTATIONS[key].value-1)*.45,0):1;
@@ -413,7 +416,7 @@ export function action(garden, op) {
   let message='', payload=null;
   const weatherChanges=op.online||type==='weatherPulse'?pulse(g,at):[];
   if(HOMESTEAD_ACTIONS.has(type)){
-    ({message,payload}=applyHomestead(g,op,roll));
+    ({message,payload}=applyHomestead(g,op,roll,op.cast?random(op.cast.id):roll));
   } else if(['fairSubmit','fairClaim','fairDisplay','millDonate'].includes(type)){
     ({message,payload=null}=applyEndgame(g,op));
   } else if(['hireHand','toggleHand','crewPen','crewPulse'].includes(type)){
@@ -430,6 +433,45 @@ export function action(garden, op) {
     for (let i=0; i<qty; i++) g.seeds.push(newSeed(op.crop,id+'-'+i,roll));
     if (offer.rare) g.shop={slot:cycle(at),buys:2-offer.left+qty};
     message = 'Picked up '+qty+' '+offer.name+' '+(qty===1?'seed.':'seeds.');
+  } else if(type==='moveBed'){
+    const {plot,site,from}=op;
+    if(!Number.isInteger(plot)||plot<0||plot>=plotCount(g)||!Number.isInteger(site)||!BED_SITES[site])throw Error('Choose a bed and an open site.');
+    if(from!==undefined&&bedSite(g,plot)!==from)throw Error('That bed moved. Open the layout again.');
+    const occupied=siteOccupant(g,site);
+    if(occupied!==undefined&&occupied<plotCount(g))throw Error('Another bed already occupies that site.');
+    const positions=PLOTS.map(p=>bedSite(g,p.i));
+    if(occupied!==undefined)positions[occupied]=positions[plot];
+    positions[plot]=site;
+    g.decor.bedSites=positions;
+    message='Bed '+(plot+1)+' moved with its crop and soil.';
+  } else if(type==='gardenPath'){
+    if(!Number.isInteger(op.site)||!PATH_SPOTS[op.site]||(op.style!==null&&!Object.hasOwn(PATH_STYLES,op.style)))throw Error('Choose a path site and material.');
+    const paths=g.decor.paths??={};
+    if(paths[op.site]===op.style||(!paths[op.site]&&op.style===null))throw Error('This path already looks that way.');
+    if(op.style){coins(g,PATH_STYLES[op.style].price);paths[op.site]=op.style;}
+    else delete paths[op.site];
+    message=op.style?'Path placed.':'Path removed.';
+  } else if(type==='showCrop'||type==='unshowCrop'){
+    if(!Number.isInteger(op.site)||!EXHIBITS[op.site])throw Error('Choose a showcase bed.');
+    const showcase=g.decor.specimens??={};
+    if(type==='showCrop'){
+      if(showcase[op.site])throw Error('Clear that showcase bed first.');
+      const item=get(g.produce,op.crop,'That harvest');
+      showcase[op.site]={...item,count:1,value:item.unit};
+      takeProduce(g,item);
+      message='Specimen preserved in your showcase.';
+    }else{
+      const item=specimens(g)[op.site];
+      if(!item)throw Error('This showcase bed is empty.');
+      const stack=g.produce.find(p=>p.id===item.id);
+      if(stack){stack.count++;stack.value+=item.unit;}
+      else{
+        if(g.produce.length>=145)throw Error('Make room in your basket first.');
+        g.produce.unshift(item);
+      }
+      delete showcase[op.site];
+      message='Specimen returned to your basket.';
+    }
   } else if(type==='sellSeeds'){
     if(!Array.isArray(op.seeds)||!op.seeds.length||op.seeds.length>115)throw Error('Choose seeds to sell.');
     const ids=new Set(op.seeds);
@@ -452,7 +494,7 @@ export function action(garden, op) {
       if (plant) throw Error('This bed already has a plant.');
       const seed=get(g.seeds,op.seed,'That seed');
       remove(g.seeds,seed.id);
-      g.slots[i]={id,seed,started:at,ready:at+plantTime(seed,false,g.compost[i]),watered:false,n:0,seenWeather:-1,weatherHits:[]};
+      g.slots[i]={id,seed,started:at,ready:at+plantTime(seed,false,g.compost[i]),watered:false,n:0,exotics:true,seenWeather:-1,weatherHits:[]};
       message='Planted '+CROPS[seed.crop].name+'.';
     } else {
       if (!plant) throw Error('This bed is empty.');
@@ -498,7 +540,7 @@ export function action(garden, op) {
     payload=results;
     message='Harvested '+results.length+' '+(results.length===1?'bed.':'beds.');
   } else if (type==='sell'||type==='sellAll') {
-    const items=type==='sellAll' ? g.produce.filter(p=>!p.mutation) : [get(g.produce,op.crop,'That harvest')];
+    const items=type==='sellAll' ? g.produce.filter(p=>!p.mutation&&!CROPS[p.crop].rare&&!standoutCrop(p)) : [get(g.produce,op.crop,'That harvest')];
     if (!items.length) throw Error('There’s no ordinary produce to sell.');
     const value=items.reduce((sum,p)=>sum+p.value,0);
     const ids=new Set(items.map(p=>p.id));
@@ -668,7 +710,7 @@ export function action(garden, op) {
       message=decor.name+' placed.';
     }
   } else if (type==='fair') {
-    const item=[...g.produce,...g.display].find(p=>p.id===op.crop);
+    const item=[...g.produce,...g.display,...Object.values(specimens(g))].find(p=>p.id===op.crop);
     const contest=FAIR_CLASSES[op.contest];
     if (!item || !contest || !canFair(item,contest.kind)) throw Error('That harvest is ineligible.');
     const week=fairWeek(at);

@@ -1,3 +1,5 @@
+import {BAIT,RODS,FISH,standardFish,tackle,encounter,gearMatches} from './garden-tackle.mjs?v=4.1.0';
+export {FISH};
 const MINUTE=60000;
 const DAY=1440*MINUTE;
 const FISH_CAP=80;
@@ -16,21 +18,6 @@ export const LIVESTOCK={
   sheep:animal('Sheep','Ram','Ewe','🐑','#e4dabf',6000,33,42,'Fleece','🧶',20,165),
   cow:animal('Cow','Bull','Cow','🐄','#c09a7e',10000,46,55,'Cow Milk','🥛',23,260)
 };
-const fish=(name,icon,color,odds,min,max,value,description)=>
-  ({name,icon,color,odds,min,max,value,description});
-export const FISH={
-  shiner:fish('Silver Shiner','🐟','#d1ddd4',26,8,92,8,'A quick flash in the shallows.'),
-  chub:fish('Creek Chub','🐟','#b3a67a',20,24,390,11,'Found near the dock pilings.'),
-  bluegill:fish('Bluegill','🐟','#7ca4b8',16,42,830,15,'Small fish with a surprising pull.'),
-  sunfish:fish('Pumpkinseed Sunfish','🐟','#e1b56e',12,35,690,19,'Spots like sparks along its sides.'),
-  perch:fish('Yellow Perch','🐠','#c5b55c',9,78,1450,28,'Look for a stripe through the clear water.'),
-  crappie:fish('Black Crappie','🐟','#82958a',7,100,2250,41,'Hides just off the shadow of the bridge.'),
-  bass:fish('Smallmouth Bass','🐟','#889e70',5,185,4300,65,'The strongest pull in the main channel.'),
-  catfish:fish('Channel Catfish','🐟','#aa8c78',3,210,10800,105,'A heavy fish from the deep bend.'),
-  gar:fish('Needlenose Gar','🐟','#9bc59d',1.8,460,14500,205,'A rare, narrow fish from the lower creek.'),
-  ghost:fish('Ghost Gar','✦','#bcade6',.2,700,22100,1050,'A pale flash that almost never breaks the surface.')
-};
-
 export const emptyHomestead=()=>({
   animals:[],purchases:{},pens:{},stock:{},fish:[],records:{},orders:{},castAt:0
 });
@@ -114,12 +101,12 @@ const harvestDay=now=>Math.floor(now/DAY);
 export const townEnds=now=>(harvestDay(now)+1)*DAY;
 export function townOrders(h,now) {
   const day=harvestDay(now), animals=Object.keys(LIVESTOCK);
-  const product=animals[(day+2)%animals.length], species=Object.keys(FISH)[day%8];
+  const product=animals[(day+2)%animals.length], species=standardFish[day%8];
   return [
     {id:day+'-eggs',name:'Breakfast at the Inn',kind:'stock',item:'chicken',qty:3,reward:64},
     {id:day+'-farm',name:'Barnyard Delivery',kind:'stock',item:product,qty:2,reward:Math.round(LIVESTOCK[product].value*4.1)},
     {id:day+'-fish',name:'The Fish Fry',kind:'fish',item:null,qty:4,reward:91},
-    {id:day+'-choice',name:'Catch of the Day',kind:'fish',item:species,qty:2,reward:FISH[species].value*5}
+    {id:day+'-choice',name:'Catch of the Day',kind:'fish',item:species,qty:3,reward:FISH[species].value*7}
   ].map(order=>({...order,done:!!h.orders[order.id]}));
 }
 export function orderItems(h,order) {
@@ -156,11 +143,11 @@ function takeFish(h,ids) {
 }
 export const HOMESTEAD_ACTIONS=new Set([
   'buyAnimal','expandPen','breedAnimal','birthAnimal','collectAnimal','sellAnimal','sellAnimals','keepAnimal','nameAnimal','foundLine','displayLine',
-  'collectBarn','sellStock','catchFish','sellFish','sellCreel','fillTown'
+  'collectBarn','sellStock','catchFish','missFish','buyRod','buyBait','useRod','useBait','sellFish','sellCreel','fillTown'
 ]);
 
 function selectFish(roll,skill) {
-  const entries=Object.entries(FISH).map(([id,spec],i)=>[id,spec.odds*(1+skill*1.2*(i/9)**2)]);
+  const entries=standardFish.map(id=>[id,FISH[id]]).map(([id,spec],i)=>[id,spec.odds*(1+skill*1.2*(i/9)**2)]);
   let ticket=roll()*entries.reduce((n,[,w])=>n+w,0);
   for(const [id,weight] of entries){
     ticket-=weight;
@@ -169,7 +156,7 @@ function selectFish(roll,skill) {
   return entries.at(-1)[0];
 }
 
-export function applyHomestead(g,op,roll) {
+export function applyHomestead(g,op,roll,castRoll=roll) {
   const h=g.homestead??=emptyHomestead();
   const {type,at,id}=op;
   let payload=null,message='';
@@ -275,24 +262,61 @@ export function applyHomestead(g,op,roll) {
     if(!h.stock[op.stock])delete h.stock[op.stock];
     const value=productWorth(species,grade)*count;
     credit(g,value);message='Sold '+count+' × '+LIVESTOCK[species].product+' for '+value.toLocaleString()+' coins.';
-  }else if(type==='catchFish'){
+  }else if(['buyRod','useRod','buyBait','useBait'].includes(type)){
+    const gear=h.gear??={rod:'willow',owned:['willow'],bait:'none',stock:{}};
+    const key=op.gear, spec=(type.endsWith('Rod')?RODS:BAIT)[key];
+    if(!spec||!Object.hasOwn(type.endsWith('Rod')?RODS:BAIT,key))throw Error('Choose a rod or bait.');
+    if(type==='buyRod'){
+      if(gear.owned.includes(key))throw Error('You already own this rod.');
+      debit(g,spec.price);gear.owned.push(key);gear.rod=key;
+      message=spec.name+' equipped.';
+    }else if(type==='useRod'){
+      if(!gear.owned.includes(key))throw Error('Buy this rod first.');
+      gear.rod=key;message=spec.name+' equipped.';
+    }else if(type==='buyBait'){
+      if(!spec.price||(gear.stock[key]??0)+spec.count>99)throw Error('That bait pack won’t fit.');
+      debit(g,spec.price);gear.stock[key]=(gear.stock[key]??0)+spec.count;gear.bait=key;
+      message=spec.count+' bait added and equipped.';
+    }else{
+      if(key!=='none'&&!gear.stock[key])throw Error('Buy this bait first.');
+      gear.bait=key;message=key==='none'?'Fishing without bait.':spec.name+' equipped.';
+    }
+  }else if(type==='catchFish'||type==='missFish'){
     if(h.fish.length>=FISH_CAP)throw Error('Your creel is full. Sell fish or fill a town order.');
     if(at-h.castAt<700)throw Error('Take a moment before casting again.');
-    if(typeof op.skill!=='number'||!Number.isFinite(op.skill)||op.skill<0||op.skill>1)throw Error('Reel in a fish first.');
-    const skill=op.skill, species=selectFish(roll,skill), spec=FISH[species];
-    const jackpot=roll()<.004+.006*skill;
-    const size=jackpot?.93+roll()*.07:Math.pow(roll(),2.2-skill*.4);
-    const weight=Math.round(spec.min+(spec.max-spec.min)*size);
-    const trophy=jackpot||size>=.975;
-    const value=Math.max(2,Math.round(spec.value*(.72+size*1.95)*(trophy?3:1)));
-    payload={id,species,weight,value,trophy,at};
+    let species,weight,value,trophy,variant=null;
+    if(op.cast){
+      if(typeof op.cast.id!=='string'||op.cast.id===h.lastCastId)throw Error('This cast has already ended.');
+      const gear=tackle(h);
+      if(!gearMatches(gear,op.cast))throw Error('Your tackle changed. Cast again with the current setup.');
+      const target=encounter(gear,castRoll);
+      if(type==='catchFish'&&(!Array.isArray(op.hits)||op.hits.length!==target.beats.length||target.beats.some(
+        (beat,i)=>!Number.isFinite(op.hits[i])||Math.abs(beat.center-op.hits[i])>beat.window)))throw Error('The fish slipped off the hook.');
+      if(gear.bait!=='none'){
+        if(!gear.stock[gear.bait])throw Error('You ran out of that bait.');
+        if(--gear.stock[gear.bait]===0)gear.bait='none';
+      }
+      h.castAt=at;h.lastCastId=op.cast.id;
+      if(type==='missFish')return {message:'The fish got away.',payload:null};
+      ({species,weight,value,trophy,variant}=target);
+    }else{
+      if(type!=='catchFish'||typeof op.skill!=='number'||!Number.isFinite(op.skill)||op.skill<0||op.skill>1)throw Error('Reel in a fish first.');
+      const skill=op.skill;
+      species=selectFish(roll,skill);
+      const spec=FISH[species], jackpot=roll()<.004+.006*skill;
+      const size=jackpot?.93+roll()*.07:Math.pow(roll(),2.2-skill*.4);
+      weight=Math.round(spec.min+(spec.max-spec.min)*size);
+      trophy=jackpot||size>=.975;
+      value=Math.max(2,Math.round(spec.value*(.72+size*1.95)*(trophy?3:1)));
+    }
+    payload={id,species,weight,value,trophy,variant,at};
     h.fish.unshift(payload);h.castAt=at;
     const record=h.records[species]??={big:null,small:null,count:0};
     const entry={weight,value,trophy,at};
     if(!record.big||weight>record.big.weight)record.big=entry;
     if(!record.small||weight<record.small.weight)record.small=entry;
     record.count++;
-    message='Caught '+(trophy?'a trophy ':'')+spec.name+'!';
+    message='Caught '+(trophy?'a trophy ':'')+FISH[species].name+'!';
   }else if(type==='sellFish'||type==='sellCreel'){
     const fish=type==='sellCreel'?h.fish:[findCatch(h,op.fish)];
     if(!fish.length)throw Error('Your creel is empty.');

@@ -12,9 +12,12 @@ export const CROPS={
   blueberry:crop('Blueberry','🫐','#766ac9','berry',4,495,359,500,130,3),
   marigold:crop('Marigold','🌼','#ec912f','bloom',4,660,1180,600,380),
   pumpkin:crop('Cider Pumpkin','🎃','#e5793c','vine',5,960,1760,710,3860),
+  cherry:crop('Blush Cherry','🍒','#eb687e','tree',3,285,185,420,72,3),
+  mulberry:crop('Ink Mulberry','🫐','#9a658e','tree',4,524,300,520,98,3),
   peach:crop('Orchard Peach','🍑','#f2a58a','tree',5,1410,848,865,475,3),
   onion:crop('Crimson Onion','🧅','#bd6a9d','root',6,1930,3520,985,635),
   tomato:crop('Amber Tomato','🍅','#e8a23c','vine',7,3020,1580,1240,340,4),
+  orange:crop('Blood Orange','🍊','#ff8e42','tree',7,2810,1505,1230,410,4),
   plum:crop('Velvet Plum','🟣','#a178c4','tree',8,4380,2590,1500,290,3),
   moonbloom:crop('Moonbell','🌙','#c7b1f1','bloom',8,6700,13900,1800,260,1,'Rare'),
   blackberry:crop('Midnight Blackberry','🫐','#6454a1','berry',9,7800,4590,1900,180,3),
@@ -23,10 +26,12 @@ export const CROPS={
   pomegranate:crop('Ruby Pomegranate','🔴','#dc536e','tree',11,21500,12500,2600,800,3),
   lavender:crop('Silver Lavender','🪻','#b6b2e4','bloom',12,26600,44700,2800,510),
   lantern:crop('Lantern Gourd','🏮','#f6a060','vine',12,34500,28000,3200,2850,2,'Rare'),
+  mango:crop('Ember Mango','🥭','#efb95d','tree',12,28300,17200,3100,670,3),
   fig:crop('Gilded Fig','🟠','#cfab67','tree',13,46800,27100,3900,930,3),
   dragonfruit:crop('Ember Dragonfruit','🐉','#ea557e','vine',14,63700,39800,4300,1550,3),
   sunpeach:crop('Sunspun Peach','☀','#ffe181','tree',15,92000,62000,4900,650,3,'Epic'),
   iris:crop('Stargazer Iris','🪻','#a397fa','bloom',16,128000,236000,5700,770,1,'Epic'),
+  quince:crop('Pearl Quince','🍐','#c5d195','tree',16,137000,82600,5900,835,3),
   apricot:crop('Opal Apricot','🍑','#f3c393','tree',17,185000,117000,6200,1170,3),
   starfruit:crop('Starleaf','✦','#ffdb97','root',18,265000,520000,6900,840,1,'Epic'),
   gooseberry:crop('Crystalline Gooseberry','🟢','#b9eaa6','berry',19,340000,220000,7800,215,3,'Epic'),
@@ -36,6 +41,7 @@ export const CROPS={
   comet:crop('Comet Blossom','✧','#eaa9ff','bloom',24,1420000,2850000,14400,1130,1,'Legendary'),
   dragonmelon:crop('Dragonfire Melon','🍈','#fa864a','vine',26,2260000,1730000,18000,12500,2,'Legendary'),
   rainbow:crop('Prismberry','🌈','#aaadf5','berry',28,3650000,2890000,21600,350,3,'Mythic'),
+  midnightplum:crop('Midnight Plum','🟣','#a590e6','tree',26,1960000,1380000,16900,1100,4,'Legendary'),
   worldapple:crop('Worldtree Apple','🍎','#e784bf','tree',30,5800000,4220000,28800,2800,4,'Mythic'),
   kingpumpkin:crop('King of the Harvest','🎃','#f7ae58','vine',32,9500000,19600000,36000,28000,1,'Mythic')
 };
@@ -50,7 +56,13 @@ export const MUTATIONS={
   mosaic:{name:'Petalmosaic',color:'#fea4b3',value:3.15,chance:.035},
   wind:{name:'Windkissed',color:'#c8e894',value:1.8,chance:.13},
   crystal:{name:'Meteor Glass',color:'#d8c2ff',value:6.5,chance:.055},
-  rainbow:{name:'Prismatic',color:'#f5b1e8',value:5.5,chance:.075}
+  rainbow:{name:'Prismatic',color:'#f5b1e8',value:5.5,chance:.075},
+  ember:{name:'Emberheart',color:'#ff9b51',value:4.2,chance:.035,exotic:true},
+  porcelain:{name:'Porcelain',color:'#c9eeed',value:5.2,chance:.027,exotic:true},
+  biolume:{name:'Lanternlit',color:'#97f6ab',value:7.5,chance:.019,exotic:true},
+  eclipse:{name:'Eclipse',color:'#9c8de0',value:10.2,chance:.011,exotic:true},
+  titan:{name:'Titan',color:'#ffcb75',value:12.5,chance:.006,exotic:true},
+  cosmos:{name:'Cosmic',color:'#c9b3ff',value:17,chance:.003,exotic:true}
 };
 
 export const WEATHER=[
@@ -84,8 +96,8 @@ export const PETS=Object.fromEntries([
   ['sparrow','Hedgerow Sparrow','🐦','#d4a584','Uncommon','water','bird'],
   ['ladybug','Seven-Spot Ladybug','🐞','#ea9a92','Uncommon','mutation','fly'],
   ['otter','Creek Otter','🦦','#b8907f','Rare','seeds','otter'],
-  ['turtle','Creek Turtle','🐢','#a6bd80','Uncommon','water','shell'],
-  ['axolotl','Pink Axolotl','🫧','#edb1c3','Epic','mutation','fox'],
+  ['turtle','Creek Turtle','🐢','#a6bd80','Uncommon','water','turtle'],
+  ['axolotl','Pink Axolotl','🫧','#edb1c3','Epic','mutation','axolotl'],
   ['kingfisher','Blue Kingfisher','🐦','#85bad4','Rare','sale','bird'],
   ['moth','Luna Moth','🦋','#bdccc4','Rare','mutation','wings'],
   ['fox','Fox Kit','🦊','#df936c','Rare','sale','fox'],
@@ -104,7 +116,7 @@ export const PETS=Object.fromEntries([
   ['dragon','Tiny Orchard Dragon','🐉','#a1d6ab','Mythic','seeds','horns'],
   ['unicorn','Starlight Unicorn','🦄','#edc7f2','Mythic','breed','horns'],
   ['moonhare','Moon Hare','🌙','#cdc4f3','Legendary','seeds','rabbit'],
-  ['coconutcrab','Coconut Crab','🦀','#ec9c85','Rare','sale','shell']
+  ['coconutcrab','Coconut Crab','🦀','#ec9c85','Rare','sale','crab']
 ].map(([id,name,icon,color,rarity,effect,shape])=>[id,pet(name,icon,color,rarity,effect,perks[effect],shape)]));
 
 const egg=(name,icon,color,level,price,time,contents)=>({

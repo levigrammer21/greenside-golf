@@ -1,8 +1,11 @@
-import {awardColors,trophyScene} from './garden-endgame.mjs?v=4.0.0';
-import {lineScene} from './garden-homestead.mjs?v=4.0.0';
-import {CROPS, MUTATIONS, PETS, PLOTS, DECOR_SPOTS, START, random, phenotype, plotCount, weather, yardIds, mutationKeys, isShiny} from './garden-core.mjs?v=4.0.0';
+import {cropArt} from './garden-plant-art.mjs?v=4.1.0';
+import {detailedPet} from './garden-pet-art.mjs?v=4.1.0';
+import {layoutBeds,BED_SITES,EXHIBITS,PATH_SPOTS,PATH_STYLES,gardenPaths,specimens,bedSite,siteOccupant} from './garden-landscape.mjs?v=4.1.0';
+import {awardColors,trophyScene} from './garden-endgame.mjs?v=4.1.0';
+import {lineScene} from './garden-homestead.mjs?v=4.1.0';
+import {CROPS, MUTATIONS, PETS, PLOTS, DECOR_SPOTS, START, random, phenotype, plotCount, weather, yardIds, mutationKeys, isShiny} from './garden-core.mjs?v=4.1.0';
 
-import {FARM_MARKERS, farmTerrain, farmForeground, farmFigures, penAt} from './garden-farm-map.mjs?v=4.0.0';
+import {FARM_MARKERS, farmTerrain, farmForeground, farmFigures, penAt} from './garden-farm-map.mjs?v=4.1.0';
 
 const W=1120, H=1110;
 const minmax=(n,min,max)=>Math.max(min,Math.min(max,n));
@@ -234,13 +237,6 @@ function bed(ctx,plot,unlocked,selected) {
   }
   if(selected){ctx.lineWidth=2.3;round(ctx,x-36,y-29,72,58,10,null,'#fff1af');}
 }
-function leaf(ctx,x,y,rotation,size,color) {
-  ctx.save();ctx.translate(x,y);ctx.rotate(rotation);
-  ctx.beginPath();ctx.moveTo(0,0);ctx.quadraticCurveTo(size*.7,-size*.32,size,0);
-  ctx.quadraticCurveTo(size*.58,size*.32,0,0);ctx.fillStyle=color;ctx.fill();
-  path(ctx,[[1,0],[size*.8,0]],'#d5e4a54f',.65);
-  ctx.restore();
-}
 function lobes(ctx,x,y,size,color,pumpkin=false) {
   const highlight=ctx.createRadialGradient(x-size*.34,y-size*.36,1,x,y,size*1.2);
   highlight.addColorStop(0,'#fff1c79c');highlight.addColorStop(.64,color);highlight.addColorStop(1,'#70455f');
@@ -254,71 +250,37 @@ function lobes(ctx,x,y,size,color,pumpkin=false) {
     ctx.fillStyle=highlight;ctx.fill();
   }
 }
-function pigment(hex,gene) {
-  const shade=gene>=50?[255,206,130]:[115,78,157];
-  const ratio=Math.abs(gene-50)/150;
-  return '#'+[1,3,5].map((i,j)=>{
-    const rgb=Number.parseInt(hex.slice(i,i+2),16);
-    return Math.round(rgb+(shade[j]-rgb)*ratio).toString(16).padStart(2,'0');
-  }).join('');
+function paintCrop(ctx,x,y,record,progress,t){
+  const spec=CROPS[record.crop];
+  ctx.save();ctx.translate(x,y);
+  cropArt(ctx,{id:record.id,crop:record.crop,weight:record.weight,genes:record.genes,
+    mutations:mutationKeys(record),progress,t},spec,MUTATIONS,{oval,path,poly,glow});
+  ctx.restore();
+}
+export function cropPortrait(canvas,record,t=0){
+  const ctx=canvas.getContext('2d');
+  ctx.save();ctx.clearRect(0,0,canvas.width,canvas.height);
+  const crop=CROPS[record.crop], size=Math.max(.88,Math.min(3.12,Math.sqrt(record.weight/crop.weight)));
+  const scale=Math.min(canvas.width/90,canvas.height/(crop.family==='tree'?92:73))/Math.max(1,size*.87);
+  ctx.translate(canvas.width/2,canvas.height*.72);ctx.scale(scale,scale);
+  oval(ctx,0,4,24,7,'#254f3f60');
+  paintCrop(ctx,0,0,record,1,t);
+  ctx.restore();
 }
 function plantArt(ctx,plot,plant,now,t,events) {
-  const crop=CROPS[plant.seed.crop];
-  const progress=minmax((now-plant.started)/(plant.ready-plant.started),.06,1);
+  const progress=minmax((now-plant.started)/Math.max(1,plant.ready-plant.started),.06,1);
   const ready=progress>=1;
-  const result=ready?events(plant):null, mutations=result?mutationKeys(result):plant.weatherHits??[];
-  const mutation=mutations[0];
-  const genes=plant.seed.genes;
-  const size=(.36+.64*progress)*(1+(genes.size-45)/158)*(mutations.includes('giant')?1.64:1);
-  const baseColor=mutation && mutation!=='giant' ? MUTATIONS[mutation].color : pigment(crop.color,genes.color);
-  const x=plot.x,y=plot.y+1;
-  oval(ctx,x+4,y+1,18*size,7*size,'#2b362949');
-  ctx.save();ctx.translate(x,y);ctx.scale(size,size);
-  const flutter=Math.sin(t/740+x*.043)*1.15;
-  if(crop.family==='root'){
-    for(let i=0;i<5;i++)leaf(ctx,0,-3, -Math.PI/2+(i-2)*.43,13+i%3*4,['#738b4d','#9cae64','#53794f'][i%3]);
-    if(progress>.49)lobes(ctx,0,2,crop.icon==='🥕'?7:9,baseColor);
-  } else if (crop.family==='tree') {
-    tree(ctx,0,3,.52,'plant'+plant.id,mutation==='ice'?1:2);
-    if(progress>.65)for(let i=0;i<5;i++){
-      const x=(i%3-1)*11+(i>2?4:0),y=-17-(i%2)*11;
-      lobes(ctx,x,y,6,baseColor);
-    }
-  } else if(crop.family==='bloom'){
-    path(ctx,[[0,2],[flutter,-17],[flutter-2,-36]],'#678647',3);
-    leaf(ctx,0,-9,-.6,16,'#78934c');leaf(ctx,0,-18,3.75,18,'#9da45c');leaf(ctx,0,-28,-.7,12,'#8da55e');
-    if(progress>.44) {
-      const r=8.5+genes.color/25;
-      blossom(ctx,flutter-2,-35,r,baseColor);
-      if(plant.seed.crop==='sunflower')oval(ctx,flutter-2,-35,5,5,'#925e45');
-    }
-  } else {
-    for(let i=0;i<7;i++)leaf(ctx,0,-3, i*.74-3,11+4*(i%3),['#6d8a47','#9b9e51','#5f7847'][i%3]);
-    if(progress>.53){
-      const berry=crop.family==='berry';
-      for(let i=0;i<(berry?3:1);i++) {
-        const px=berry?(i-1)*10+flutter:2,py=berry?-5+(i%2)*5:0;
-        lobes(ctx,px,py,berry?7:17,baseColor,!berry);
-        if(berry)for(let j=0;j<4;j++)oval(ctx,px+(j%2-0.5)*4,py+(j>>1)*3-2,.7,1,'#ffe2a9b0');
-      }
-    }
-  }
-  if(mutation) {
-    glow(ctx,0,-13,35,MUTATIONS[mutation].color+'5b');
-    for(let i=0;i<5;i++){
-      const a=i*1.256+t/930,d=16+(i%2)*8;
-      const xx=Math.cos(a)*d,yy=Math.sin(a)*d*.5-15;
-      const r=1+.9*Math.sin(t/350+i);
-      path(ctx,[[xx-r,yy],[xx+r,yy]],MUTATIONS[mutation].color,1);
-      path(ctx,[[xx,yy-r],[xx,yy+r]],MUTATIONS[mutation].color,1);
-    }
-  }
-  ctx.restore();
-  if(ready) {
+  const result=ready?events(plant):{...plant.seed,mutations:plant.weatherHits??[]};
+  const {x,y}=plot;
+  oval(ctx,x+4,y+1,18*(.48+progress*.52),7,'#2b362949');
+  paintCrop(ctx,x,y,result,progress,t);
+  if(ready){
+    if(mutationKeys(result).length>=3||CROPS[result.crop].rare)
+      glow(ctx,x,y-20,35,(MUTATIONS[result.mutation]?.color??CROPS[result.crop].color)+'55');
     const bx=x+23,by=y-19+.7*Math.sin(t/270+x);
-    oval(ctx,bx,by,5.5,5.5,mutation?'#ffe4a4':'#f7ebbc');
+    oval(ctx,bx,by,5.5,5.5,result.mutation?'#ffe4a4':'#f7ebbc');
     path(ctx,[[bx-2,by],[bx-.5,by+1.5],[bx+2,by-2]],'#50704f',1.15);
-  } else {
+  }else{
     round(ctx,x-13,y+15,26,2.8,2,'#3c4e31ad');
     round(ctx,x-13,y+15,26*progress,2.8,2,plant.watered?'#a8dae1':'#dbc88e');
   }
@@ -333,6 +295,12 @@ function companion(ctx,x,y,pet,t) {
   const bob=Math.sin(t/175)*1.1, flying=['fly','wings','fish'].includes(kind);
   const py=y+(flying?-9:0)+bob;
   oval(ctx,x,y+5,8,3,'#35473055');
+  if(['turtle','shell','crab','axolotl'].includes(kind)){
+    if(shiny)glow(ctx,x,py-3,22,coat+'a0');
+    detailedPet(ctx,x,py,kind,coat,shiny?{...species,color:coat}:species,pet.mark,t,{oval,path,poly});
+    if(shiny)path(ctx,[[x+10,py-10],[x+16,py-10]],'#fff6c7',1.15);
+    return;
+  }
   if(flying&&kind!=='fish'){
     const flap=Math.sin(t/56)*.45+.4;
     oval(ctx,x-5,py-3,kind==='wings'?7:5,3.7,'#e6eee4cf',-flap);
@@ -377,12 +345,6 @@ function companion(ctx,x,y,pet,t) {
       path(ctx,[[x+14,py-16+sparkle],[x+14,py-10+sparkle]],'#fff6c7',1.05);
     }
   }
-  if(kind==='shell'){
-    oval(ctx,x-2,py-4,5.6,5.6,species.color);
-    ctx.beginPath();ctx.arc(x-2,py-4,3.2,0,5.6);ctx.lineWidth=.65;ctx.strokeStyle='#f4daac';ctx.stroke();
-    path(ctx,[[x+5,py],[x+5,py-6]],coat,1);
-    oval(ctx,x+5,py-6,1.3,1.3,coat);
-  }
   if(kind==='bird')oval(ctx,x+7.3,py-3,4.1,1.5,'#d99551');
   if(kind==='frog'){oval(ctx,x-4,py-4,3,3,coat);oval(ctx,x+4,py-4,3,3,coat);}
   if(pet.species==='bee')for(let i=0;i<2;i++)oval(ctx,x-4+i*3,py,1.1,4.6,'#9c7c53');
@@ -390,7 +352,15 @@ function companion(ctx,x,y,pet,t) {
   if(pet.mark===1)oval(ctx,x-3,py-1,2.3,3,'#fff2da9f');
   if(pet.mark===2)for(let i=0;i<4;i++)oval(ctx,x-4+i*2,py+1+(i%2)*1.2,.54,.55,'#6c4e496e');
   if(pet.mark===3)for(let i=0;i<3;i++)oval(ctx,x-5+i*2,py-1+i*.7,.9,1.7,'#fff2da9f');
-  oval(ctx,x+3,py-(kind==='bird'?5:1),.93,.93,'#404135');
+  const faceY=py-(kind==='bird'?5:1);
+  oval(ctx,x+3,faceY,1.45,1.55,'#f1e7cf');
+  oval(ctx,x+3.55,faceY-.1,1.04,1.19,'#364237');
+  oval(ctx,x+3.85,faceY-.57,.34,.36,'#fff7df');
+  if(!flying&&kind!=='bird'&&kind!=='frog'){
+    oval(ctx,x+5.9,faceY+2.0,1.24,.73,'#e2aa9b95');
+    path(ctx,[[x+5,faceY+2.85],[x+7,faceY+3],[x+8,faceY+2.4]],'#735c52',.65);
+  }
+  if(kind==='bird')path(ctx,[[x-7,py+1],[x-4,py-.95],[x-1,py]],'#f8e6bb9a',1);
   if(kind==='frog')oval(ctx,x-4,py-5,.85,.85,'#404135');
 }
 export function petPortrait(canvas,pet) {
@@ -503,7 +473,7 @@ function walkingSpace(x,y,beds) {
   if(penAt(x,y)||(y>595&&x>(y<785?864:878)))return false;
   if(x<BOUNDS.left||x>BOUNDS.right||y<BOUNDS.top||y>BOUNDS.bottom)return false;
   if(landmarks.some(([key,p])=>x>p.x-(key==='bench'?56:44)&&x<p.x+(key==='bench'?72:54)&&y>p.y-45&&y<p.y+12))return false;
-  return !PLOTS.slice(0,beds).some(p=>Math.abs(p.x-x)<35&&y>=p.y-26&&y<=p.y+27);
+  return !beds.some(p=>Math.abs(p.x-x)<35&&y>=p.y-26&&y<=p.y+27);
 }
 function clearPath(a,b,beds) {
   const steps=Math.max(1,Math.ceil(Math.hypot(a.x-b.x,a.y-b.y)/6));
@@ -597,9 +567,14 @@ export function mountMap(canvas, get, select, open, decorate) {
   const scale=()=>Math.max(w/1040,h/685)*zoom;
   const wx=(x)=>center.x+(x-w/2)/scale();
   const wy=(y)=>center.y+(y-h/2)/scale();
+  let layoutSource, layoutVisible;
   const visibleBeds=()=>{
-    const {view,garden}=get();
-    return view?plotCount(view):Math.min(24,plotCount(garden)+8);
+    const {view,garden}=get(),source=view||garden;
+    if(source!==layoutSource){
+      layoutSource=source;
+      layoutVisible=layoutBeds(source,view?plotCount(view):Math.min(24,plotCount(garden)+8));
+    }
+    return layoutVisible;
   };
   const focus=(x,y)=>{targetAction=null;route=walkingRoute(position,bounded(x,y),visibleBeds());follow=true;};
   const resize=()=>{
@@ -647,7 +622,19 @@ export function mountMap(canvas, get, select, open, decorate) {
       if(spot>=0){focus(x,y+17);decorate(spot);return;}
     }
     const owned=state.view?plotCount(state.view):plotCount(state.garden);
-    const plot=PLOTS.slice(0,visibleBeds()).find(({x:px,y:py})=>Math.abs(x-px)<=34&&y>=py-39&&y<=py+26);
+    if(!state.view&&state.layoutMode==='bed'){
+      const site=BED_SITES.find(p=>Math.hypot(x-p.x,y-p.y)<28);
+      if(site){open('layoutSite',site.i);return;}
+    }
+    if(!state.view&&state.layoutMode==='path'){
+      const site=PATH_SPOTS.find(p=>Math.hypot(x-p.x,y-p.y)<22);
+      if(site){open('pathSite',site.i);return;}
+    }
+    const exhibit=EXHIBITS.find(p=>Math.abs(x-p.x)<29&&y>p.y-35&&y<p.y+19);
+    if(exhibit&&(specimens(state.view||state.garden)[exhibit.i]||!state.view)){
+      open('showcaseSite',exhibit.i);return;
+    }
+    const plot=visibleBeds().find(({x:px,y:py})=>Math.abs(x-px)<=34&&y>=py-39&&y<=py+26);
     if(plot){
       focus(plot.x,plot.y+32);
       select(plot.i,plot.i<owned,true);
@@ -735,9 +722,9 @@ export function mountMap(canvas, get, select, open, decorate) {
     ctx.translate(w/2-center.x*s,h/2-center.y*s);ctx.scale(s,s);
     ctx.drawImage(base,0,0,W,H);
     const tm=reduced.matches?0:t;
-    for(const plot of PLOTS) {
+    for(const plot of visibleBeds()) {
       if(plot.i>=plots&&(plot.i>=plots+8||state.view))continue;
-      bed(ctx,plot,plot.i<plots,state.selection===plot.i);
+      bed(ctx,plot,plot.i<plots,state.layoutMode==='bed'?state.moveSource===plot.i:state.selection===plot.i);
       const plant=v.slots[plot.i];
       if(plant?.fertilizer){
         const color=plant.fertilizer==='stardust'?'#e2c0ff':'#e2dfa0';
@@ -758,6 +745,31 @@ export function mountMap(canvas, get, select, open, decorate) {
         path(ctx,[[p.x,p.y-4],[p.x,p.y+4]],'#4c6240',1.5);
       }
     }
+    for(const spot of PATH_SPOTS){
+      const style=PATH_STYLES[gardenPaths(v)[spot.i]];
+      if(style){
+        for(let i=0;i<5;i++){
+          const x=spot.x+(i%3-1)*8.5,y=spot.y-7+Math.floor(i/3)*10+(i%2)*1.5;
+          round(ctx,x-4,y,8,8,style===PATH_STYLES.brick?1:3,style.color,'#665a4677');
+        }
+      }
+      if(state.layoutMode==='path')sign(ctx,spot.x,spot.y,String(spot.i+1),true);
+    }
+    if(state.layoutMode==='bed')for(const spot of BED_SITES){
+      const owner=siteOccupant(g,spot.i);
+      if(owner===undefined||owner>=plots){
+        round(ctx,spot.x-23,spot.y-13,46,26,5,'#f6d78d67','#fff4c7');
+        sign(ctx,spot.x,spot.y+21,String(spot.i+1),true);
+        path(ctx,[[spot.x-5,spot.y],[spot.x+5,spot.y]],'#fcf0bf',1.3);
+        path(ctx,[[spot.x,spot.y-5],[spot.x,spot.y+5]],'#fcf0bf',1.3);
+      }
+    }
+    const shown=specimens(v);
+    for(const spot of EXHIBITS){
+      oval(ctx,spot.x,spot.y+3,29,13,'#3d533c62');
+      round(ctx,spot.x-27,spot.y-11,54,24,9,'#b58c6a','#dfcfa2');
+      round(ctx,spot.x-22,spot.y-8,44,16,6,'#5e6250','#8c9c73');
+    }
     const figures=landmarks.map(([key,spot])=>({y:spot.y,draw:()=>{
       cottage(ctx,spot.x,spot.y,{glass:key==='bench',market:key==='market',coop:key==='pets'});
       bloomPatch(ctx,spot.x-42,spot.y+2,key+'flowers',16);
@@ -765,7 +777,7 @@ export function mountMap(canvas, get, select, open, decorate) {
     }}));
     const mill=FARM_MARKERS.mill;
     figures.push({y:mill.y,draw:()=>creekMill(ctx,mill.x,mill.y-12,state.millRestored,tm)});
-    for(const plot of PLOTS){
+    for(const plot of visibleBeds()){
       const plant=v.slots[plot.i];
       if(!plant)continue;
       figures.push({y:plot.y,draw:()=>plantArt(ctx,plot,plant,now,tm,current=>{
@@ -776,6 +788,10 @@ export function mountMap(canvas, get, select, open, decorate) {
         }
         return phenotypeCache.get(cacheKey);
       })});
+    }
+    for(const spot of EXHIBITS){
+      const record=shown[spot.i];
+      if(record)figures.push({y:spot.y,draw:()=>paintCrop(ctx,spot.x,spot.y-1,record,1,tm)});
     }
     const roamed=roam(reduced.matches?0:dt,t,outside,visibleBeds(),state.view?v.owner:'home');
     for(const {walker,pet} of roamed)
@@ -797,6 +813,7 @@ export function mountMap(canvas, get, select, open, decorate) {
       oval(ctx,PLACES.pets.x+24,PLACES.pets.y-16,4.2,5.2,now>=g.nest.ready?'#ffe9ad':'#d8bba3');
       if(now>=g.nest.ready)glow(ctx,PLACES.pets.x+24,PLACES.pets.y-16,21,'#fff0a283');
     }
+    if(!state.view||Object.keys(shown).length)sign(ctx,547,681,'Showcase Beds',true);
     if(v.display.length) {
       for(let i=0;i<Math.min(6,v.display.length);i++){
         const x=585+i*10,y=550;
@@ -862,9 +879,10 @@ export function mountMap(canvas, get, select, open, decorate) {
     },
     focusPlot(i,fn){
       if(!PLOTS[i])return;
-      focus(PLOTS[i].x,PLOTS[i].y+31);targetAction=fn||null;
+      const spot=BED_SITES[bedSite(get().view||get().garden,i)];
+      focus(spot.x,spot.y+31);targetAction=fn||null;
     },
-    effect(i,text){const plot=PLOTS[i];if(plot)events.push({x:plot.x,y:plot.y-27,text,at:performance.now()});},
+    effect(i,text){const plot=BED_SITES[bedSite(get().view||get().garden,i)];if(plot)events.push({x:plot.x,y:plot.y-27,text,at:performance.now()});},
     destroy(){cancelAnimationFrame(frame);ro.disconnect();}
   };
 }
