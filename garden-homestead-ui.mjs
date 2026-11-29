@@ -1,8 +1,9 @@
+import {RODS,BAIT,tackle,specialFish} from './garden-tackle.mjs?v=4.1.0';
 import {
   FISH,LIVESTOCK,GRADE_NAMES,ANIMAL_SHINY_CHANCE,adult,animalPrice,animalTitle,animalWorth,animalGenetics,animalSaleBlock,
   breedingMales,breedingPrice,hasLivestockCollection,canProduce,orderItems,penCapacity,penOccupancy,penPrice,productGrade,
   productReady,productWorth,sexLabel,townEnds,townOrders
-} from './garden-homestead.mjs?v=4.0.0';
+} from './garden-homestead.mjs?v=4.1.0';
 
 export function homesteadUI({btn,empty,esc,genes,hint,row,saleLabel,section,tags,timer,token,weightLabel}) {
   const coins=n=>saleLabel(n)+' coins';
@@ -115,17 +116,44 @@ export function homesteadUI({btn,empty,esc,genes,hint,row,saleLabel,section,tags
       '<div class="bb-herd-footer"><span aria-live="polite" data-herd-total>0 selected</span>'+
       btn('Review sale','herdReview','','primary','disabled')+'</div>';
   }
-  const catchSub=f=>weightLabel(f.weight)+' · '+coins(f.value)+(f.trophy?' '+tags('✦ Trophy','shiny'):'');
-  const fishing=(h)=>hero('creek','Creek Fishing','A cast takes a few seconds. Reel when the marker reaches the green zone.')+
-    '<div class="bb-small-actions">'+btn('Cast line','castFish','','primary',h.fish.length>=80?'disabled':'')+
-    btn('Fishing Records','tab','fishRecords')+btn('Town Orders','tab','town')+'</div>'+
-    section('Creel · '+h.fish.length+'/80',h.fish.map(f=>row({art:fishArt(f),title:FISH[f.species].name,
-      sub:catchSub(f),actions:btn('Sell',f.trophy?'fishSaleAsk':'sellFish',f.id,'quiet')})).join('')||
-      empty('Your catch will show up here. Sell fish for coins or bring them to town.'),
-      h.fish.length>1?btn('Sell all','creelAsk','','quiet'):'');
-  const caught=f=>'<div class="bb-fish-result '+(f.trophy?'is-trophy':'')+'">'+fishArt(f)+
-    '<strong>'+FISH[f.species].name+'</strong><span>'+catchSub(f)+'</span></div>'+
-    '<div class="bb-small-actions">'+btn('Cast again','castFish','','primary')+btn('Sell for '+coins(f.value),'sellFish',f.id)+'</div>';
+  const catchSub=f=>weightLabel(f.weight)+' · '+coins(f.value)+(f.trophy?' '+tags('✦ Trophy','shiny'):'')+
+    (f.variant?' '+tags(f.variant,'mutation'):'');
+  const fishing=h=>{
+    const gear=tackle(h);
+    return hero('creek','Creek Fishing','Time your reel for the green. Bigger fish may make a second or third run.')+
+      row({art:token('🎣','#a5c7b4'),title:RODS[gear.rod].name,sub:BAIT[gear.bait].name+
+        (gear.bait!=='none'?' · '+(gear.stock[gear.bait]??0)+' left':''),actions:btn('Tackle Shop','tab','tackle')})+
+      '<div class="bb-small-actions">'+btn('Cast line','castFish','','primary',h.fish.length>=80?'disabled':'')+
+      btn('Fishing Records','tab','fishRecords')+btn('Town Orders','tab','town')+'</div>'+
+      section('Creel · '+h.fish.length+'/80',h.fish.map(f=>row({art:fishArt(f),title:FISH[f.species].name,
+        sub:catchSub(f),actions:btn('Sell',specialFish(f)?'fishSaleAsk':'sellFish',f.id,'quiet')})).join('')||
+        empty('Your catch will show up here. Sell fish for coins or bring them to town.'),
+        h.fish.length>1?btn('Sell all','creelAsk','','quiet'):'');
+  };
+  const gearShop=(h,balance)=>{
+    const gear=tackle(h);
+    return hero('creek','Tackle Shop','Better rods give you more time and a wider reel window.')+
+      section('Rods',Object.entries(RODS).map(([key,r])=>{
+        const owned=gear.owned.includes(key);
+        return row({art:token('🎣','#bccba8'),title:r.name,sub:r.description,
+          actions:gear.rod===key?tags('Equipped','heritable'):owned?btn('Equip','useRod',key):
+            btn(coins(r.price),'buyRod',key,'',balance<r.price?'disabled':'')});
+      }).join(''))+
+      section('Bait',Object.entries(BAIT).map(([key,b])=>{
+        const n=gear.stock[key]??0;
+        return row({art:token(b.icon,'#d5c6a1'),title:b.name,sub:key==='none'?'Catch the ten original creek species.':b.description+' · '+n+' owned',
+          actions:'<div class="bb-small-actions">'+(b.price?btn(b.count+' for '+coins(b.price),'buyBait',key,'',balance<b.price||n+b.count>99?'disabled':''):'')+
+            (key===gear.bait?tags('Equipped','heritable'):key==='none'||n?btn('Equip','useBait',key):'')+'</div>'});
+      }).join(''))+btn('Back to fishing','tab','fishing','primary');
+  };
+  const caught=(f,progress)=>{
+    const big=specialFish(f);
+    return '<div class="bb-fish-result '+(big?'is-trophy bb-big-reveal':'')+'" style="--reveal-color:'+FISH[f.species].color+'">'+
+      (big?'<canvas width="248" height="115" data-fish-art aria-hidden="true"></canvas>':fishArt(f))+
+      '<strong>'+FISH[f.species].name+'</strong><span>'+catchSub(f)+'</span></div>'+progress+
+      '<div class="bb-small-actions">'+btn('Cast again','castFish','','primary')+
+      btn('Sell for '+coins(f.value),big?'fishSaleAsk':'sellFish',f.id)+'</div>';
+  };
   const records=(h,id,board,mode)=>{
     const spec=FISH[id], personal=h.records[id];
     const ranks=key=>board?.[key]?.length?board[key].map((r,i)=>row({
@@ -144,30 +172,37 @@ export function homesteadUI({btn,empty,esc,genes,hint,row,saleLabel,section,tags
       const got=orderItems(h,o);
       const desc=o.kind==='stock'?LIVESTOCK[o.item].product:o.item?FISH[o.item].name:'Any fish';
       const art=o.kind==='stock'?token(LIVESTOCK[o.item].productIcon,LIVESTOCK[o.item].color):o.item?fishArt({species:o.item}):token('🐟','#aaccc3');
-      return row({art,title:o.name,sub:o.qty+' × '+desc+' · '+coins(o.reward),
+      return row({art,title:o.name,sub:o.qty+' × '+desc+' · '+coins(o.reward)+(o.done?'':' · '+Math.min(got,o.qty)+'/'+o.qty+' gathered'),
         actions:o.done?tags('Delivered','heritable'):btn(got>=o.qty?'Deliver':Math.min(got,o.qty)+'/'+o.qty,'fillTown',o.id,got>=o.qty?'primary':'quiet',got<o.qty?'disabled':'')});
     }).join(''),timer(townEnds(now),'Refreshing'));
-  return {farm,care,herd,fishing,caught,records,town,coins};
+  return {farm,care,herd,fishing,gearShop,caught,records,town,coins};
 }
 
-export function playFishing(dialog,onLand,onSound) {
-  const note=dialog.querySelector('[data-fishing-note]');
-  const meter=dialog.querySelector('.bb-reel-meter');
-  const button=dialog.querySelector('[data-reel]');
-  const biteAt=performance.now()+850+Math.random()*1050;
-  const center=.53+Math.random()*.11;
-  const sweep=1420;
-  meter.style.setProperty('--target',(center*100)+'%');
-  let frame,finished=false,started=false;
+export function playFishing(dialog,encounter,onLand,onMiss,onSound){
+  const note=dialog.querySelector('[data-fishing-note]'), meter=dialog.querySelector('.bb-reel-meter');
+  const button=dialog.querySelector('[data-reel]'), rounds=dialog.querySelector('[data-reel-round]');
+  const hits=[];
+  let stage=0, frame, finished=false, started=false, biteAt;
   const stop=()=>{finished=true;cancelAnimationFrame(frame);};
-  const miss=msg=>{
-    stop();note.textContent=msg;onSound('miss');
+  const advance=()=>{
+    const beat=encounter.beats[stage];
+    biteAt=performance.now()+(stage===0?850+Math.random()*650:530);
+    started=false;
+    meter.style.setProperty('--target',beat.center*100+'%');
+    meter.style.setProperty('--zone',beat.window*200+'%');
+    meter.style.setProperty('--position','0%');
+    meter.classList.remove('is-biting');
+    rounds.textContent=encounter.beats.length>1?'Pull '+(stage+1)+' of '+encounter.beats.length:'';
+    note.textContent=stage===0?'Wait for a bite…':'Hold on. It’s making another run!';
+  };
+  const miss=message=>{
+    stop();note.textContent=message;onSound('miss');onMiss();
     button.textContent='Cast again';button.dataset.bb='castFish';
     button.focus({preventScroll:true});
   };
   const tick=t=>{
     if(finished||!dialog.open||!meter.isConnected)return;
-    const p=(t-biteAt)/sweep;
+    const p=(t-biteAt)/encounter.beats[stage].sweep;
     if(p>1){miss('The fish got away. Ready for another cast?');return;}
     if(p>=0&&!started){
       started=true;
@@ -181,13 +216,16 @@ export function playFishing(dialog,onLand,onSound) {
   button.addEventListener('click',event=>{
     if(finished)return;
     event.stopPropagation();
-    const p=(performance.now()-biteAt)/sweep;
+    const beat=encounter.beats[stage], p=(performance.now()-biteAt)/beat.sweep;
     if(p<0){miss('Too early. Wait for the bite.');return;}
-    const error=Math.abs(p-center);
-    if(error>.26){miss('That one slipped off the hook. Try again?');return;}
-    stop();button.disabled=true;note.textContent=error<=.115?'Great reel!':'Fish on!';
-    onLand(Math.max(0,1-error/.26));
+    if(Math.abs(p-beat.center)>beat.window){miss('That one slipped off the hook. Try again?');return;}
+    hits.push(p);
+    stage++;
+    if(stage<encounter.beats.length){advance();return;}
+    stop();button.disabled=true;note.textContent='Fish on!';
+    onLand(hits);
   });
+  advance();
   dialog.addEventListener('close',()=>{if(!dialog.open||!meter.isConnected)stop();},{once:true});
   button.focus({preventScroll:true});
   frame=requestAnimationFrame(tick);

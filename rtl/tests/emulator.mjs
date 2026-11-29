@@ -5,6 +5,7 @@ import {getFirestore} from 'firebase-admin/firestore';
 import {createBackend} from '../netlify-runtime.mjs';
 import {LeagueService} from '../service.mjs';
 import {centralTime,weekSlots} from '../league.mjs';
+import {createDraft,draftTurn} from '../draft.mjs';
 
 const projectId='demo-rtl',authHost='http://127.0.0.1:9099/identitytoolkit.googleapis.com',dbHost='http://127.0.0.1:8080';
 if(process.env.FIRESTORE_EMULATOR_HOST!=='127.0.0.1:8080'||process.env.FIREBASE_AUTH_EMULATOR_HOST!=='127.0.0.1:9099')
@@ -59,6 +60,26 @@ const protectedWrite=await fetch(raw+'/greenside/platform/accounts/'+user.uid,{
 assert.equal(protectedWrite.status,403);
 assert.equal((await db.doc('rtl/v1/franchises/'+user.uid).get()).data().active,undefined);
 assert(Buffer.isBuffer((await db.doc('rtl/v1/franchises/'+user.uid).get()).data().packed));
+const purchase=(await call('manage',{mode:'buyPack',data:{level:0}},signed.idToken,'pack-purchase')).result;
+assert.equal(purchase.size,3);
+assert(!Object.hasOwn(purchase,'cards'));
+assert.equal((await call('manage',{mode:'buyPack',data:{level:0}},signed.idToken,'pack-purchase')).result.id,purchase.id);
+assert.equal((await call('overview',{})).result.team.balance,250);
+const boardId='emulator-0';
+const draft=createDraft(boardId,week,0,[{id:user.uid,name:'Coyotes',npc:false,place:1}],at,at+draftTurn*3,'draft-test');
+await repo.transaction(async tx=>{
+  const team=await tx.get('franchises/'+user.uid);
+  tx.set('franchises/'+user.uid,{...team,latestDraft:boardId});
+  tx.set('drafts/'+boardId,draft);
+});
+assert.equal(await status('/rtl/v1/drafts/'+boardId,signed.idToken),403);
+const room=(await call('draft',{})).result;
+assert.equal(room.onClock.id,user.uid);
+const [pick,replay]=await Promise.all([0,1].map(()=>call('draftPick',{board:boardId,turn:0,player:room.open[0]})));
+assert.equal(pick.result.picks.length,1);
+assert.equal(pick.result.picks[0].copy,replay.result.picks[0].copy);
+assert.equal((await repo.get('players/'+pick.result.picks[0].copy)).owner,user.uid);
+assert(Buffer.isBuffer((await db.doc('rtl/v1/drafts/'+boardId).get()).data().packed));
 for(let i=0;i<2;i++)await repo.transaction(async tx=>tx.set('players/page-'+i,{id:'page-'+i,owner:user.uid,player:i,skills:{}}));
 const reserve=await repo.query('players',[['owner','==',user.uid]],[['id','asc']],1,['page-0']);
 assert.equal(reserve[0].id,'page-1');

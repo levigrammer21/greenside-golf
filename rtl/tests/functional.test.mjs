@@ -7,6 +7,7 @@ import {centralDay,centralTime,dayOffset,weekKey,weekSlots,npcTeam,regularSchedu
 import {MemoryRepository} from '../repository.mjs';
 import {LeagueService} from '../service.mjs';
 import {gameStakes,gameTimeline,roleFits} from '../gameday.mjs';
+import {createDraft,draftRounds,draftTurn,packPrices} from '../draft.mjs';
 const clock=()=>({value:centralTime('2026-11-29',13)});
 const salt='road-to-the-league-local-test-salt';
 const profile=(name='Coyotes')=>({name,city:'Stroud',colors:['#254a60','#d7f878'],abbreviation:'STC',logo:5});
@@ -316,6 +317,75 @@ test('Daily recruiting is idempotent across requests and resets at midnight Cent
   assert.equal((await api.roster('one')).rows.length,1);
   assert.equal((await api.overview('one')).packs.length,1);
 });
+test('League packs contain three cards, charge once, and are capped by franchise league and cash',async()=>{
+  const {api,repo}=await setup(['one','two']);
+  await assert.rejects(api.manage('one','buyPack',{level:1},'locked'),/Reach this league/);
+  const [pack,retry]=await Promise.all(['same','same'].map(nonce=>api.manage('one','buyPack',{level:0},nonce)));
+  assert.deepEqual(pack,retry);
+  assert.equal(pack.kind,'purchase');
+  assert.equal(pack.size,3);
+  assert(!Object.hasOwn(pack,'cards'));
+  assert.equal((await api.team('one')).balance,1000-packPrices[0]);
+  await assert.rejects(api.manage('one','buyPack',{level:0},'second'),/insufficient funds/);
+  assert.equal((await repo.query('ledger',[['owner','==','one'],['kind','==','Pack purchase']])).length,1);
+  await assert.rejects(api.manage('two','reveal',{id:pack.id,all:true}),/Pack not found/);
+  assert.equal((await api.manage('one','reveal',{id:pack.id,all:true})).revealed.length,3);
+  assert.equal((await api.roster('one')).rows.length,3);
+  await repo.transaction(async tx=>{
+    const team=await tx.get('franchises/two');
+    tx.set('franchises/two',{...team,level:2,balance:10000});
+  });
+  assert.equal((await api.manage('two','buyPack',{level:2})).level,2);
+  assert.equal((await api.manage('two','buyPack',{level:0})).level,0);
+  await assert.rejects(api.manage('two','buyPack',{level:3}),/Reach this league/);
+});
+test('Draft repeats final placement for three rounds, uses private queues, and skips NPC roster writes',async()=>{
+  const {api,repo,time}=await setup(['champ','second','viewer'],1);
+  const id='2026-11-30_0', npc=await api.team('npc-0-0');
+  const order=[{id:'champ',place:1,name:'Champ',npc:false},{id:npc.id,place:2,name:'NPC',npc:true},
+    {id:'second',place:3,name:'Second',npc:false}];
+  const end=time.value+9*draftTurn;
+  const board=createDraft(id,'2026-11-30',0,order,time.value,end,'synthetic draft');
+  await repo.transaction(async tx=>{
+    tx.set('drafts/'+id,board);tx.set('control/activeDrafts',{ids:[id]});
+    for(const owner of ['champ','second']){
+      const team=await tx.get('franchises/'+owner);
+      // Promotion may already have happened. The draft uses the league just finished.
+      tx.set('franchises/'+owner,{...team,latestDraft:id,level:owner==='champ'?1:0});
+    }
+  });
+  const pre=await api.draft('champ');
+  assert.equal(pre.rank,1);
+  assert.equal(pre.open.length,12);
+  assert.equal(new Set(pre.open).size,12);
+  assert.equal(await api.draft('viewer'),null);
+  await assert.rejects(api.draftPick('second',{board:id,turn:0,player:pre.open[0]}),/no longer on your clock/);
+  const queued=pre.open.slice(-1);
+  await api.draftQueue('second',{board:id,players:queued});
+  assert.deepEqual((await api.draft('champ')).queue,[]);
+  const [result,retry]=await Promise.all([0,1].map(()=>api.draftPick('champ',{board:id,turn:0,player:pre.open[0]})));
+  assert.deepEqual(result,retry);
+  assert.equal(result.picks[1].kind,'npc');
+  assert.equal(result.onClock.id,'second');
+  assert.equal((await api.roster('champ')).rows.length,1);
+  time.value+=draftTurn;
+  const roundTwo=await api.draft('champ');
+  assert.equal(roundTwo.picks[2].player,queued[0]);
+  assert.equal(roundTwo.picks[2].kind,'queue');
+  assert.equal(roundTwo.onClock.id,'champ');
+  await assert.rejects(api.draftPick('champ',{board:id,turn:3,player:pre.open[0]}),/already been picked/);
+  time.value=end;
+  await api.advanceDrafts(time.value);
+  const complete=await api.draft('champ');
+  assert.equal(complete.onClock,null);
+  assert.deepEqual(complete.picks.map(p=>p.club),Array.from({length:draftRounds},()=>order.map(c=>c.id)).flat());
+  assert.equal(new Set(complete.picks.map(p=>p.player)).size,9);
+  assert.equal((await api.roster('champ')).rows.length,3);
+  assert.equal((await api.roster('second')).rows.length,3);
+  assert.deepEqual(await api.team(npc.id),npc);
+  assert.equal((await api.roster(npc.id)).rows.length,0);
+  assert.deepEqual((await repo.get('control/activeDrafts')).ids,[]);
+});
 test('Exhibitions are limited by Central day, retries pay once, friendlies require their recipient',async()=>{
   const {api,time,repo}=await setup(['alpha','beta','gamma'],3);
   const g=await api.exhibition('alpha',{mode:'paid',nonce:'paid-1'});
@@ -378,14 +448,19 @@ test('Scheduled ticks recover from a missed run, count each official game once a
   await api.tick();
   const state=await repo.get('control/season');
   assert(state.complete);
-  const packs=(await api.overview('manager')).packs.filter(p=>p.kind!=='welcome');
-  assert.equal(packs.length,1);
-  assert.equal(packs[0].size,packSize(packs[0].place));
-  assert.equal((await api.history('manager')).results.length,1);
+  assert.equal((await api.overview('manager')).packs.filter(p=>p.kind!=='welcome').length,0);
+  const history=await api.history('manager'), board=await api.draft('manager');
+  assert.equal(history.results.length,1);
+  assert.equal(board.rank,history.results[0].place);
+  assert.equal(board.level,history.results[0].level);
+  assert.equal(board.onClock.id,'manager');
   const teams=await api.allTeams();
   for(let level=1;level<5;level++)assert.equal(teams.filter(t=>t.level===level).length,16);
+  time.value=board.closesAt;
   await api.tick();
-  assert.equal((await api.overview('manager')).packs.filter(p=>p.kind!=='welcome').length,1);
+  const completed=await api.draft('manager');
+  assert.equal(completed.picks.filter(p=>p.club==='manager').length,3);
+  assert.equal((await api.roster('manager')).rows.filter(p=>p.source.includes('draft')).length,3);
 });
 
 test('Scoped Spark rule update preserves all other lines and rejects a mismatched worker',async()=>{

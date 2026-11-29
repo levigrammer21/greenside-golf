@@ -1,5 +1,6 @@
-import {CROPS,MUTATIONS} from './garden-catalog.mjs?v=4.0.0';
-import {FISH,LIVESTOCK,homestead,adult} from './garden-homestead.mjs?v=4.0.0';
+import {specimens} from './garden-landscape.mjs?v=4.1.0';
+import {CROPS,MUTATIONS} from './garden-catalog.mjs?v=4.1.0';
+import {FISH,LIVESTOCK,homestead,adult} from './garden-homestead.mjs?v=4.1.0';
 
 const WEEK=604_800_000;
 export const FAIR_BEGINS=Date.UTC(2026,10,28);
@@ -36,7 +37,7 @@ export const fairTarget=event=>event.stat==='small'?maximumWeight-event.target:e
 export const entryValue=(event,score)=>event.stat==='small'?maximumWeight-score:score;
 export function fairCandidates(g,event,now){
   const h=homestead(g);
-  const items=event.kind==='crop'?[...g.produce,...g.display].filter(p=>p.crop===event.species):
+  const items=event.kind==='crop'?[...g.produce,...g.display,...Object.values(specimens(g))].filter(p=>p.crop===event.species):
     event.kind==='animal'?h.animals.filter(a=>a.species===event.species&&a.parents.length&&a.generation>=2&&adult(a,now)):
       h.fish.filter(f=>f.species===event.species);
   return items.filter(item=>fairScore(event,item)>0).sort((a,b)=>fairScore(event,b)-fairScore(event,a));

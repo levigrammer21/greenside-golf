@@ -1,6 +1,6 @@
 # The Rec Club
 
-[Play The Rec Club](https://levigrammer21.github.io/therecclub/). The club includes Greenside Golf 1.2.0 and Backyard Bounty 4.0.0. Golf includes exhibition, a property workshop, 32-event professional seasons, and asynchronous careers and leagues.
+[Play The Rec Club](https://levigrammer21.github.io/therecclub/). The club includes Greenside Golf 1.2.0 and Backyard Bounty 4.1.0. Golf includes exhibition, a property workshop, 32-event professional seasons, and asynchronous careers and leagues.
 
 ## Backyard Bounty
 
@@ -10,11 +10,13 @@ Each player starts with one bed and can buy the next bed individually. Sell prod
 
 Crops and eggs advance while you’re away. Open the Weather Guide from the weather badge. While you’re in the garden, each weather window can add a mutation even to a ripe plant. Mutations can stack. The Weather Guide previews the next two windows. Mark a ripe bed **Leave for the Storm** to protect it from bulk pickup. A return summary highlights newly ripe crops and ready eggs. Open the Pet Lodge for egg odds and the collection panel. Each hatch has an independent 1% chance of a shiny variant. Up to six pets can be outside, and the follower provides its perk.
 
-Open the **Barnyard** from the map or garden tools to buy animals, collect products, and breed adults of the same species. Open **Manage herd** to compare traits and sale prices, protect favorites with Keep, and review sales of selected livestock. The creek dock has a timing-based fishing game with ten species, personal catch records, and shared leaderboards for both weight extremes. Sell your catches and animal products or turn them in at **Town Orders**.
+Open the **Barnyard** from the map or garden tools to buy animals, collect products, and breed adults of the same species. Open **Manage herd** to compare traits and sale prices, protect favorites with Keep, and review sales of selected livestock. The creek dock has a timing-based fishing game with eighteen species, personal catch records, and shared leaderboards for both weight extremes. Sell your catches and animal products or turn them in at **Town Orders**.
 
 Open **Sell seeds** in the Seed Tin or Seed Shed. Use the spare-common shortcut to keep the best plain seed of each crop, or select seeds by crop. The planting menu lists every seed and its mutations. Toggle sound effects with the speaker button on the map. Apply fertilizer from a growing crop’s details for a higher mutation chance on that harvest. Hire farmhands in the Garden or Barnyard tools and pay hourly wages while your garden is open. Pause any hand from the Farmhands panel, and choose which pens the breeder can work in.
 
 The **County Fair** runs in four-week seasons with crop, livestock, and fishing events. Hit a weekly target for a personal ribbon. Your best three weeks count toward shared standings. After judging ends, claim your award and choose up to three to show on your farm. Open the **Breeding Book** in the Barnyard to found a line at generation 3 and 90 quality, or contribute goods and coins to restore the **Creek Mill** together.
+
+Open **Garden Layout** to move beds to free sites or place paths, and put harvested specimens in **Showcase Beds** to preserve their size, coloring, and mutations for visitors. The **Tackle Shop** sells bait and stronger rods. Difficult fish need multiple timed pulls, and order progress appears as you gather matching items.
 
 Browse Rec Club accounts in **Friends**. Open the weekly **Club Order** from Friends or the Farm Stand. Each contributor can claim a reward once the shared order is filled. The **Player Shop** buys and sells seeds and pets with coins, with a 10% fee on player sales. The **Crop Records** screen ranks the best single harvest value per crop. The current season starts at `/greenside/platform/gardenSeasons/long-haul-2026`. The first season's progress remains in its original documents.
 

@@ -1,3 +1,5 @@
+import {encounter} from "./garden-tackle.mjs";
+import {advancedTasks} from "./garden-quest-progress.mjs";
 import {FAIR_BEGINS,roundEnds,fairEvents,fairScore,fairEndgame,fairStandings} from "./garden-endgame.mjs";
 import {familyTree,lineScene} from "./garden-homestead.mjs";
 import {HANDS,handActive,pendingCrew} from "./garden-crew.mjs";
@@ -5,7 +7,7 @@ import {FISH,LIVESTOCK,animalPrice,animalWorth,animalGenetics,applyHomestead,hom
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  action, compatible, cycle, random, FERTILIZERS, seedBuyback, ordinarySeed, spareSeedIds, CROPS, EGGS, PETS, EXPANSIONS, fairEnd, fairWeek, gardenSnapshot, level, market,
+  action, compatible, cycle, random, MUTATIONS, FERTILIZERS, seedBuyback, ordinarySeed, spareSeedIds, CROPS, EGGS, PETS, EXPANSIONS, fairEnd, fairWeek, gardenSnapshot, level, market,
   newGarden, petOf, phenotype, plotCount, weather, seedGroups, previewSeed, seedInheritance, yardIds, YARD_LIMIT, pendingWeather, orders, ordersEnd, marketPayout, seedBonusChance, breedingLesson, awayReport, clubMatch, isShiny
 } from './garden-core.mjs';
 
@@ -344,7 +346,7 @@ test('Creek records retain both extremes after sale and town orders use cheaper 
   const trophy=cast(start+2000,'three',[.001,.0001,.8]);
   const ghost=cast(start+3000,'four',[.99999,.0001,.8]);
   cast(start+4000,'five',[.001,.1,.2]);
-  assert.equal(Object.keys(FISH).length,10);
+  assert.equal(Object.keys(FISH).length,18);
   assert.equal(first.species,'shiner');
   assert.equal(g.homestead.records.shiner.small.weight,tiny.weight);
   assert.equal(g.homestead.records.shiner.big.weight,trophy.weight);
@@ -553,4 +555,66 @@ test('Creek restoration consumes exact eligible items and gives personal contrib
   assert.equal(p.garden.homestead.fish[0].id,'rich');
   assert.throws(()=>p.do('millDonate',{track:'crops',amount:1,item:'invalid'}),/mutated crop/);
   assert.deepEqual(fairEndgame(p.garden).mill,{coins:1000,fleece:2,fish:1});
+});
+
+test('Layout moves keep crop and compost, preserve locked sites, and publish exact showcase specimens',()=>{
+  const p=play();
+  p.garden.coins=1500;
+  p.do('compost',{plot:0});
+  p.do('plant',{plot:0,seed:p.garden.seeds[0].id});
+  const planted=p.garden.slots[0];
+  p.do('moveBed',{plot:0,site:1,from:0});
+  assert.equal(p.garden.decor.bedSites[0],1);
+  assert.equal(p.garden.decor.bedSites[1],0);
+  assert.deepEqual(p.garden.slots[0],planted);
+  assert.equal(p.garden.compost[0],true);
+  assert.throws(()=>p.do('moveBed',{plot:0,site:24,from:0}),/bed moved/);
+  p.do('moveBed',{plot:0,site:24,from:1});
+  const crop=p.do('harvest',{plot:0},planted.ready).result;
+  p.do('showCrop',{site:0,crop:crop.id},planted.ready);
+  const scene=gardenSnapshot(p.garden,'guest','Guest');
+  assert.equal(scene.decor.specimens[0].weight,crop.weight);
+  assert.deepEqual(scene.decor.specimens[0].genes,crop.genes);
+  assert.deepEqual(scene.decor.specimens[0].mutations,crop.mutations);
+  p.do('unshowCrop',{site:0},planted.ready);
+  assert.deepEqual(p.garden.produce.find(c=>c.id===crop.id),crop);
+  p.do('gardenPath',{site:0,style:'mosaic'});
+  assert.equal(p.garden.decor.paths[0],'mosaic');
+});
+
+test('Rare fish require bait and rod tiers, each pull must land, and catches advance the relevant quest',()=>{
+  const p=play();
+  p.garden.coins=24000;
+  const cast={id:'gated-rare',rod:'moon',bait:'glow'};
+  const gear={rod:'moon',bait:'glow',stock:{glow:6}};
+  while(encounter(gear,random(cast.id)).species!=='moonray')cast.id+='.';
+  const target=encounter(gear,random(cast.id));
+  assert.equal(target.beats.length,3);
+  assert.notEqual(encounter({...gear,rod:'willow'},random(cast.id)).species,'moonray');
+  assert.notEqual(encounter({...gear,bait:'none'},random(cast.id)).species,'moonray');
+  p.do('buyRod',{gear:'moon'});
+  p.do('buyBait',{gear:'glow'});
+  const previous=p.garden;
+  const hits=target.beats.map(beat=>beat.center);
+  assert.throws(()=>p.do('catchFish',{cast,hits:hits.slice(0,1)}),/off the hook/);
+  const fish=p.do('catchFish',{cast,hits});
+  assert.equal(fish.species,'moonray');
+  assert.equal(p.garden.homestead.gear.stock.glow,5);
+  assert.throws(()=>p.do('catchFish',{cast,hits},start+1000),/already ended/);
+  assert.ok(advancedTasks(previous,p.garden,start).some(x=>x.label==='fish'&&x.count===1&&x.total===4));
+  p.do('missFish',{cast:{...cast,id:'new-cast'}},start+1000);
+  assert.equal(p.garden.homestead.gear.stock.glow,4);
+});
+
+test('Titan genetics survive harvest and preserve full specimen data',()=>{
+  const p=play();
+  const seed=p.garden.seeds[0];
+  seed.mutations=['titan','cosmos'];seed.mutation='cosmos';
+  let id='titan-';
+  while(random(id+'#0')()>.79)id+='x';
+  p.do('plant',{plot:0,seed:seed.id,id});
+  const plant=p.garden.slots[0], result=phenotype(plant,p.garden);
+  assert.ok(result.mutations.includes('titan'));
+  assert.ok(result.weight>CROPS.radish.weight*2.7);
+  assert.ok(result.mutations.every(key=>MUTATIONS[key]));
 });

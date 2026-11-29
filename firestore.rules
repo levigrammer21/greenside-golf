@@ -410,7 +410,7 @@ service cloud.firestore {
         match /fishBoards/{species}/entries/{uid} {
           function matchesCatch() {
             let record = afterGarden(uid).homestead.records[species];
-            return species in ['shiner','chub','bluegill','sunfish','perch','crappie','bass','catfish','gar','ghost']
+            return species in ['shiner','chub','bluegill','sunfish','perch','crappie','bass','catfish','gar','ghost','trout','burbot','dace','pike','glassfin','koi','sturgeon','moonray']
               && next().keys().hasOnly(['owner','name','species','big','small'])
               && next().owner == uid && next().species == species && next().name is string
               && next().big == record.big && next().small == record.small

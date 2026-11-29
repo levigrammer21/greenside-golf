@@ -1,4 +1,4 @@
-export const VERSION = '1.1.0';
+export const VERSION = '1.2.0';
 export const CATALOG_VERSION = 'rtl-catalog-1';
 export const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 export const hash = value => {
@@ -180,11 +180,12 @@ export const packOdds = [
   [40000,37000,17000,5000,900,100],[25000,40000,23000,9000,2700,300]
 ];
 export const packSize = placement => [8,7,6,6,5,5,5,5,4,4,4,4][placement-1] || 3;
+export function rollPlayer(rng,league){
+  let roll=Math.floor(rng()*100000);
+  const tier=packOdds[league].findIndex(probability=>(roll-=probability)<0);
+  return fromTier(rng,tier);
+}
 export function packCards(seed, league, place) {
   const rng = random(seed);
-  return Array.from({length:packSize(place)}, () => {
-    let roll = Math.floor(rng()*100000);
-    const tier = packOdds[league].findIndex(probability => (roll -= probability) < 0);
-    return fromTier(rng,tier);
-  });
+  return Array.from({length:packSize(place)},()=>rollPlayer(rng,league));
 }

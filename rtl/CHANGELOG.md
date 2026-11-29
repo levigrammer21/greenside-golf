@@ -1,4 +1,7 @@
-# Road to the League 1.1.0
+# Road to the League 1.2.0
+
+- Adds three-player packs purchased with franchise cash. Teams can buy packs through their current league.
+- Replaces weekly reward packs with a three-round, finish-order draft. NPCs remove prospects from the board, and managers can queue picks for missed turns.
 
 - Adds a game-week Office with playoff stakes, opponent tendencies, kickoff availability, and a first-game guide.
 - Adds spoiler-free, drive-by-drive replays and turning points from recorded plays.
