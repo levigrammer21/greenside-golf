@@ -50,6 +50,11 @@ export const CROPS={
   sugarplum:{...crop('Sugarplum Fir','🎄','#d49bcb','tree',15,98000,76000,3400,1480,4,'Seasonal'),seasonal:true}
 };
 
+export const FERTILIZERS={
+  bloom:{name:'Bloom Booster',icon:'🌿',price:450,mult:1.5},
+  stardust:{name:'Stardust Fertilizer',icon:'✦',price:1800,mult:2}
+};
+
 export const MUTATIONS={
   dew:{name:'Pearldew',color:'#abedee',value:1.55,chance:.18},
   vein:{name:'Coppervein',color:'#ffd28b',value:2.8,chance:.12},

@@ -5,12 +5,13 @@ import {encounter} from "./garden-tackle.mjs";
 import {advancedTasks} from "./garden-quest-progress.mjs";
 import {FAIR_BEGINS,roundEnds,fairEvents,fairScore,fairEndgame,fairStandings} from "./garden-endgame.mjs";
 import {familyTree,lineScene} from "./garden-homestead.mjs";
-import {HANDS,handActive,pendingCrew} from "./garden-crew.mjs";
+import {HANDS,crewDose,handActive,pendingCrew} from "./garden-crew.mjs";
+import {STALKS,stalkTick,stalkClose,stalkPrice,stalkHolding,tradeQuote} from "./garden-stalks.mjs";
 import {FISH,LIVESTOCK,animalPrice,animalWorth,animalGenetics,applyHomestead,homestead,penOccupancy,productReady,townOrders} from './garden-homestead.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  action, compatible, cycle, random, MUTATIONS, FERTILIZERS, seedBuyback, ordinarySeed, spareSeedIds, CROPS, EGGS, PETS, EXPANSIONS, fairEnd, fairWeek, gardenSnapshot, level, market,
+  action, compatible, cycle, random, MUTATIONS, FERTILIZERS, seedBuyback, ordinarySeed, spareSeedIds, uniqueSeedReason, CROPS, EGGS, PETS, EXPANSIONS, fairEnd, fairWeek, gardenSnapshot, level, market,
   newGarden, petOf, phenotype, plotCount, weather, seedGroups, previewSeed, seedInheritance, yardIds, YARD_LIMIT, pendingWeather, orders, ordersEnd, marketPayout, seedBonusChance, breedingLesson, awayReport, clubMatch, isShiny
 } from './garden-core.mjs';
 
@@ -440,14 +441,91 @@ test('Farmhands water once, sort traits, collect, and breed enabled pens while w
   p.do('toggleHand',{hand:'sorter',enabled:false},later);
   const coins=p.garden.coins;
   p.do('crewPulse',{},expiry);
-  assert.equal(p.garden.coins,coins-HANDS.waterer.wage-HANDS.collector.wage-HANDS.breeder.wage);
+  assert.equal(p.garden.coins,coins-HANDS.waterer.wage-HANDS.collector.wage-HANDS.breeder.wage-HANDS.fertilizer.wage);
   assert.equal(handActive(p.garden,'sorter',expiry),false);
   const after=p.garden.coins;
   p.do('toggleHand',{hand:'sorter',enabled:true},expiry);
   assert.equal(p.garden.coins,after-HANDS.sorter.wage);
   p.garden.coins=0;
-  assert.equal(p.do('crewPulse',{},expiry+3_600_000).paused.length,4);
+  assert.equal(p.do('crewPulse',{},expiry+3_600_000).paused.length,5);
   assert.equal(pendingCrew(p.garden,expiry+3_600_001),false);
+});
+
+test('The Fertilizer Hand treats assigned beds once per growing cycle at the regular dose prices',()=>{
+  const p=play('fertilizer');
+  p.garden.coins=13000;
+  assert.throws(()=>p.do('crewBed',{plot:0,dose:'bloom'}),/Hire the Fertilizer Hand/);
+  p.do('hireHand',{hand:'fertilizer'});
+  p.do('expand',{expectedPlot:1});
+  assert.throws(()=>p.do('crewBed',{plot:1,dose:'bloom'}),/placed garden bed/);
+  p.do('placeBed',{plot:1,site:freeBedSquares(p.garden,plotCount(p.garden))[0].i});
+  p.do('buy',{crop:'strawberry',qty:1});
+  p.do('crewBed',{plot:0,dose:'stardust'});
+  p.do('plant',{plot:0,seed:p.garden.seeds.at(-1).id});
+  p.do('plant',{plot:1,seed:p.garden.seeds[0].id});
+  const before=p.garden.coins;
+  assert.equal(p.do('crewPulse').fertilized,1);
+  assert.equal(p.garden.coins,before-FERTILIZERS.stardust.price);
+  assert.equal(p.garden.slots[0].fertilizer,'stardust');
+  assert.equal(p.garden.slots[1].fertilizer,undefined);
+  assert.equal(p.do('crewPulse').fertilized,0);
+  p.do('crewBed',{plot:0,dose:'bloom'});
+  const ready=p.garden.slots[0].ready;
+  p.do('harvest',{plot:0},ready);
+  p.garden.coins=FERTILIZERS.bloom.price-1;
+  assert.equal(pendingCrew(p.garden,ready),false);
+  assert.equal(p.do('crewPulse',{},ready).fertilized,0);
+  p.garden.coins=FERTILIZERS.bloom.price;
+  assert.equal(pendingCrew(p.garden,ready),true);
+  assert.equal(p.do('crewPulse',{},ready).fertilized,1);
+  assert.equal(p.garden.slots[0].fertilizer,'bloom');
+  p.do('crewBed',{plot:0,dose:null});
+  assert.equal(crewDose(p.garden,0),null);
+  assert.equal(p.garden.coins,0);
+});
+
+test('Unique seed labels separate unbuyable variants from plain rare Seed Shed rotation seeds',()=>{
+  const seed=newGarden(start).seeds[0];
+  assert.equal(uniqueSeedReason(seed),null);
+  const rotating={...seed,crop:'moonbloom'};
+  assert.equal(uniqueSeedReason(rotating),null);
+  assert.equal(ordinarySeed(rotating),false);
+  assert.equal(uniqueSeedReason({...seed,crop:'peppermint'}),'Seasonal');
+  assert.equal(uniqueSeedReason({...seed,mutation:'gold'}),'Mutated');
+  assert.equal(uniqueSeedReason({...seed,inherited:['gold']}),'Mutated');
+  assert.equal(uniqueSeedReason({...seed,generation:2}),'Bred line');
+  assert.equal(uniqueSeedReason({...seed,parents:['ancestor']}),'Bred line');
+});
+
+test('Shared Stalk Market quotes fluctuate and track fees, saved shares, and realized gains and losses',()=>{
+  const p=play('trader'), baseTick=stalkTick(start);
+  assert.equal(Object.keys(STALKS).length,3);
+  assert.deepEqual(tradeQuote(105,3,'buy'),{gross:315,fee:19,total:334});
+  assert.deepEqual(tradeQuote(105,3,'sell'),{gross:315,fee:19,total:296});
+  const ticks=Array.from({length:240},(_,i)=>baseTick+i);
+  for(const tick of ticks){
+    assert.ok(stalkPrice('sprout',tick)<stalkPrice('creek',tick));
+    assert.ok(stalkPrice('creek',tick)<stalkPrice('moon',tick));
+  }
+  const trade=(side,shares,tick,at=stalkClose(tick)-1)=>p.do('stalkTrade',{stock:'moon',side,shares,tick},at);
+  const startMarket=ticks.slice(0,120).reduce((a,b)=>stalkPrice('moon',b)<stalkPrice('moon',a)?b:a);
+  const peak=ticks.slice(120).reduce((a,b)=>stalkPrice('moon',b)>stalkPrice('moon',a)?b:a);
+  assert.throws(()=>trade('buy',1,startMarket),/more coins/);
+  p.garden.coins=5000000;
+  assert.throws(()=>trade('buy',1,startMarket,stalkClose(startMarket)),/Prices updated/);
+  const buy=trade('buy',3,startMarket);
+  assert.deepEqual(stalkHolding(p.garden,'moon'),{shares:3,cost:buy.total});
+  assert.equal(buy.fee,tradeQuote(buy.price,3,'buy').fee);
+  assert.throws(()=>trade('sell',4,startMarket),/many shares/);
+  const flip=trade('sell',1,startMarket);
+  assert.ok(flip.profit<0);
+  assert.equal(stalkHolding(JSON.parse(JSON.stringify(p.garden)),'moon').shares,2);
+  const sell=trade('sell',2,peak);
+  assert.ok(sell.profit>0);
+  assert.equal(stalkHolding(p.garden,'moon').shares,0);
+  assert.equal(flip.profit+sell.profit,flip.total+sell.total-buy.total);
+  assert.equal(p.garden.coins,5000000+flip.profit+sell.profit);
+  assert.equal(gardenSnapshot(p.garden,'trader','Trader').stalks,undefined);
 });
 
 

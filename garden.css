@@ -412,3 +412,29 @@ button.bb-weather {
   color:#fff1cf; background:#68424aea; border-color:#e6ccab90; }
 .bb-button.bb-festival-link:hover:not(:disabled),.bb-button.bb-winter-badge:hover:not(:disabled) { background:#8b5355; }
 .bb-section:has(.bb-form) select { border-radius:7px; padding-inline:9px; }
+
+.bb-tag.bb-unique-seed { background:#eadcf1; color:#633568; border-color:#c9adce; }
+.bb-seed-sale .bb-unique-seed { margin-top:4px; }
+.bb-sale-group summary .bb-unique-seed { margin-left:auto; flex-shrink:0; }
+.bb-crew-dose-options { display:grid; gap:7px; }
+.bb-crew-dose-options .bb-button { justify-content:flex-start; }
+.bb-stalk-hero { display:grid; gap:8px; padding:15px; border-radius:11px; color:#fff2d0;
+  background:radial-gradient(ellipse at 90% 0%,#7b835b89,transparent 60%),linear-gradient(125deg,#253b32,#3f5f49); }
+.bb-stalk-hero h2 { color:inherit; font:600 27px/1 Georgia,serif; margin:0; }
+.bb-stalk-hero p { color:#f0e7d3; font-size:12px; line-height:1.4; margin:0; }
+.bb-stalk-close,.bb-stalk-trend,.bb-stalk-hold { display:flex; align-items:center; justify-content:space-between; gap:8px; font-size:12px; }
+.bb-stalk-close { border-top:1px solid #e8cf8950; padding-top:8px; font-weight:650; }
+.bb-stalk-close .bb-timer { background:#f1edcc; color:#3b543a; }
+.bb-stalk-card { display:grid; gap:8px; padding:11px; border:1px solid #d9dfc7; border-radius:10px; background:#fdfbf0; }
+.bb-stalk-heading { display:grid; grid-template-columns:auto 1fr auto; align-items:center; gap:8px; }
+.bb-stalk-heading h3 { margin:0; color:#2d4834; font:600 17px/1.15 Georgia,serif; }
+.bb-stalk-heading small,.bb-stalk-trend small { display:block; color:#59634d; font-size:11px; }
+.bb-stalk-price { text-align:right; font-variant-numeric:tabular-nums; color:#314d39; }
+.bb-stalk-price b { font-size:17px; }
+.bb-stalk-chart { min-width:0; width:100%; height:43px; background:repeating-linear-gradient(to bottom,transparent 0 13px,#d9deca90 13px 14px); }
+.bb-stalk-hold { padding:6px 0; border-top:1px solid #e5e6d6; align-items:baseline; }
+.bb-stalk-hold span { text-align:right; }
+.bb-stalk-up { color:#2c6646; }
+.bb-stalk-down { color:#98424b; }
+.bb-stalk-quote { padding:9px 10px; margin:0; border-radius:7px; background:#edf0dd; color:#39513a; font-size:13px; }
+.bb-button[data-bb="stalkRefresh"][hidden] { display:none; }
