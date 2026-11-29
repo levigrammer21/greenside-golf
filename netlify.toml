@@ -1,0 +1,13 @@
+[build]
+  publish = "rtl/host"
+  command = "node --check rtl/netlify-runtime.mjs"
+
+[build.environment]
+  NODE_VERSION = "22"
+
+[functions]
+  directory = "rtl/functions"
+  node_bundler = "esbuild"
+
+[functions."rtl-scheduler"]
+  schedule = "*/5 * * * *"

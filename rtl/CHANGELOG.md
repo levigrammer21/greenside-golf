@@ -6,4 +6,4 @@
 - Simulates football one play at a time and records scoring, drives, individual statistics and participation.
 - Adds weekly competition across five levels, two playoff brackets, promotions, relegations and placement rewards.
 - Adds a player market, six pack rarity treatments, facilities, daily exhibitions and asynchronous friendlies.
-- Uses the existing Rec Club account and Firebase project. Production requires deployment of the new RTL functions and indexes.
+- Uses the existing Rec Club account and Firebase project. Netlify Free runs the API and league schedule. The existing Firebase project can stay on Spark.

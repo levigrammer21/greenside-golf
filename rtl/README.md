@@ -1,23 +1,25 @@
 # Road to the League
 
-Road to the League uses The Rec Club’s existing Firebase identities. The hub loads football on demand at `#road-to-the-league`. Staff operations and match runs use Firebase Functions in `us-central1`. The three deployed functions are `rtlApi`, `rtlTick` and `rtlRecover`. The source retains GitHub Pages hosting.
+Road to the League uses The Rec Club’s existing Firebase Authentication and Firestore Spark project. GitHub Pages hosts the game at `#road-to-the-league`. Netlify Free serves the authoritative football API and runs the scheduled worker.
 
-## Deployment from a phone or PC
+## Deploy on Firebase Spark and Netlify Free
 
-1. Open [The Rec Club in Firebase](https://console.firebase.google.com/project/micrommo-77c6e/overview) using the project owner’s account. In **Usage and billing**, confirm the existing project is on Blaze or link the billing account already approved for this work.
-2. Open **Cloud Shell** from the terminal icon in Firebase or [Google Cloud Shell](https://shell.cloud.google.com/). On a phone, use landscape or your browser’s desktop site setting. Accept the Cloud Shell authorization prompt.
-3. Paste this block. Each command runs in Cloud Shell and leaves Google credentials in your account.
+1. Use the approved Netlify Free account to provision a dedicated Netlify project. The default public API URL is `https://therecclub-rtl.netlify.app/.netlify/functions/rtl-api`. If that name is taken, set the deployed URL in `rtl/backend-config.mjs` before releasing Pages. The Netlify project serves only the football API and its scheduled tasks.
+2. Create a dedicated Firebase Auth email/password user. From the checkout, `node rtl/create-worker.mjs /private/path/rtl-worker.env` makes the login and writes its runtime settings with file mode 0600. The normal output is the worker UID. Keep the settings file private. Import the four `RTL_*` values into the dedicated Netlify project and remove the local copy after verification. Netlify's CLI displays imported values by default, so suppress its output if you use `env:import`.
+3. In [The Rec Club Firebase Console](https://console.firebase.google.com/project/micrommo-77c6e/overview), open **Cloud Shell** under the project owner’s Google account and authorize the session. [Google Cloud Shell](https://shell.cloud.google.com/) also works. Use either a PC or a mobile browser’s desktop view. Run:
 
    ```bash
    rtl_checkout="$(mktemp -d)/therecclub"
    git clone --branch road-to-the-league https://github.com/levigrammer21/therecclub.git "$rtl_checkout" &&
    cd "$rtl_checkout" &&
-   bash rtl/deploy.sh
+   bash rtl/deploy.sh YOUR_WORKER_UID
    ```
 
-   If Firebase reports an IAM or API error, share its error text without credentials. The Google account running the deployment needs permission to deploy second-generation functions, enable Firebase-managed APIs, manage Cloud Scheduler and Secret Manager, and create Firestore indexes. Review any existing indexes individually if the CLI asks about deleting them. The script avoids deployment of the shared Firestore rules. The repository’s rules add an explicit denial for `/rtl/**`, already denied under the current default-deny rules. Confirm the live rules have no broad recursive grant before launch. If live rules were edited outside the repository, preserve those edits when applying the explicit RTL rule.
-4. In [Firestore Indexes](https://console.firebase.google.com/project/micrommo-77c6e/firestore/indexes), wait for the new indexes to finish building. In [Cloud Scheduler](https://console.cloud.google.com/cloudscheduler?project=micrommo-77c6e), run `firebase-schedule-rtlTick-us-central1` once, then check its latest execution and the Functions log. Future jobs run every five minutes with retries. If a run is interrupted, use **Force a job run** again. An account with the `rtlAdmin` custom claim can also invoke `rtlRecover`.
-5. After the backend and rules are verified, merge the GitHub pull request. Pages still deploys from root on `main`. Open [The Rec Club](https://levigrammer21.github.io/therecclub/) on your phone and sign in. Found a franchise, check that it has 53 players, play a practice exhibition and open its report. Confirm Greenside Golf and Backyard Bounty still load. Signed-in testing uses a real Rec Club account and creates a permanent franchise.
+   The command reads the live rules and patches the football match and dedicated worker exclusion. It retains the rest of the current source. It publishes Firestore rules and indexes only. If the live rules have changed shape or another football worker has been set, the command requests review before it overwrites anything. Use the worker UID, which is an identifier. The worker password and entropy remain secret.
+4. In [Firestore Indexes](https://console.firebase.google.com/project/micrommo-77c6e/firestore/indexes), wait for the new composite indexes to finish building. Deploy the dedicated Netlify project with `netlify deploy --prod --build` using the configuration checked into `netlify.toml`. Use the Free plan. The scheduler runs every five minutes and dispatches the authenticated background worker. In Netlify’s Functions view, run the scheduler once and check that the background invocation completes. A manual run recovers queued work using the saved league state.
+5. Once the backend is verified, merge the GitHub pull request. GitHub Pages still deploys from `main`. Open [The Rec Club](https://levigrammer21.github.io/therecclub/) on a phone and sign in. Found a franchise, confirm its 53-player roster, then play a practice exhibition and open the result. Check that Greenside Golf and Backyard Bounty open.
+
+The three Netlify functions are `rtl-api`, `rtl-scheduler` and `rtl-worker-background`. The API verifies each Firebase ID token against Google’s public certificates and reads the manager’s existing Rec Club profile as that manager. Firestore accepts writes to the football namespace from the dedicated worker UID. The worker uses the existing Firebase sign-in provider and has no Google Cloud service-account key. Its UID is excluded from permissions shared by other Rec Club games.
 
 ## Runtime and persisted records
 
@@ -36,19 +38,22 @@ node --test verify.mjs garden-check.mjs rtl/tests/functional.test.mjs
 node rtl/tests/balance.mjs 10000
 node rtl/tests/ecosystem.mjs 52
 node rtl/tests/ecosystem.mjs 52 --market
+node rtl/tests/spark-budget.mjs
 npx --yes firebase-tools@15.37.0 emulators:exec --only firestore,auth --project demo-rtl 'node rtl/tests/emulator.mjs'
 ```
 
-The Auth/Firestore emulator verifies token-derived identity, Rec Club profile requirements, direct-write protections and authoritative transactions. It runs the callable’s handler directly so Auth and Firestore work in CI environments that disallow the Functions emulator’s Unix socket. Production validation still needs the real Cloud Scheduler and the deployed HTTPS callable.
+The Firebase emulator checks token-derived identity, the existing profile requirement, the dedicated worker’s rules, compressed Firestore records, REST transactions, and the scheduler-to-worker authorization. Production verification still needs a Netlify production deploy and the live Spark rules and indexes.
 
 ## Files
 
 | Added or modified | Purpose |
 | --- | --- |
 | `rtl/catalog.mjs`, `rtl/engine.mjs`, `rtl/league.mjs` | Player generation, football simulation, competition and balance |
-| `rtl/repository.mjs`, `rtl/service.mjs`, `rtl/firebase.mjs` | Server persistence, transactions, scheduled processing and account gates |
+| `rtl/repository.mjs`, `rtl/service.mjs`, `rtl/spark-store.mjs` | Server persistence, transactions, scheduled processing and account gates |
 | `rtl/ui.mjs`, `rtl/style.css`, `rtl/art.mjs`, `img/rtl-stadium.webp` | Football screens, original modular portraits and logos, stadium artwork |
-| `rtl/package.json`, `rtl/package-lock.json`, `rtl/deploy.sh` | Firebase Functions dependencies and deployment |
+| `rtl/package.json`, `rtl/package-lock.json` | Firebase emulator test dependencies |
+| `netlify.toml`, `rtl/netlify-runtime.mjs`, `rtl/functions/*`, `rtl/host/index.html`, `rtl/backend-config.mjs` | Free HTTPS runtime, public API address and unattended jobs |
+| `rtl/deploy.sh`, `rtl/spark-rules.mjs`, `rtl/create-worker.mjs` | Authorize the scoped Firestore writer on Spark |
 | `rtl/tests/*`, `rtl/BALANCE.md`, `rtl/CHANGELOG.md` | Validation, results and release notes |
 | `app.mjs`, `club.mjs`, `index.html`, `sw.js` | Shared hub route, football tile, cached web assets |
 | `firebase.json`, `firestore.rules`, `firestore.indexes.json`, `.gitignore` | Scoped deployment, football rules, indexes and local tooling ignores |

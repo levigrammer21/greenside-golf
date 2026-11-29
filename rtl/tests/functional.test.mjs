@@ -205,3 +205,53 @@ test('Scheduled ticks recover from a missed run, count each official game once a
   await api.tick();
   assert.equal((await api.overview('manager')).packs.length,1);
 });
+
+test('Scoped Spark rule update preserves all other lines and rejects a mismatched worker',async()=>{
+  const {applyWorkerRules}=await import('../spark-rules.mjs');
+  const baseline=`rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /greenside/platform {
+      function signedIn() { return request.auth != null; }
+      match /accounts/{uid} { allow read: if signedIn() && request.auth.uid == uid; }
+    }
+  }
+}
+`;
+  const uid='example-worker-uid';
+  const output=applyWorkerRules(baseline,uid);
+  assert(output.includes("request.auth.uid == '"+uid+"'"));
+  assert(output.includes("request.auth.uid != '"+uid+"'"));
+  assert(output.includes('match /accounts/{uid} { allow read: if signedIn() && request.auth.uid == uid; }'));
+  assert.equal(applyWorkerRules(output,uid),output);
+  assert.throws(()=>applyWorkerRules(output,'other-worker-uid'),/different football login/);
+  assert.throws(()=>applyWorkerRules(baseline,"foo' || true"),/dedicated Firebase worker UID/);
+});
+
+
+test('Football API validates project signatures and rejects expired credentials',async()=>{
+  const {generateKeyPairSync,sign}=await import('node:crypto');
+  const {verifyTokens}=await import('../netlify-runtime.mjs');
+  const {publicKey,privateKey}=generateKeyPairSync('rsa',{modulusLength:2048});
+  const cert=publicKey.export({type:'spki',format:'pem'});
+  const project='demo-spark';
+  const time=1800000000;
+  let requests=0;
+  const verify=verifyTokens({project,now:()=>time*1000,fetcher:async()=>{
+    requests++;
+    return Response.json({'test-signer':cert},{headers:{'cache-control':'max-age=3600'}});
+  }});
+  const encoded=x=>Buffer.from(JSON.stringify(x)).toString('base64url');
+  const make=(extra={})=>{
+    const payload=encoded({alg:'RS256',kid:'test-signer'})+'.'+encoded({iss:'https://securetoken.google.com/'+project,
+      sub:'fixture-user',aud:project,exp:time+60,iat:time-10,auth_time:time-10,...extra});
+    return payload+'.'+sign('RSA-SHA256',Buffer.from(payload),privateKey).toString('base64url');
+  };
+  assert.equal(await verify(make()),'fixture-user');
+  assert.equal(await verify(make()),'fixture-user');
+  assert.equal(requests,1);
+  await assert.rejects(verify(make({aud:'wrong-project'})),/Sign in/);
+  await assert.rejects(verify(make({exp:time-1})),/Sign in/);
+  const [head,payload,sig]=make().split('.');
+  await assert.rejects(verify([head,payload,(sig[0]==='A'?'B':'A')+sig.slice(1)].join('.')),/Sign in/);
+});

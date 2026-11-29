@@ -59,4 +59,12 @@ A separate sample of 468,750 reward pulls per league generated 8 Generational pl
 
 The repository tests cover the catalog digest, roster capacity and duplicates, training, ownership, concurrent purchases, range-limited prices, Central time and DST, challenges, idempotent payouts, reward packs, missed jobs and simultaneous league movements. Existing Greenside Golf and Backyard Bounty suites also pass. Local Firebase Auth and Firestore emulator tests cover the original account gate, protected Firestore paths, official match snapshots and report storage.
 
-Mobile QA exercised franchise creation, 53-player roster, exhibition play, a box score and pack opening. The initial screens fit 360, 390 and 430 CSS-pixel iframe widths. Production verification requires deploying the cloud functions and indexes, then running Cloud Scheduler and signing in to the deployed Pages app.
+Mobile QA exercised franchise creation, 53-player roster, exhibition play, a box score and pack opening. The initial screens fit 360, 390 and 430 CSS-pixel iframe widths. Production verification requires the live Firebase Spark rules and indexes, a Netlify production deployment, a successful scheduled run, and signing in to the deployed Pages app.
+
+## Spark workload estimate
+
+The free-hosting build stores one compact statistics document per owned player and compact leaderboards per franchise and period. Official snapshots store stable player IDs and skill changes, and the service reconstructs complete attributes from the immutable catalog. The complete event logs are compressed in bounded chunks.
+
+A full inaugural week with eight human franchises and 80 NPCs produced 227 games. The Monday launch and kickoff used about 4,327 reads and 4,248 writes. The two Saturday playoff windows together used about 4,557 reads and 4,244 writes. These are measured document operations in simulation, with query response counts and single-document reads. Production index reads, retries, other games, exhibitions, and routine user traffic add to those counts.
+
+The week’s game reports, snapshots, and event chunks occupied about 4.25 MB of estimated document storage before indexing. This sample projects about 221 MB of those game records after 52 similar weeks. Firestore storage and usage are shared by all three Rec Club games. An empty scheduler tick used eight document reads and one write plus one delete for the lease.

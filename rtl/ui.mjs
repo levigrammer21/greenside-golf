@@ -1,3 +1,4 @@
+import {RTL_API} from './backend-config.mjs';
 import {VERSION,rarities,positions,groups,attributes,identity,combinedStats,attributeName,copyRating,values} from './catalog.mjs';
 import {roles,roleLabels,roleRating,PLAN_GROUPS,DEFAULT_PLAN,counters,available,packages} from './engine.mjs';
 import {leagues,roundName,trainingTerms,upgradeCost,ZONE} from './league.mjs';
@@ -103,11 +104,11 @@ export async function mountRTL(host,{store,active,go,call:override}){
     if(override)return override(action,payload,nonce);
     const user=store.auth?.currentUser;
     if(!user)throw Error('Sign in through The Rec Club to manage a football franchise.');
-    const response=await fetch('https://us-central1-'+store.auth.app.options.projectId+'.cloudfunctions.net/rtlApi',{
+    const response=await fetch(RTL_API,{
       method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+await user.getIdToken()},
       body:JSON.stringify({data:{action,payload,nonce}}),signal:AbortSignal.timeout(45000)
     });
-    const result=await response.json();
+    const result=await response.json().catch(()=>{throw Error('The football server is temporarily unavailable. Your franchise is saved.');});
     if(result.error)throw Error(result.error.message||'The league could not process this request.');
     return result.result??result.data;
   }

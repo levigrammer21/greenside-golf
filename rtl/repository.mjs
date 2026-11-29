@@ -19,6 +19,12 @@ export class FirestoreRepository {
       const writes=new Map();
       const tx={
         get:async path=>writes.has(path)?writes.get(path):(await t.get(this.ref(path))).data()??null,
+        getMany:async paths=>{
+          const needed=[...new Set(paths)].filter(path=>!writes.has(path));
+          const docs=needed.length?await t.getAll(...needed.map(path=>this.ref(path))):[];
+          const data=new Map(needed.map((path,i)=>[path,docs[i].data()??null]));
+          return paths.map(path=>writes.has(path)?writes.get(path):data.get(path));
+        },
         query:async (collection,filters=[],sort=[],limit=100,after=null)=>(await t.get(this.makeQuery(collection,filters,sort,limit,after))).docs.map(d=>d.data()),
         set:(path,data)=>writes.set(path,data),
         delete:path=>writes.set(path,null)
@@ -51,6 +57,7 @@ export class MemoryRepository {
       const writes=new Map();
       const tx={
         get:async path=>structuredClone(writes.has(path)?writes.get(path):this.values.get(path)??null),
+        getMany:async paths=>paths.map(path=>structuredClone(writes.has(path)?writes.get(path):this.values.get(path)??null)),
         query:(c,f=[],s=[],l=100,a=null)=>readQuery(this.values,c,f,s,l,a),
         set:(path,data)=>writes.set(path,structuredClone(data)),
         delete:path=>writes.set(path,null)

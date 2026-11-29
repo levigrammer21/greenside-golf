@@ -390,25 +390,29 @@ export class LeagueService {
       const previous=team.recentTendencies||[];
       team.recentTendencies=[{...cur,allowed:opp.points,game:game.id,at},...previous].slice(0,12);
     }
-    const category=official?'career':'exhibition';
-    for(const [copyId,stat] of Object.entries(game.players)){
-      if(!Object.hasOwn(game.participation[side],copyId))continue;
-      const copy=team.active.find(c=>c.id===copyId)||await tx.get(reservePath(copyId));
-      if(!copy)continue;
-      for(const period of official?['career',game.season]:[category]){
-        const key=idFor(copy.id,period);
-        const prior=await tx.get('stats/'+key);
-        tx.set('stats/'+key,{id:key,copy:copy.id,player:copy.player,owner:id,period,stats:addStats(prior?.stats,stat)});
-        if(official){
-          const dataPeriod=period==='career'?'all-time':period;
-          const scope=period==='career'?dataPeriod+'_'+game.level:dataPeriod;
-          const key=idFor(idFor(id,copy.id),scope);
-          const row=await tx.get('teamStats/'+key);
-          const stats=addStats(row?.stats,stat);
-          tx.set('teamStats/'+key,{id:key,copy:copy.id,player:copy.player,owner:id,level:game.level,period:dataPeriod,stats,
-            passYards:stats.passYards||0,rushYards:stats.rushYards||0,receiveYards:stats.receiveYards||0,tackles:stats.tackles||0,sacks:stats.sacks||0,interceptions:stats.interceptions||0});
-        }
-      }
+    const participants=Object.keys(game.players).filter(copyId=>Object.hasOwn(game.participation[side],copyId));
+    const active=new Map(team.active.map(copy=>[copy.id,copy]));
+    const missing=participants.filter(copyId=>!active.has(copyId));
+    const backups=await tx.getMany(missing.map(reservePath));
+    for(const copy of backups)if(copy)active.set(copy.id,copy);
+
+    const known=participants.filter(copyId=>active.has(copyId));
+    const playerPaths=known.map(copyId=>'playerStats/'+copyId);
+    const periods=official?[
+      {path:'leaderBoards/'+idFor(id,game.season),period:game.season},
+      {path:'leaderBoards/'+idFor(id,'all-time_'+game.level+'_'+game.season.slice(0,4)),period:'all-time'}
+    ]:[];
+    const previous=await tx.getMany([...playerPaths,...periods.map(p=>p.path)]);
+    const leagueStats=periods.map((s,i)=>previous[known.length+i]?.players||{});
+    for(const [i,copyId] of known.entries()){
+      const copy=active.get(copyId), stat=game.players[copyId];
+      const rows=previous[i]?.periods||{};
+      for(const period of official?['career',game.season]:['exhibition'])rows[period]=addStats(rows[period],stat);
+      tx.set(playerPaths[i],{id:copyId,player:copy.player,periods:rows});
+      for(const board of leagueStats)board[copyId]={player:copy.player,stats:addStats(board[copyId]?.stats,stat)};
+    }
+    for(const [i,{path,period}] of periods.entries()){
+      tx.set(path,{id:path.split('/')[1],owner:id,level:game.level,period,players:leagueStats[i]});
     }
     if(official){
       const rival=game.teams[1-side], key=idFor(id,rival.id), prev=await tx.get('rivalries/'+key);
@@ -771,7 +775,8 @@ export class LeagueService {
     ]);
     const standings=control&&await this.repo.get('standings/'+control.week+'_'+team.level);
     const availableRoster=team.active.filter(c=>available(c,this.now())).map(({id,player,skills,trained})=>({id,player,skills,trained}));
-    const production=control?await this.repo.query('teamStats',[['owner','==',id],['period','==',control.week]],[],80):[];
+    const board=control&&await this.repo.get('leaderBoards/'+idFor(id,control.week));
+    const production=Object.values(board?.players||{});
     const opponents=(await Promise.all([...new Set(fixtures.flatMap(g=>g.participants))].map(challenger=>this.team(challenger)))).filter(Boolean).map(publicTeam);
     return {team:publicTeam(team),record:team.record||{wins:0,losses:0},sample,recent,fixtures,opponents,production,
       standing:standings?.rows.find(r=>r.id===id)||null,roster:availableRoster};
@@ -797,11 +802,11 @@ export class LeagueService {
     const copy=team?.active.find(c=>c.id===copyId)||await this.repo.get(reservePath(copyId));
     requireGame(copy?.owner===uid,'This player is not in your collection.','not-found');
     const [stats,training,history]=await Promise.all([
-      this.repo.query('stats',[['copy','==',copyId]],[['period','desc']],100),
+      this.repo.get('playerStats/'+copyId),
       this.repo.query('trainingHistory',[['player','==',copyId]],[['at','desc']],100),
       this.repo.query('transfers',[['copy','==',copyId]],[['at','desc']],100)
     ]);
-    return {copy,stats,training,history};
+    return {copy,stats:Object.entries(stats?.periods||{}).sort(([a],[b])=>b.localeCompare(a)).map(([period,stats])=>({period,stats})),training,history};
   }
   async history(uid){
     const [results,ledger,headToHead]=await Promise.all([
@@ -818,19 +823,21 @@ export class LeagueService {
     const period=p.allTime?'all-time':p.week||season?.week;
     if(!period)return {rows:[],period:null,category};
     requireGame(p.allTime||/^\d{4}-\d\d-\d\d$/.test(period),'Choose a valid season.');
-    const filters=[['period','==',period],p.team?['owner','==',uid]:['level','==',clamp(Number(p.level)||0,0,4)]];
-    if(p.team&&p.allTime){
-      const rows=await this.repo.query('teamStats',filters,[[category,'desc']],200);
-      const totals=new Map();
-      for(const row of rows){
-        const prior=totals.get(row.copy);
-        totals.set(row.copy,{...row,[category]:(prior?.[category]||0)+row[category]});
+    const level=clamp(Number(p.level)||0,0,4);
+    const filters=[['period','==',period],p.team?['owner','==',uid]:['level','==',level]];
+    const totals=new Map();
+    for(let after=null;;){
+      const boards=await this.repo.query('leaderBoards',filters,[['id','asc']],120,after);
+      for(const board of boards)for(const [copy,row] of Object.entries(board.players)){
+        const key=idFor(board.owner,copy), prior=totals.get(key);
+        totals.set(key,{copy,owner:board.owner,player:row.player,[category]:(prior?.[category]||0)+(row.stats[category]||0)});
       }
-      return {rows:[...totals.values()].filter(r=>r[category]>0).sort((a,b)=>b[category]-a[category]).slice(0,40),period,category};
+      if(boards.length<120)break;
+      after=[boards.at(-1).id];
     }
-    const rows=await this.repo.query('teamStats',filters,[[category,'desc']],40);
-    return {rows:rows.filter(r=>r[category]>0),period,category};
+    return {rows:[...totals.values()].filter(r=>r[category]>0).sort((a,b)=>b[category]-a[category]).slice(0,40),period,category};
   }
+
   async clubs(){
     return (await this.allTeams(true)).map(publicTeam);
   }

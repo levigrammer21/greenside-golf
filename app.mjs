@@ -84,7 +84,7 @@ async function go(route){
       return;
     }
     if(route==='rtl'){
-      const {mountRTL}=await import('./rtl/ui.mjs?v=1.0.0');
+      const {mountRTL}=await import('./rtl/ui.mjs?v=1.0.0-spark');
       if(stamp!==t)return;
       const unmount=await mountRTL(host,{store,active:()=>stamp===t,go});
       if(stamp===t)cleanup=unmount;
