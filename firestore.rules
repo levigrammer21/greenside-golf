@@ -1,8 +1,14 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
+    // Football records are accessible only to the dedicated server login.
+    match /rtl/v1/{collection}/{record} {
+      allow read, write: if request.auth != null
+        && request.auth.uid == 'RTL_WORKER_UID_REPLACE_AT_DEPLOYMENT';
+    }
+
     match /greenside/platform {
-      function signedIn() { return request.auth != null; }
+      function signedIn() { return request.auth != null && request.auth.uid != 'RTL_WORKER_UID_REPLACE_AT_DEPLOYMENT'; }
       function mine(uid) { return signedIn() && request.auth.uid == uid; }
       function old() { return resource.data; }
       function next() { return request.resource.data; }

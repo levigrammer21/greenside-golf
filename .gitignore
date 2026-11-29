@@ -1,0 +1,10 @@
+node_modules/
+firebase-debug.log
+firestore-debug.log
+ui-debug.log
+pubsub-debug.log
+.netlify/
+.rtl-setup/
+firestore.spark.local.rules
+firebase.spark.local.json
+rtl/.secret.local

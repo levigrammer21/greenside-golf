@@ -1,0 +1,577 @@
+import {RTL_API} from './backend-config.mjs';
+import {VERSION,rarities,positions,groups,attributes,identity,combinedStats,attributeName,copyRating,values} from './catalog.mjs';
+import {roles,roleLabels,roleRating,PLAN_GROUPS,DEFAULT_PLAN,counters,available,packages} from './engine.mjs';
+import {leagues,roundName,trainingTerms,upgradeCost,ZONE} from './league.mjs';
+import {emblem,logoNames,portrait} from './art.mjs';
+
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const money=n=>'$'+Number(n||0).toLocaleString('en-US');
+const pct=(a,b)=>b?Math.round(a/b*100)+'%':'—';
+const ct=new Intl.DateTimeFormat('en-US',{timeZone:ZONE,weekday:'short',month:'short',day:'numeric',hour:'numeric',minute:'2-digit',timeZoneName:'short'});
+const date=value=>value?ct.format(value):'—';
+const rname=key=>roleLabels[key]||key;
+const btn=(name,action,value='',style='',disabled=false)=>`<button type="button" class="rtl-b ${style}" data-action="${action}" data-value="${esc(value)}" ${disabled?'disabled':''}>${name}</button>`;
+const opt=(v,l,s)=>`<option value="${esc(v)}" ${String(v)===String(s)?'selected':''}>${esc(l)}</option>`;
+const field=(label,body)=>`<label class="rtl-field">${label}${body}</label>`;
+const select=(name,candidates,value)=>`<select name="${name}">${candidates.map(c=>Array.isArray(c)?opt(...c,value):opt(c,c,value)).join('')}</select>`;
+const input=(name,type='text',value='',rest='')=>`<input name="${name}" type="${type}" value="${esc(value)}" ${rest}>`;
+const panel=(body,style='')=>`<section class="rtl-panel ${style}">${body}</section>`;
+const head=(title,copy='',action='')=>`<header class="rtl-page-head"><div><h2>${title}</h2>${copy?`<p class="rtl-muted">${copy}</p>`:''}</div>${action}</header>`;
+const empty=(title,copy='')=>panel(`<h3>${title}</h3>${copy?`<p class="rtl-muted">${copy}</p>`:''}`,'flat');
+const submit=title=>`<button class="rtl-b primary" type="submit">${title}</button>`;
+const chip=(name,action,value,current)=>btn(name,action,value,current===value?'selected':'ghost');
+const table=(columns,rows)=>`<table><thead><tr>${columns.map(c=>`<th scope="col">${c}</th>`).join('')}</tr></thead><tbody>${rows.map(row=>'<tr>'+row.map(item=>'<td>'+item+'</td>').join('')+'</tr>').join('')}</tbody></table>`;
+const tile=(title,copy,action='')=>`<div class="rtl-tile-row"><div><strong>${title}</strong><br><small>${copy}</small></div>${action}</div>`;
+const kpi=(v,l)=>`<div class="rtl-kpi"><b>${v}</b><small>${l}</small></div>`;
+const hero=(title,sub,copy,compact=false)=>`<section class="rtl-hero ${compact?'compact':''}"><div><p class="rtl-kicker">${title}</p><h1>${sub}</h1><p>${copy}</p></div></section>`;
+const teamLabel=t=>t?esc(t.city+' '+t.name):'TBD';
+const cleanName=t=>teamLabel(t);
+const statLabel={passYards:'Passing yards',rushYards:'Rushing yards',receiveYards:'Receiving yards',tackles:'Solo tackles',sacks:'Sacks',interceptions:'Interceptions'};
+const statName=k=>statLabel[k]||attributeName(k);
+const modes=[['home','Office','home'],['roster','Roster','person'],['league','League','cup'],['exhibition','Play','flag'],['depth','Depth chart','list'],['plan','Game plan','book'],['market','Market','market'],['training','Training','bolt'],['packs','Reward packs','layers'],['scouting','Scouting','eye'],['games','Game center','flag'],['statistics','Statistics','stats'],['history','Trophy room','cup'],['settings','Settings','settings']];
+const icons={
+  home:'M3 10 12 3l9 7v10h-6v-6H9v6H3z',person:'M17 8a5 5 0 1 1-10 0 5 5 0 0 1 10 0ZM4 21v-2a8 5 0 0 1 16 0v2Z',
+  cup:'M8 3h8v7a4 4 0 0 1-8 0Zm0 2H4v3a4 4 0 0 0 4 4m8-7h4v3a4 4 0 0 1-4 4m-4 2v6m-5 1h10',
+  flag:'M5 22V4m0 1h8l2 2h5v9h-7l-2-2H5',list:'M7 6h14M7 12h14M7 18h14M3 6h1m-1 6h1m-1 6h1',
+  book:'M4 4h6l2 2 2-2h6v15h-6l-2 2-2-2H4zm8 2v15',market:'M3 10h18l-2-6H5Zm2 0v10h14V10m-9 10v-6h4v6',
+  bolt:'m13 2-9 12h7l-1 8 10-12h-7z',layers:'m12 3 9 5-9 5-9-5zm-9 9 9 5 9-5m-18 4 9 5 9-5',
+  eye:'M2 12q10-12 20 0Q12 24 2 12Zm13 0a3 3 0 1 0-6 0 3 3 0 1 0 6 0',stats:'M4 20h16M6 17v-4m6 4V8m6 9V4',
+  settings:'M12 8a4 4 0 1 1 0 8 4 4 0 1 1 0-8Zm0-6v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2',
+  more:'M5 12h.2m6.8 0h.2m6.8 0h.2'
+};
+const ico=k=>`<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="${icons[k]}"/></svg>`;
+function card(copy, colors, action='player', note=''){
+  const p=identity(copy.player), tag=[copy.training?'In training':'',copy.listing?'Listed':'',copy.trained?'+'+copy.trained+' training':'',note].filter(Boolean).join(' · ');
+  const tagName=action?'button':'article', actual=action?`type="button" data-action="${action}" data-value="${esc(copy.id)}"`:'';
+  return `<${tagName} ${actual} class="rtl-card" data-tier="${p.tier}"><span class="rtl-number">${copyRating(copy)}<i>${p.position}</i></span>${emblem(p.signature||p.id%12,colors)}${portrait(p,colors)}<span class="rtl-rarity">${rarities[p.tier]}</span><strong>${esc(p.name)}</strong><small>${p.archetype}</small>${tag?`<span class="rtl-tag">${tag}</span>`:''}</${tagName}>`;
+}
+function teamForm(team,mode){
+  const colors=team?.colors||['#254a60','#d7f878'];
+  return `<form class="rtl-form" data-form="${mode}">
+  <div class="rtl-grid">${field('Team name',input('name','text',team?.name,'required minlength="2" maxlength="26" autocomplete="off" placeholder="Night Hawks"'))}${field('City or location',input('city','text',team?.city,'required minlength="2" maxlength="26" autocomplete="off" placeholder="Stroud"'))}</div>
+  <div class="rtl-grid three">${field('Abbreviation',input('abbreviation','text',team?.abbreviation,'required minlength="2" maxlength="4" placeholder="STH" autocapitalize="characters"'))}${field('Primary color',input('primary','color',colors[0]))}${field('Secondary color',input('secondary','color',colors[1]))}</div>
+  <fieldset style="border:0;margin:0;padding:0"><legend>Team logo</legend><div class="rtl-logo-grid">${logoNames.map((name,i)=>`<label title="${name}"><input type="radio" name="logo" value="${i}" aria-label="${name}" ${(team?.logo??0)===i?'checked':''}><span data-logo="${i}">${emblem(i,colors)}</span></label>`).join('')}</div></fieldset>
+  ${mode==='settings'?`<label class="rtl-check"><input name="motion" type="checkbox" ${team.preferences?.motion!==false?'checked':''}> Animate card reveals</label><label class="rtl-check"><input name="compact" type="checkbox" ${team.preferences?.compact?'checked':''}> Use compact player lists</label><label class="rtl-check"><input name="notifications" type="checkbox" ${team.preferences?.notifications!==false?'checked':''}> Show franchise alerts on the office screen</label>`:''}
+  <div class="rtl-row">${submit(mode==='create'?'Found franchise':'Save franchise settings')}</div></form>`;
+}
+function resultRow(f,map={},id=''){
+  if(f.teams){[map[f.teams[0].id],map[f.teams[1].id]]=f.teams;f={...f,home:f.teams[0].id,away:f.teams[1].id};}
+  const label=(key)=>map[key]?.abbreviation||map[key]?.name||key?.replace(/^npc-/,'Club ')||'TBD';
+  const title=esc(label(f.away))+' @ '+esc(label(f.home));
+  const summary=f.score?`${f.score[0]}–${f.score[1]}`:date(f.scheduled);
+  const status=f.winner&&id?(f.winner===id?'Win · ':'Loss · '):'';
+  return tile(title,status+summary+(f.bracket&&f.bracket!=='regular'?' · '+esc(f.bracket):''),f.score?btn('Report','report',f.id):'');
+}
+function eventDescription(e,n){
+  const label=id=>esc(n[id]||((id||'').includes('emergency')?'Emergency squad player':'Player'));
+  const actor=label(e.actor), target=label(e.target), yards=(e.yards>0?'+':'')+(e.yards||0)+' yd', late=e.timeout!==undefined?' · timeout':'';
+  if(e.kind==='pass')return (e.interception?`${actor} intercepted by ${label(e.defender)}`:e.complete?`${actor} to ${target}, ${yards}`:`${actor} ${e.throwAway?'throws it away':'incomplete'+(e.target?' to '+target:'')}`)+(e.lost?' · fumble lost':'')+late;
+  if(['run','scramble','kneel','sack'].includes(e.kind))return `${actor} · ${e.concept||e.kind}, ${yards}${e.lost?' · fumble lost':''}${late}`;
+  if(e.kind==='field goal')return `${actor} · ${e.distance}-yard field goal ${e.made?'made':'missed'}`;
+  if(e.kind==='penalty')return `${e.call} · ${e.yards} yards`;
+  if(e.kind==='touchdown')return `${actor} · touchdown`;
+  if(e.kind==='punt')return `${actor} · ${e.distance}-yard punt${e.touchback?' · touchback':e.fair?' · fair catch':' · '+yards+' return'}`;
+  if(e.kind==='kickoff')return e.touchback?'Kickoff · touchback':`${label(e.returner)} returns the kickoff ${yards}`;
+  if(e.kind==='onside')return 'Onside kick · '+(e.recovered?'recovered by kicking team':'recovered by receiving team');
+  if(['extra-point','two-point','overtime try'].includes(e.kind))return `${actor} · ${e.kind} ${e.made?'good':'failed'}`;
+  return e.kind==='downs'?'Turnover on downs':e.kind==='spike'?'Quarterback spikes the ball':esc(e.kind);
+}
+const matchup=(a,b,score=null)=>`<div class="rtl-scoreboard">${[a,b].map((t,i)=>`${i?score?`<div class="rtl-score">${score[0]} – ${score[1]}</div>`:'<div class="rtl-versus">VS</div>':''}<div>${emblem(t?.logo,t?.colors)}<strong>${t?esc(t.name):'TBD'}</strong><small>${t?esc(t.city):''}</small></div>`).join('')}</div>`;
+const countdown=n=>`<time data-countdown="${n}" datetime="${new Date(n).toISOString()}">${date(n)}</time>`;
+const countdownText=(n,now)=>{
+  const min=Math.max(0,Math.ceil((n-now)/60000));
+  if(!min)return 'Due now';
+  const hours=Math.floor(min/60);
+  return hours>=24?Math.floor(hours/24)+'d '+hours%24+'h':hours?hours+'h '+min%60+'m':min+'m';
+};
+
+export async function mountRTL(host,{store,active,go,call:override}){
+  let data=null,page='home',selected=null,error='',disposed=false,working=false,info='',flashTimer=null,filter={},marketData=null,marketKey='',clockSkew=0;
+  let rosterMode='active',depthMode='official',depthTab='offense',planMode='official',leagueLevel=null,leagueWeek='',leagueTab='standings',reportTab='summary',reportQuarter='all',reportSort='snaps',statistics={};
+  let detail=null,clubs=[],catalogVisible=18,pack=null,compare=null,trainingId='',trainingAttribute='stamina',lastAction=null;
+  host.classList.add('rtl');
+  function status(){
+    const el=host.querySelector('.rtl-status');
+    if(el)el.textContent=info;
+  }
+  function tell(msg){
+    info=msg;status();
+    clearTimeout(flashTimer);
+    flashTimer=setTimeout(()=>{info='';status();},3600);
+  }
+  const getNow=()=>Date.now()+clockSkew;
+  async function call(action,payload={},nonce){
+    if(override)return override(action,payload,nonce);
+    const user=store.auth?.currentUser;
+    if(!user)throw Error('Sign in through The Rec Club to manage a football franchise.');
+    const response=await fetch(RTL_API,{
+      method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+await user.getIdToken()},
+      body:JSON.stringify({data:{action,payload,nonce}}),signal:AbortSignal.timeout(45000)
+    });
+    const result=await response.json().catch(()=>{throw Error('The football server is temporarily unavailable. Your franchise is saved.');});
+    if(result.error)throw Error(result.error.message||'The league could not process this request.');
+    return result.result??result.data;
+  }
+  const names=()=>Object.fromEntries(clubs.map(t=>[t.id,t]));
+  const allOwned=()=>[...data.team.active,...data.reserve];
+  const own=id=>allOwned().find(c=>c.id===id);
+  async function update(){
+    data=await call('overview');
+    clockSkew=(data.serverTime||Date.now())-Date.now();
+    if(data.opponents)clubs=[...new Map([...clubs,...data.opponents].map(t=>[t.id,t])).values()];
+    if(data.team&&leagueLevel===null)leagueLevel=data.team.level;
+  }
+  function goPage(next){
+    page=next;
+    detail=null;error='';compare=null;
+  }
+  const manage=(mode,data,nonce)=>call('manage',{mode,data},nonce);
+  function nav(){
+    return `<aside class="rtl-sidebar"><div class="rtl-brand-lock">${emblem(8)}<span class="rtl-brand">Road to<br>the League</span></div><nav class="rtl-nav" aria-label="Football navigation">
+      ${modes.map(([key,label,icon],i)=>`<button type="button" data-action="nav" data-value="${key}" class="${i>=4?'rtl-nav-secondary':''}" ${page===key?'aria-current="page"':''}>${ico(icon)}${esc(label)}</button>`).join('')}
+      <button type="button" data-action="nav" data-value="more" class="rtl-nav-more" ${page==='more'?'aria-current="page"':''}>${ico('more')}More</button></nav>
+      <p class="rtl-footer">Version ${VERSION}</p></aside>`;
+  }
+  function office(){
+    const {team,standing,upcoming,recent,season,packs,exhibition}=data;
+    const record=standing?standing.wins+'–'+standing.losses:'0–0';
+    const next=upcoming[0], opponents=names();
+    const rival=next?opponents[next.home===team.id?next.away:next.home]:null;
+    const legal=team.active.filter(c=>available(c,getNow())).length;
+    const waiting=packs.filter(p=>!p.claimed).length, busy=team.trainingIds?.length||0;
+    return hero(esc(leagues[team.level])+(season?' · Season '+data.seasonNumber+' · '+esc(season):''),esc(team.name),esc(team.city)+' · Franchise office',true)+
+      `<div class="rtl-kpis">${kpi(team.ratings.overall,'Team OVR')}${kpi(record,'Season record')}${kpi(standing?'#'+standing.seed:'—','League seed')}${kpi(money(team.balance),'Balance')}</div>`+
+      `<div class="rtl-grid">${panel(head('Next kickoff',next?date(next.scheduled):'Season matchmaking')+
+      (next?matchup(team,rival)+`<div class="rtl-row rtl-between"><span class="rtl-kicker">${countdown(next.scheduled)}</span>${btn('Scout opponent','scout',next.home===team.id?next.away:next.home)}</div>`:
+        `<p class="rtl-muted">New franchises enter the next complete weekly season. Set your lineup and play an exhibition now.</p>`))+
+      panel(head('Franchise operations')+
+        tile('Roster readiness',`${legal} of ${team.active.length} active players available`,btn('Lineup','nav','depth'))+
+        tile('Training facility',`${busy} of ${team.facility} slots occupied`,btn('Training','nav','training'))+
+        tile('Weekly rewards',waiting?`${waiting} pack${waiting===1?'':'s'} ready`:'No unopened packs',btn('Packs','nav','packs'))+
+        tile('Daily exhibitions',`${3-exhibition} paid games remaining`,btn('Play','nav','exhibition','primary')))} </div>`+
+      (team.preferences?.notifications!==false&&waiting?`<div class="rtl-panel rtl-notify"><strong>Your weekly player rewards are ready.</strong>${btn('Open reward packs','nav','packs','primary')}</div>`:'')+
+      panel(head('Recent results','',btn('Game center','nav','games'))+(recent.length?recent.slice(0,5).map(f=>resultRow(f,opponents,team.id)).join(''):'<p class="rtl-muted">Official results appear after kickoff.</p>'));
+  }
+  function roster(){
+    const t=data.team, source=rosterMode==='active'?t.active:data.reserve;
+    const activeIds=new Set(t.active.map(c=>c.player)),cmp=filter.sort||'overall';
+    let list=source.filter(c=>{
+      const p=identity(c.player);
+      return (!filter.name||p.name.toLowerCase().includes(filter.name.toLowerCase()))&&(!filter.position||p.position===filter.position)&&(!filter.rarity||Number(filter.rarity)===p.tier);
+    });
+    list=list.sort((a,b)=>(cmp==='overall'?copyRating(b)-copyRating(a):cmp==='name'?identity(a.player).name.localeCompare(identity(b.player).name):combinedStats(b)[cmp]-combinedStats(a)[cmp]));
+    return head('Roster','Your active team and reserve collection.',btn('Depth chart','nav','depth','primary'))+
+      `<div class="rtl-segment">${chip('Active · '+t.active.length+'/53','roster-mode','active',rosterMode)}${chip('Reserve','roster-mode','reserve',rosterMode)}</div>`+
+      panel(`<form data-form="roster-filter" class="rtl-filter">${field('Player name',input('name','search',filter.name,'placeholder="Search roster"'))}${field('Position',select('position',[['','All positions'],...positions,'UTIL'],filter.position))}${field('Rarity',select('rarity',[['','All rarities'],...rarities.map((r,i)=>[i,r])],filter.rarity))}${field('Sort by',select('sort',[['overall','Overall'],['name','Name'],...attributes.map(a=>[a,attributeName(a)])],cmp))}${submit('Apply filters')}</form>`)+
+      (!list.length?empty('No matching players',rosterMode==='reserve'?'Weekly packs, purchases and demoted players appear here.':'Adjust the roster filters.'):
+       t.preferences?.compact?panel(list.slice(0,catalogVisible).map(c=>tile(esc(identity(c.player).name),identity(c.player).position+' · '+copyRating(c)+' OVR',btn('Profile','player',c.id))).join('')):
+       `<div class="rtl-card-grid">${list.slice(0,catalogVisible).map(c=>card(c,t.colors,'player',!c.active&&activeIds.has(c.player)?'Duplicate':'')).join('')}</div>`)+
+      (list.length>catalogVisible?btn('Show more players','roster-expand'):'')+(rosterMode==='reserve'&&data.reserveNext?btn('Load more reserves','reserve-next'):'');
+  }
+  function depth(){
+    const team=data.team, chart=depthMode==='exhibition'?team.exhibitionDepth||team.depth:team.depth;
+    const rolesets={offense:[...new Set(Object.values(packages).slice(0,6).flat())],'defense':[...new Set(Object.values(packages).slice(6).flat())],special:['K','P','LS','KR','PR'],specialists:Object.keys(roleLabels)};
+    const unit=rolesets[depthTab], roster=team.active.map(c=>({...c,stats:combinedStats(c)}));
+    const candidate=(r,key)=>roster.map(c=>[c.id,identity(c.player).name+' · '+roleRating(c.stats,r)+(c.training?' · Training':'')]).sort((a,b)=>b[1].match(/· (\d+)/)?.[1]-a[1].match(/· (\d+)/)?.[1]);
+    return head('Depth chart','Build starters, backups and specialist roles.')+
+      `<div class="rtl-segment">${chip('Official lineup','depth-mode','official',depthMode)}${chip('Exhibition lineup','depth-mode','exhibition',depthMode)}</div>`+
+      `<div class="rtl-segment">${['offense','defense','special','specialists'].map(v=>chip(v[0].toUpperCase()+v.slice(1),'depth-tab',v,depthTab)).join('')}</div>`+
+      `<div class="rtl-row">${btn('Best overall','auto-depth','overall')}${btn('Scheme recommended','auto-depth','scheme')}</div>`+
+      panel(`<form data-form="depth" class="rtl-form"><p class="rtl-muted">Ratings reflect the selected role. The next eligible player fills an unavailable or occupied slot.</p>
+      ${unit.map(r=>`<details><summary>${rname(r)} · ${esc(chart[r]?.[0]&&own(chart[r][0])?identity(own(chart[r][0]).player).name:'Automatic')}</summary>
+      <div class="rtl-grid three">${[0,1,2].map(i=>field(i?'Backup '+i:'Starter',select(r+'-'+i,[['','Automatic'],...candidate(r)],chart[r]?.[i]))).join('')}</div></details>`).join('')}<div>${submit('Save depth chart')}</div></form>`);
+  }
+  function plan(){
+    const t=data.team, config=detail?.preset|| (planMode==='exhibition'?t.exhibitionPlan:t.plan)||t.plan||DEFAULT_PLAN;
+    return head('Game plan','Tune your offense, defense and personnel for the matchup.')+
+      `<div class="rtl-segment">${chip('Official plan','plan-mode','official',planMode)}${chip('Exhibition plan','plan-mode','exhibition',planMode)}</div>`+
+      (Object.keys(t.presets).length?panel('<h3>Saved presets</h3>'+Object.keys(t.presets).map(k=>tile(esc(k),'Coaching preset',`<div class="rtl-row">${btn('Load','load-preset',k)}${btn('Delete','delete-preset',k,'danger')}</div>`)).join('')):'')+
+      panel(`<form data-form="plan" class="rtl-form"><p class="rtl-muted">Official plans lock at kickoff. Scouting reveals tendencies from completed games.</p>
+      ${Object.entries(PLAN_GROUPS).map(([group,options],i)=>`<details ${i===0?'open':''}><summary>${group}</summary><div class="rtl-grid">${Object.entries(options).map(([k,title])=>`<label>${title}<span class="rtl-range-row"><input type="range" min="0" max="100" name="${k}" value="${config[k]}"><output>${config[k]}</output></span></label>`).join('')}</div></details>`).join('')}
+      ${field('Preset name (optional)',input('preset','text','','maxlength="22" placeholder="Friday night game plan"'))}<div>${submit('Save game plan')}</div></form>`);
+  }
+  function training(){
+    const t=data.team, owned=allOwned(), c=own(trainingId), rating=c?combinedStats(c)[trainingAttribute]:null, terms=rating===null?null:trainingTerms(rating);
+    const trainings=owned.filter(p=>p.training), upcoming=terms?data.upcoming.filter(f=>f.scheduled<=getNow()+terms.hours*3600000):[];
+    const starter=c&&Object.values(t.depth).some(ids=>ids[0]===c.id);
+    return head('Training facility',`${t.trainingIds?.length||0} of ${t.facility} slots in use. Training continues while you are away.`)+
+      panel('<h3>Active sessions</h3>'+(trainings.length?trainings.map(p=>tile(esc(identity(p.player).name),attributeName(p.training.attribute)+' · '+date(p.training.end),countdown(p.training.end))).join(''):'<p class="rtl-muted">All training slots are available.</p>'))+
+      panel(`<form data-form="train" class="rtl-form">${field('Player',select('train-player',[['','Choose a player'],...owned.filter(p=>!p.training&&!p.listing).map(p=>[p.id,identity(p.player).name+' · '+identity(p.player).position+(p.active?'':' · Reserve')])],trainingId))}
+      ${field('Attribute',select('train-attribute',attributes.map(a=>[a,attributeName(a)]),trainingAttribute))}
+      ${rating!==null?`<p>${rating}${terms?' → '+(rating+1)+' · '+money(terms.cost)+' · '+terms.hours+' hours':' · Maximum rating'}</p>`:''}
+      ${terms?`<p class="rtl-muted">Estimated completion ${date(getNow()+terms.hours*3600000)}. ${starter?'This player is a listed starter. ':''}${upcoming.length?upcoming.length+' scheduled game(s) may be missed.':'No currently scheduled games within the session.'}</p>`:''}
+      <div>${terms?submit('Start training'):''}</div></form>`)+
+      panel(head('Facility upgrade',upgradeCost(t.facility)?'Add one simultaneous training slot.':'Your facility has all six slots.',upgradeCost(t.facility)?btn('Upgrade · '+money(upgradeCost(t.facility)),'upgrade','','primary'):''));
+  }
+  function player(){
+    const {copy,stats,training,history}=detail, p=identity(copy.player), t=data.team, figures=combinedStats(copy);
+    const same=t.active.filter(c=>identity(c.player).position===p.position).sort((a,b)=>copyRating(b)-copyRating(a));
+    const alternatives=t.active.filter(c=>c.id!==copy.id).sort((a,b)=>Number(identity(b.player).position===p.position)-Number(identity(a.player).position===p.position)||copyRating(a)-copyRating(b));
+    return head(esc(p.name),p.archetype+' · '+p.position+' · '+Math.floor(p.inches/12)+' ft '+p.inches%12+' in · '+p.pounds+' lb',btn('Roster','nav','roster'))+
+    `<div class="rtl-grid">${panel(`<div class="rtl-card-profile">${card(copy,t.colors,'')}</div><p class="rtl-muted">${copy.active?'Active roster':'Reserve collection'} · ${esc(copy.source)} · ${date(copy.acquiredAt)}</p>`)+panel(head('Roster decisions')+
+      `<p>${same.length?esc(identity(same[0].player).name)+' leads your '+p.position+' group at '+copyRating(same[0])+' OVR.':'Your roster has no active natural '+p.position+'.'}</p>
+      <div class="rtl-row">${copy.active?btn('Move to reserve','move-reserve',copy.id):!copy.listing&&t.active.length<53&&!t.active.some(c=>c.player===copy.player)?btn('Activate','activate',copy.id,'primary'):''}${!copy.training&&!copy.listing?btn('Train player','select-train',copy.id):''}${copy.listing?btn('Cancel listing','cancel-list',copy.id):''}</div>
+      ${!copy.active&&!copy.listing&&t.active.length?`<form data-form="swap" class="rtl-form">${field('Swap with active player',select('swap',alternatives.filter(c=>!t.active.some(x=>x.player===copy.player)||c.player===copy.player).map(c=>[c.id,identity(c.player).name+' · '+copyRating(c)])))}<div>${submit('Swap into active roster')}</div></form>`:''}
+      ${!copy.active&&!copy.training&&!copy.listing?copy.founding&&copy.trained<3?`<p class="rtl-muted">Founding player sales unlock after three completed sessions.</p>`:`<form class="rtl-form" data-form="list-player">${field('Asking price',input('price','number','','required min="10" max="1000000" placeholder="USD"'))}<div class="rtl-row">${submit('List on market')}${btn('Sell for '+money(values[p.tier]),'sell',copy.id,'danger')}</div></form>`:''}`)} </div>`+
+    panel(head('Effective position ratings')+`<div class="rtl-grid three">${positions.map(k=>`<div class="rtl-stat">${k}<b>${copyRating(copy,k)}</b></div>`).join('')}</div>`)+
+    panel(head('Attributes')+Object.entries(groups).map(([label,words],i)=>`<details ${i===0?'open':''}><summary>${label}</summary><div class="rtl-grid">${words.split(' ').map(key=>`<div class="rtl-stat">${attributeName(key)}<b>${figures[key]}${copy.skills[key]?' <small>(+'+(figures[key]-p.stats[key])+')</small>':''}</b></div>`).join('')}</div></details>`).join(''))+
+    panel(head('Statistics and player history')+(stats.length?stats.map(s=>`<details><summary>${esc(s.period==='career'?'Official career':s.period==='exhibition'?'Exhibition totals':s.period)}</summary><div class="rtl-grid">${Object.entries(s.stats).filter(([,n])=>n!==0).map(([k,v])=>`<div class="rtl-stat">${statName(k)}<b>${v}</b></div>`).join('')}</div></details>`).join(''):'<p class="rtl-muted">Game statistics will appear after this player takes the field.</p>')+
+    '<details><summary>Training history</summary>'+(training.length?training.map(s=>tile(attributeName(s.attribute),s.previous+' → '+s.value+' · '+date(s.at))).join(''):'<p class="rtl-muted">No completed sessions.</p>')+'</details>'+
+    '<details><summary>Ownership history</summary>'+(history.length?history.map(h=>tile(esc(h.fromName)+' to '+esc(h.toName),money(h.price)+' · '+date(h.at))).join(''):'<p class="rtl-muted">No previous transfers.</p>')+'</details>');
+  }
+  function market(){
+    const {rows=[],next}=marketData||{}, t=data.team;
+    const f=filter, position=f.fit;
+    const many=rows.filter(l=>{
+      const copy={player:l.player,skills:l.skills}, stats=combinedStats(copy);
+      return (!f.name||l.name.toLowerCase().includes(f.name.toLowerCase()))&&(!f.seller||l.sellerName.toLowerCase().includes(f.seller.toLowerCase()))&&
+        (!f.position||l.position===f.position)&&(!f.rarity||l.tier===Number(f.rarity))&&(!f.minimum||l.price>=Number(f.minimum))&&(!f.maximum||l.price<=Number(f.maximum))&&
+        (!f.rating||(position?copyRating(copy,position):l.rating)>=Number(f.rating))&&(!f.trained||l.trained>0)&&(!f.attribute||stats[f.attribute]>=Number(f.attributeMin||1));
+    });
+    const comp=rows.find(l=>l.id===compare);
+    const positionsWithUtil=[...positions,'UTIL'];
+    return head('Player market',money(t.balance)+' available · Listings expire in 72 hours.',btn('Your ledger','nav','history'))+
+      panel(`<form data-form="market-filter" class="rtl-form"><div class="rtl-filter">
+      ${field('Player',input('name','search',f.name,'placeholder="Find by name"'))}${field('Natural position',select('position',[['','Any'],...positionsWithUtil],f.position))}
+      ${field('Rarity',select('rarity',[['','Any'],...rarities.map((v,i)=>[i,v])],f.rarity))}${field('Sort',select('sort',[['recent','Recently listed'],['price','Lowest price'],['rating','Highest overall']],f.sort))}
+      </div><details><summary>More filters</summary><div class="rtl-filter">
+      ${field('Seller',input('seller','search',f.seller))}${field('Effective position',select('fit',[['','Natural'],...positions],f.fit))}
+      ${field('Minimum OVR',input('rating','number',f.rating,'min="1" max="99"'))}${field('Minimum price',input('minimum','number',f.minimum,'min="0"'))}
+      ${field('Maximum price',input('maximum','number',f.maximum,'min="0"'))}${field('Attribute',select('attribute',[['','Any'],...attributes.map(a=>[a,attributeName(a)])],f.attribute))}
+      ${field('Minimum attribute',input('attributeMin','number',f.attributeMin,'min="1" max="99"'))}<label class="rtl-check"><input type="checkbox" name="trained" ${f.trained?'checked':''}> Trained players only</label>
+      </div></details><div>${submit('Search market')}</div></form>`)+
+      (comp?panel(head('Compare '+esc(comp.name),'',btn('Close comparison','compare',''))+
+        `<p>${esc(comp.name)} rates ${copyRating(comp,position||comp.position)} at ${position||comp.position}. ${t.active.length?'Your best active fit is '+Math.max(...t.active.map(p=>copyRating(p,position||comp.position)))+'.':''}</p>`+
+        `<div class="rtl-grid three">${positions.map(p=>`<div class="rtl-stat">${p}<b>${copyRating(comp,p)}</b></div>`).join('')}</div>`):'')+
+      (many.length?`<div class="rtl-card-grid">${many.map(l=>`<section class="rtl-panel flat">${card({...l,id:l.id},names()[l.seller]?.colors, 'compare', money(l.price))}<small>${esc(l.sellerName)} · ${countdown(l.expires)}</small><div class="rtl-row">${l.seller!==t.id?btn('Buy','buy',l.id,'primary',t.balance<l.price):btn('Cancel','cancel-list',l.copy)} ${btn('Compare','compare',l.id)}</div></section>`).join('')}</div>`:empty('No matching listings',next?'Continue to the next batch for more results.':'New listings appear as managers put reserve players on sale.'))+
+      (next?btn('Load more listings','market-next'):'');
+  }
+  function league(){
+    const l=detail, map={...names(),...Object.fromEntries(l.teams.map(t=>[t.id,t]))}, uid=data.team.id;
+    const standingRows=l.rows.map(r=>[`<strong>${r.seed}. ${esc(map[r.id]?.abbreviation||map[r.id]?.name||r.id)}</strong>${r.id===uid?' <small>you</small>':''}`,r.wins+'–'+r.losses,pct(r.sos,1),r.differential,btn('Scout','scout',r.id)]);
+    return head('League',l.week?'Season '+(l.number||'')+' · Week of '+esc(l.week):'The first season is being scheduled.')+
+      panel(`<form data-form="league-filter" class="rtl-filter">${field('League',select('level',leagues.map((v,i)=>[i,v]),leagueLevel))}${field('Season',select('week',[['','Current season'],...l.history.map(h=>[h.week,h.week])],leagueWeek))}${submit('View league')}</form>`)+
+      `<div class="rtl-segment">${[['standings','Standings'],['schedule','Schedule'],['bracket','Playoffs']].map(([v,label])=>chip(label,'league-tab',v,leagueTab)).join('')}</div>`+
+      (leagueTab==='standings'?panel((standingRows.length?table(['Team','W–L','SoS','Diff',''],standingRows):'<p class="rtl-muted">Standings are published when the season opens.</p>')+
+        '<details><summary>Tiebreakers</summary><p>Win percentage, head-to-head wins among fully connected tied teams, mean opponent win percentage, point differential capped at 21 per game, then franchise ID. Head-to-head applies to two tied teams if they played each other.</p></details>'):
+       leagueTab==='schedule'?panel(l.fixtures.length?roundName.map((label,i)=>`<details ${i===0?'open':''}><summary>${label}</summary>${l.fixtures.filter(f=>f.round===i).map(f=>resultRow(f,map,uid)).join('')||'<p class="rtl-muted">Pairings pending.</p>'}</details>`).join(''):'<p class="rtl-muted">Fixtures appear when the season opens.</p>'):
+       panel(['title','survival'].filter(k=>k==='title'||leagueLevel>0).map(k=>`<div><h3>${k==='title'?'Championship bracket':'Survival bracket'}</h3>${l.fixtures.filter(g=>g.bracket===k).map(f=>resultRow(f,map,uid)).join('')||'<p class="rtl-muted">The regular season determines playoff seeds.</p>'}</div>`).join('')+
+        (l.placements.length?'<h3>Final placements</h3>'+l.placements.map(p=>tile(p.place+'. '+cleanName(map[p.id]),p.next>p.level?'Promoted to '+leagues[p.next]:p.next<p.level?'Relegated to '+leagues[p.next]:'Retained '+leagues[p.level])).join(''):'')+
+        '<p class="rtl-muted">Four quarterfinal winners promote below Pro. Four survival losses result in relegation above High School.</p>'));
+  }
+  function scouting(){
+    const x=detail;if(!x)return head('Scouting','Find a matchup or open a franchise from the league standings.')+
+      panel(head('Next opponent')+(data.upcoming[0]?btn('Open scouting report','scout',data.upcoming[0].home===data.team.id?data.upcoming[0].away:data.upcoming[0].home,'primary'):'<p class="rtl-muted">Your next official opponent appears here when seeded.</p>')+btn('Browse standings','nav','league'));
+    const t=x.team,s=x.sample;
+    const total=k=>x.recent.reduce((n,r)=>n+(typeof r[k]==='number'?r[k]:0),0);
+    const average=k=>s?(total(k)/s).toFixed(1):'—';
+    const tend=k=>Object.entries(x.recent.reduce((all,row)=>{
+      for(const [k2,v] of Object.entries(row[k]||{}))all[k2]=(all[k2]||0)+v;
+      return all;
+    },{})).sort((a,b)=>b[1]-a[1]).map(([k,v])=>esc(k)+' '+v).join(' · ');
+    const pass=total('pass')/Math.max(1,total('pass')+total('run'));
+    const observations=s?[pass>.62?'This team favors passing. Consider nickel personnel and coverage behind your rush.':pass<.38?'This team favors running. Consider a heavier front and gap discipline.':'This team has used a mixed offense.',
+      t.ratings.offense>t.ratings.defense+3?'Its offensive unit rates higher than its defense.':t.ratings.defense>t.ratings.offense+3?'Its defensive unit rates higher than its offense.':'Its unit ratings are close.']:[];
+    return head(cleanName(t),leagues[t.level]+' · '+x.record.wins+'–'+x.record.losses+(x.standing?' · Seed '+x.standing.seed:''),btn('League','nav','league'))+
+      `<div class="rtl-kpis">${kpi(t.ratings.overall,'Team OVR')}${kpi(t.ratings.offense,'Offense')}${kpi(t.ratings.defense,'Defense')}${kpi(s,'Games studied')}</div>`+
+      panel(head('Historical tendencies',s?s<4?'Small sample · '+s+' official game(s)':'Last '+s+' official games':'No official game data yet.')+
+        `<div class="rtl-grid">${[['Pass rate',pct(total('pass'),total('pass')+total('run'))],['Rush rate',pct(total('run'),total('pass')+total('run'))],['Passing yards',average('passYards')],['Rushing yards',average('rushYards')],['Points for',average('points')],['Points allowed',average('allowed')],['Turnovers',average('turnovers')],['Sacks',average('sacks')],['Blitz rate',pct(total('blitz'),total('defensivePlays'))],['Third down',pct(total('thirdMade'),total('third'))],['Red-zone TDs',pct(total('redTD'),total('redTrips'))]].map(([k,v])=>`<div class="rtl-stat">${k}<b>${v}</b></div>`).join('')}</div>`+
+        ['formations','shells','coverage'].map(k=>tend(k)?`<p class="rtl-muted">${attributeName(k)} · ${tend(k)}</p>`:'').join('')+
+        observations.map(p=>`<p>${p}</p>`).join(''))+
+      panel(head('Available roster')+`<details><summary>View ${x.roster.length} players</summary>${x.roster.sort((a,b)=>copyRating(b)-copyRating(a)).map(c=>tile(esc(identity(c.player).name),identity(c.player).position+' · '+copyRating(c)+' OVR')).join('')}</details>`)+
+      panel(head('This season’s production')+(x.production?.length?
+        [['passYards','QB'],['rushYards','Rushing'],['receiveYards','Receiving'],['sacks','Pass rush']].map(([k,group])=>{
+          const best=x.production.filter(r=>r.stats[k]).sort((a,b)=>b.stats[k]-a.stats[k])[0];
+          return best?tile(esc(identity(best.player).name),group+' · '+best.stats[k]+' '+statName(k).toLowerCase()):'';
+        }).join(''):'<p class="rtl-muted">Production appears after the next official game.</p>'))+
+      panel(head('Recent results')+(x.fixtures.length?x.fixtures.map(f=>resultRow(f,{...names(),...Object.fromEntries((x.opponents||[]).map(t=>[t.id,t]))},t.id)).join(''):'<p class="rtl-muted">No completed official games.</p>'));
+  }
+  function packs(){
+    if(pack){
+      const seen=new Map(pack.revealed.map(c=>[c.index,c])),t=data.team;
+      return head(leagues[pack.level]+' reward pack','Week of '+esc(pack.season)+' · Finish #'+pack.place,btn('All packs','pack-back'))+
+        `<div class="rtl-row">${!pack.claimed?btn('Reveal all','reveal','all','primary'):''}<span class="rtl-muted">${seen.size}/${pack.size} cards revealed</span></div>
+        <div class="rtl-card-grid">${Array.from({length:pack.size},(_,i)=>{
+          if(!seen.has(i))return `<button type="button" class="rtl-pack cardback" data-level="${pack.level}" data-action="reveal" data-value="${i}">${emblem(8)}<strong>Reveal card</strong><small>Card ${i+1}</small></button>`;
+          const c=seen.get(i), pos=identity(c.player).position;
+          const same=t.active.filter(p=>identity(p.player).position===pos);
+          const fit=same.length?Math.max(...same.map(p=>copyRating(p))):null;
+          const note=(c.duplicate?'Duplicate · ':'')+(fit?'Best active '+pos+' '+fit:'Open position');
+          return `<div class="rtl-reveal">${card({...c,skills:{}},t.colors,'player',note)}</div>`;
+        }).join('')}</div>`;
+    }
+    return head('Reward packs','Weekly placement earns player cards. Pack quality follows the league you competed in.')+
+      (data.packs.length?`<div class="rtl-card-grid">${data.packs.map(p=>`<button type="button" class="rtl-pack" data-level="${p.level}" data-action="open-pack" data-value="${esc(p.id)}">${emblem(8)}<strong>${leagues[p.level]}</strong><small>${p.size} players · ${p.claimed?'Opened':'Finish #'+p.place}</small><span>${esc(p.season)}</span></button>`).join('')}</div>`:empty('No packs yet','Your first pack is earned when the league finishes a season.'));
+  }
+  function exhibition(){
+    const x=detail,t=data.team, others=clubs.filter(c=>!c.npc&&c.id!==t.id);
+    return head('Exhibitions','Experiment with your lineup and game plan any day.')+
+      `<div class="rtl-grid">${panel(head('Random matchup',`${3-x.used} of 3 paid games left today`)+
+      '<p class="rtl-muted">Earn $300 for a win or $75 for a loss. Allowance resets at midnight Central time.</p>'+
+      `<div class="rtl-row">${btn('Play for rewards','exhibit','paid','primary',x.used>=3)}${btn('Practice game','exhibit','practice')}</div>`)}${panel(head('Challenge a manager','Friendlies are played when the other manager accepts.')+
+       (others.length?`<form data-form="challenge" class="rtl-form">${field('Human franchise',select('target',others.map(c=>[c.id,c.city+' '+c.name])))}<div>${submit('Send challenge')}</div></form>`:'<p class="rtl-muted">Other human franchises will appear here once they are founded.</p>'))}</div>`+
+      panel(head('Challenges')+(x.incoming.length||x.outgoing.length?[...x.incoming,...x.outgoing].map(c=>tile(esc(c.source===t.id?'To '+c.targetName:'From '+c.sourceName),esc(c.status)+' · '+date(c.at),c.game?btn('Report','report',c.game):c.target===t.id&&c.status==='pending'?`<div class="rtl-row">${btn('Accept','accept',c.id,'primary')}${btn('Decline','decline',c.id)}</div>`:'')).join(''):'<p class="rtl-muted">No challenges yet.</p>'))+
+      panel(head('Exhibition record',t.exhibitionRecord?t.exhibitionRecord.wins+' wins · '+t.exhibitionRecord.losses+' losses':'No games played yet')+x.reports.map(r=>resultRow(r,names(),t.id)).join(''));
+  }
+  function games(){
+    return head('Game center','Official results and complete game reports.',btn('Full league schedule','nav','league'))+
+      (data.recent.length?panel(data.recent.map(f=>resultRow(f,names(),data.team.id)).join('')):empty('No completed official games','Play an exhibition to see a full match report.'))+
+      btn('Exhibition results','nav','exhibition');
+  }
+  function report(){
+    const g=detail,[a,b]=g.teams,h=g.team[0],v=g.team[1],half=g.quarters.home;
+    const top=Object.entries(g.players).map(([id,p])=>[id, (p.passYards||0)*.08+(p.rushYards||0)*.2+(p.receiveYards||0)*.19+(p.tackles||0)*2+(p.touchdowns||0)*6+(p.sacks||0)*8+(p.interceptions||0)*8]).sort((a,b)=>b[1]-a[1]).slice(0,4);
+    const name=id=>esc(g.names[id]||'Emergency squad player');
+    const teamsMap=Object.fromEntries(g.teams.map((t,i)=>[t.id,i]));
+    const allStats=Object.entries(g.players).filter(([id])=>g.names[id]).sort((a,b)=>(b[1][reportSort]||0)-(a[1][reportSort]||0));
+    const sclock=n=>Math.floor(n/60)+':'+String(n%60).padStart(2,'0');
+    const statTable=[['Total yards',h.yards,v.yards],['Passing',h.passYards,v.passYards],['Rushing',h.rushYards,v.rushYards],['Completion rate',pct(h.completion,h.pass),pct(v.completion,v.pass)],['Third down',h.thirdMade+'/'+h.third,v.thirdMade+'/'+v.third],['Red-zone TDs',h.redTD+'/'+h.redTrips,v.redTD+'/'+v.redTrips],['Turnovers',h.turnovers,v.turnovers],['Sacks',h.sacks,v.sacks],['Penalties',h.penalties+'–'+h.penaltyYards,v.penalties+'–'+v.penaltyYards],['Possession',sclock(h.poss),sclock(v.poss)]];
+    const content={
+      summary:()=>panel(head('Team comparison')+table(['',''+esc(a.abbreviation),esc(b.abbreviation)],statTable))+
+        panel(head('Coaching analysis')+`<p>${cleanName(g.teams[g.winner])} won ${g.score[g.winner]}–${g.score[1-g.winner]}. ${h.turnovers!==v.turnovers?'The turnover margin favored '+cleanName(h.turnovers<v.turnovers?a:b)+'.':''}</p><p class="rtl-muted">${esc(a.abbreviation)} threw on ${pct(h.pass,h.pass+h.run)} of run/pass plays and converted ${pct(h.thirdMade,h.third)} on third down. ${esc(b.abbreviation)} threw on ${pct(v.pass,v.pass+v.run)} and converted ${pct(v.thirdMade,v.third)}.</p>`+
+        '<h3>Top performers</h3>'+top.map(([id])=>tile(name(id),Object.entries(g.players[id]).filter(([k,n])=>['passYards','rushYards','receiveYards','sacks','tackles','interceptions'].includes(k)&&n).map(([k,n])=>n+' '+statName(k).toLowerCase()).join(' · '))).join(''))+
+        panel(head('Scoring summary')+g.scoring.map(e=>tile(eventDescription(e,g.names),'Q'+e.q+' · '+sclock(e.clock)+' · '+esc(g.teams[e.side].abbreviation))).join('')),
+      box:()=>panel(head('Individual box score')+`<form data-form="box-sort" class="rtl-filter">${field('Sort by',select('sort',counters.map(c=>[c,statName(c)]),reportSort))}${submit('Sort players')}</form>`+
+        allStats.map(([id,s])=>`<details><summary>${name(id)} · ${s[reportSort]||0} ${statName(reportSort).toLowerCase()}</summary><div class="rtl-grid">${Object.entries(s).filter(([,n])=>n).map(([k,n])=>`<div class="rtl-stat">${statName(k)}<b>${n}</b></div>`).join('')}</div></details>`).join('')),
+      play:()=>panel(head('Play by play')+`<div class="rtl-segment">${['all',...new Set(g.events.map(e=>String(e.q)))].map(q=>chip(q==='all'?'All':'Q'+q,'report-quarter',q,reportQuarter)).join('')}</div>`+
+        g.events.filter(e=>reportQuarter==='all'||String(e.q)===reportQuarter).map(e=>`<div class="rtl-report-event"><small>Q${e.q} ${sclock(e.clock)}</small><div>${eventDescription(e,g.names)}<br><small>${e.oform?esc(e.oform+' · '+e.dform+' · '+e.coverage)+' · ':''}${e.down} &amp; ${e.need} at ${e.spot}</small></div></div>`).join('')),
+      drives:()=>panel(head('Drive summaries')+g.drives.map(d=>tile(esc(g.teams[d.side].abbreviation)+' · '+esc(d.outcome||'End of period'),`Q${d.quarter} · Start ${d.start} · ${d.plays} plays · ${d.yards} yd · ${sclock(d.seconds)}`)).join('')),
+      usage:()=>panel(head('Player participation','Energy shown at the final whistle.')+g.participation.map((side,i)=>`<details ${i===0?'open':''}><summary>${esc(g.teams[i].abbreviation)}</summary>${table(['Player','Snaps','Energy'],Object.entries(side).sort((a,b)=>b[1].snaps-a[1].snaps).map(([id,x])=>[name(id),x.snaps,x.energy+'%']))}</details>`).join(''))
+    };
+    return head('Final score',esc(g.type==='official'?leagues[g.level]+' · '+g.season:'Exhibition')+' · '+date(g.at),btn('Game center','nav','games'))+
+      panel(matchup(a,b,g.score)+table(['Team',...half.map((_,i)=>i>=4?'OT'+(i-3):'Q'+(i+1)),'Final'],g.teams.map(t=>[esc(t.abbreviation),...(t.id===a.id?g.quarters.home:g.quarters.away),g.score[teamsMap[t.id]]])))+
+      `<div class="rtl-segment">${[['summary','Summary'],['box','Box score'],['play','Plays'],['drives','Drives'],['usage','Participation']].map(([k,v])=>chip(v,'report-tab',k,reportTab)).join('')}</div>`+
+      content[reportTab]();
+  }
+  function statisticsPage(){
+    const d=detail;
+    return head('Statistics','Official league leaders and franchise production.')+
+      panel(`<form data-form="stats-filter" class="rtl-filter">${field('Category',select('category',Object.entries(statLabel),d.category))}
+      ${field('League',select('level',leagues.map((l,i)=>[i,l]),statistics.level??data.team.level))}
+      ${field('Season beginning',input('week','date',d.period==='all-time'?'':d.period))}<label class="rtl-check"><input type="checkbox" name="allTime" ${statistics.allTime?'checked':''}> All-time records</label><label class="rtl-check"><input type="checkbox" name="team" ${statistics.team?'checked':''}> My franchise</label>${submit('Update leaders')}</form>`)+
+      (d.rows.length?panel(table(['Player','Club',statLabel[d.category]],d.rows.map(x=>[esc(identity(x.player).name),esc(names()[x.owner]?.abbreviation||x.owner.slice(0,7)),x[d.category]]))):empty('No totals for this selection','Official leaderboards update when games finish.'));
+  }
+  function history(){
+    const d=detail, t=data.team;
+    const totals=d.results.reduce((a,r)=>(a[0]+=Number(r.place===1),a[1]+=Number(r.next>r.level),a[2]+=Number(r.next<r.level),a),[0,0,0]);
+    return head('Trophy room','Franchise history and financial activity.')+
+      `<div class="rtl-kpis">${kpi(totals[0],'Titles')}${kpi(totals[1],'Promotions')}${kpi(totals[2],'Relegations')}${kpi((t.record?.wins||0)+'–'+(t.record?.losses||0),'Official record')}</div>`+
+      panel(head('Season finishes')+(d.results.length?d.results.map(r=>tile('#'+r.place+' · '+leagues[r.level],r.week+(r.next!==r.level?' · Moved to '+leagues[r.next]:''))).join(''):'<p class="rtl-muted">Your first finish is recorded when a season ends.</p>'))+
+      panel(head('Head-to-head records')+(d.headToHead?.length?d.headToHead.map(r=>tile(esc(r.name),r.wins+'–'+r.losses,btn('Last meeting','report',r.lastGame))).join(''):'<p class="rtl-muted">Official opponents appear here after kickoff.</p>'))+
+      panel(head('Transaction ledger',money(t.balance)+' available')+(d.ledger.length?d.ledger.map(l=>tile(esc(l.kind),date(l.at)+(l.detail?' · '+esc(l.detail):''),`<strong>${l.delta<0?'−':'+'}${money(Math.abs(l.delta))}</strong>`)).join(''):'<p class="rtl-muted">No transactions recorded.</p>'));
+  }
+  function render(){
+    if(disposed||!active())return;
+    const oldScroll=window.scrollY;
+    let html;
+    if(!data){
+      const guest=store.offline;
+      html=hero('The Rec Club','Road to<br>the League','Build your team. Earn your place.')+
+        panel(head(guest?'Sign in to play':error?'The football clubhouse is unavailable':'Connecting to your franchise')+
+        `<p class="rtl-muted">${guest?'Use your Rec Club account for your franchise, weekly competitions and player market.':error?'The league service could not be reached.':'Loading your Rec Club account and league data.'}</p>`+
+        (guest?`<button type="button" class="rtl-b primary" data-action="sign-in">Return to sign in</button>`:error?btn('Try again','reload','','primary'):'')+btn('The Rec Club','hub'));
+    }else if(!data.team){
+      html=hero('The Rec Club','Road to<br>the League','Build your team. Earn your place.')+
+        panel(head('Found your franchise','Start in High School with a 53-player roster, recommended depth chart and $1,000.')+teamForm(null,'create'));
+    }else{
+      const content={home:office,roster,depth,plan,training,player,market,league,scouting,packs,exhibition,games,report,statistics:statisticsPage,history,
+        settings:()=>head('Franchise settings','Road to the League · Version '+VERSION)+panel(teamForm(data.team,'settings'))+btn('Return to The Rec Club','hub'),
+        more:()=>head('Franchise menu')+`<div class="rtl-grid">${modes.map(([k,l,i])=>btn(ico(i)+' '+esc(l),'nav',k)).join('')}</div>`};
+      const needs=['player','league','exhibition','report','statistics','history'];
+      const view=needs.includes(page)&&!detail?empty(error?'Page unavailable':'Loading league data',error?esc(error):''):content[page]();
+      html=`<div class="rtl-shell">${nav()}<div class="rtl-content">${view}</div></div>`;
+    }
+    host.classList.toggle('rtl-reduced',data?.team?.preferences?.motion===false);
+    host.innerHTML=html+`<p class="rtl-error" role="alert">${esc(error)}</p><output class="rtl-status" role="status" aria-live="polite">${esc(info)}</output>`;
+    tickers();
+    if(oldScroll>0)window.scrollTo(0,oldScroll);
+  }
+  function tickers(){
+    host.querySelectorAll('[data-countdown]').forEach(n=>n.textContent=countdownText(Number(n.dataset.countdown),getNow()));
+  }
+  async function navigation(next,value){
+    const old=page;
+    goPage(next);
+    filter=old===page?filter:{};
+    if(next!=='packs')pack=null;
+    render();
+    if(next==='league'){
+      detail=await call('league',{level:leagueLevel,week:leagueWeek||undefined});
+      clubs=[...new Map([...clubs,...detail.teams].map(t=>[t.id,t])).values()];
+    }else if(next==='market'){
+      const key=JSON.stringify(filter);
+      if(marketKey!==key||!marketData){marketData=await call('markets');marketKey=key;}
+    }else if(next==='scouting'&&value)detail=await call('scouting',{id:value});
+    else if(next==='exhibition'){
+      const [games,humans]=await Promise.all([call('exhibitions'),call('clubs')]);
+      detail=games;clubs=[...new Map([...clubs,...humans].map(t=>[t.id,t])).values()];
+    }else if(next==='player'){detail=await call('profile',{id:value});selected=value;}
+    else if(next==='report'){detail=await call('report',{id:value});reportTab='summary';reportQuarter='all';}
+    else if(next==='history')detail=await call('history');
+    else if(next==='statistics')detail=await call('leaders',{level:data.team.level,...statistics});
+    window.scrollTo(0,0);
+  }
+  async function operation(elem, fn){
+    if(working)return;
+    working=true;error='';
+    if(elem){elem.disabled=true;elem.setAttribute('aria-busy','true');}
+    try{await fn();}
+    catch(e){error=e?.message==='Failed to fetch'?'The league service could not be reached. Check your connection and try again.':(e?.message||'Try again shortly.');}
+    finally{working=false;render();}
+  }
+  async function mutation(mode,payload,label,refresh=true){
+    const token=JSON.stringify([mode,payload]);
+    if(lastAction?.key!==token)lastAction={key:token,nonce:crypto.randomUUID()};
+    const response=await manage(mode,payload,lastAction.nonce);
+    lastAction=null;
+    if(refresh)await update();
+    if(label)tell(label);
+    return response;
+  }
+  const actionHandlers={
+    hub:()=>go('hub'),
+    'sign-in':async()=>{await store.logout();go('auth');},
+    reload:async()=>{await update();},
+    nav:navigation,
+    'roster-mode':async v=>{rosterMode=v;catalogVisible=18;},
+    'roster-expand':async()=>{catalogVisible+=24;},
+    'reserve-next':async()=>{
+      const next=await call('reserve',{after:data.reserveNext});
+      data.reserve.push(...next.rows);data.reserveNext=next.next;catalogVisible+=24;
+    },
+    player:v=>navigation('player',v), scout:v=>navigation('scouting',v), report:v=>navigation('report',v),
+    'depth-mode':async v=>{depthMode=v;},'depth-tab':async v=>{depthTab=v;},
+    'auto-depth':v=>mutation('depth',{auto:v,exhibition:depthMode==='exhibition'},'Recommended lineup saved.'),
+    'plan-mode':async v=>{planMode=v;detail=null;},
+    'load-preset':async v=>{detail={preset:data.team.presets[v]};},
+    'delete-preset':async v=>{await mutation('deletePreset',{name:v},'Preset removed.');detail=null;},
+    upgrade:async()=>{
+      if(window.confirm('Upgrade the training facility for '+money(upgradeCost(data.team.facility))+'?'))await mutation('upgrade',{},'Training facility upgraded.');
+    },
+    'select-train':async v=>{trainingId=v;await navigation('training');},
+    'move-reserve':async v=>{await mutation('reserve',{id:v},'Player moved to reserve.');detail=await call('profile',{id:v});},
+    activate:async v=>{await mutation('activate',{id:v},'Player activated.');detail=await call('profile',{id:v});},
+    sell:async v=>{
+      if(!window.confirm('Permanently sell '+identity(detail.copy.player).name+'?'))return;
+      await mutation('sell',{id:v,confirm:true},'Player sold.');await navigation('roster');
+    },
+    'cancel-list':async v=>{
+      await mutation('cancel',{id:v},'Listing canceled.');
+      if(page==='player')detail=await call('profile',{id:v});
+      else {marketData=await call('markets',marketPayload());compare=null;}
+    },
+    buy:async v=>{
+      const listing=marketData.rows.find(l=>l.id===v);
+      if(!window.confirm('Buy '+listing.name+' for '+money(listing.price)+'?'))return;
+      await mutation('buy',{id:v},'Player added to reserve.');
+      marketData=await call('markets',marketPayload());compare=null;
+    },
+    compare:async v=>{compare=v||null;if(compare)window.scrollTo(0,0);},
+    'market-next':async()=>{
+      const more=await call('markets',{...marketPayload(),after:marketData.next});
+      marketData={rows:[...marketData.rows,...more.rows],next:more.next};
+    },
+    'league-tab':async v=>{leagueTab=v;},
+    'report-tab':async v=>{reportTab=v;},'report-quarter':async v=>{reportQuarter=v;},
+    'open-pack':async v=>{pack=data.packs.find(p=>p.id===v);}, 'pack-back':async()=>{pack=null;},
+    reveal:async v=>{pack=await mutation('reveal',{id:pack.id,...(v==='all'?{all:true}:{index:Number(v)})},'');},
+    exhibit:async v=>playExhibition(v),
+    accept:async v=>playExhibition('accept',v),
+    decline:async v=>{await playExhibition('decline',v);await navigation('exhibition');}
+  };
+  function marketPayload(){
+    return {sort:filter.sort,tier:filter.rarity?Number(filter.rarity):null,position:filter.position};
+  }
+  async function playExhibition(mode,challenge){
+    const token='exhibit:'+mode+':'+(challenge||'');
+    if(lastAction?.key!==token)lastAction={key:token,nonce:crypto.randomUUID()};
+    const result=await call('exhibition',{mode,challenge},lastAction.nonce);
+    lastAction=null;
+    await update();
+    if(result.id){await navigation('report',result.id);tell(result.paid?'Daily exhibition recorded.':'Exhibition complete.');}
+  }
+  const asProfile=f=>({name:f.name,city:f.city,abbreviation:f.abbreviation.toUpperCase(),logo:Number(f.logo),colors:[f.primary,f.secondary],
+    motion:!!f.motion,compact:!!f.compact,notifications:!!f.notifications});
+  const forms={
+    create:async f=>{await mutation('create',asProfile(f),'Your franchise is ready.');},
+    settings:async f=>{await mutation('settings',asProfile(f),'Settings saved.');},
+    'roster-filter':async f=>{filter=f;catalogVisible=18;},
+    'market-filter':async f=>{filter=f;marketData=await call('markets',marketPayload());marketKey=JSON.stringify(filter);compare=null;},
+    'league-filter':async f=>{const next=Number(f.level),different=next!==leagueLevel;leagueLevel=next;leagueWeek=different?'':f.week;await navigation('league');},
+    'stats-filter':async f=>{statistics={level:Number(f.level),team:!!f.team,allTime:!!f.allTime,category:f.category,week:f.week||undefined};await navigation('statistics');},
+    'box-sort':async f=>{reportSort=f.sort;},
+    plan:async f=>{
+      const plan=Object.fromEntries(Object.keys(DEFAULT_PLAN).map(k=>[k,Number(f[k])]));
+      await mutation('plan',{plan,exhibition:planMode==='exhibition',preset:f.preset.trim()},'Game plan saved.');detail=null;
+    },
+    depth:async f=>{
+      const team=data.team,exhibition=depthMode==='exhibition',chart=exhibition?team.exhibitionDepth||team.depth:team.depth;
+      const depth={...chart};
+      for(const r of Object.keys(roles)){
+        if(Object.hasOwn(f,r+'-0'))depth[r]=[...new Set([f[r+'-0'],f[r+'-1'],f[r+'-2']].filter(Boolean))];
+      }
+      await mutation('depth',{depth,exhibition},'Depth chart saved.');
+    },
+    train:async f=>{
+      await mutation('train',{id:f['train-player'],attribute:f['train-attribute']},'Training started.');
+      trainingId='';
+    },
+    swap:async f=>{
+      await mutation('activate',{id:selected,swap:f.swap},'Active roster updated.');
+      detail=await call('profile',{id:selected});
+    },
+    'list-player':async f=>{
+      await mutation('list',{id:selected,price:Number(f.price)},'Player listed for sale.');
+      detail=await call('profile',{id:selected});
+    },
+    challenge:async f=>{
+      const key='challenge:'+f.target;
+      if(lastAction?.key!==key)lastAction={key,nonce:crypto.randomUUID()};
+      await call('challenge',{target:f.target},lastAction.nonce);lastAction=null;
+      await navigation('exhibition');tell('Challenge sent.');
+    }
+  };
+  function clicked(e){
+    const b=e.target.closest('[data-action]');
+    if(!b||!host.contains(b)||!actionHandlers[b.dataset.action])return;
+    e.preventDefault();
+    operation(b,()=>actionHandlers[b.dataset.action](b.dataset.value));
+  }
+  function submitted(e){
+    const form=e.target, handler=forms[form.dataset.form];
+    if(!handler)return;
+    e.preventDefault();
+    operation(form.querySelector('[type=submit]'),()=>handler(Object.fromEntries(new FormData(form))));
+  }
+  function changed(e){
+    if(['train-player','train-attribute'].includes(e.target.name)){
+      if(e.target.name==='train-player')trainingId=e.target.value;
+      else trainingAttribute=e.target.value;
+      render();
+    }
+  }
+  function edited(e){
+    if(e.target.type==='range')e.target.nextElementSibling.value=e.target.value;
+    if(['primary','secondary'].includes(e.target.name)){
+      const form=e.target.form, colors=[form.elements.primary.value,form.elements.secondary.value];
+      form.querySelectorAll('[data-logo]').forEach(node=>{node.innerHTML=emblem(Number(node.dataset.logo),colors);});
+    }
+  }
+  host.addEventListener('click',clicked);host.addEventListener('submit',submitted);
+  host.addEventListener('change',changed);host.addEventListener('input',edited);
+  const interval=setInterval(tickers,15000);
+  render();
+  if(!store.offline){
+    try{
+      await update();
+
+    }catch(e){error=e.message||'Football service unavailable.';}
+    render();
+  }
+  return ()=>{
+    disposed=true;clearInterval(interval);clearTimeout(flashTimer);
+    if(active())host.classList.remove('rtl','rtl-reduced');
+    host.removeEventListener('click',clicked);host.removeEventListener('submit',submitted);
+    host.removeEventListener('change',changed);host.removeEventListener('input',edited);
+  };
+}
