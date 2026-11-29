@@ -1,0 +1,41 @@
+// Add new releases at the top. Keep prices and event dates as they were at release.
+export const GARDEN_PATCH_NOTES=[
+  {version:'4.3.1',date:'2026-11-29',title:'Patch Notes & Garden Improvements',notes:[
+    'Added this Patch Notes archive in the Garden menu, going back to 4.0.0.',
+    'Baby livestock now have Baby before their name in the Barnyard, Herd Manager, and animal details. The prefix drops when the animal grows up.',
+    'Bed and harvest details now show how many of that crop are growing, how many are ripe, and how many seeds you have in your Seed Tin.',
+    'Tap or click outside a bed’s planting or crop details window to close it.'
+  ]},
+  {version:'4.3.0',date:'2026-11-29',title:'Stalk Market & Fertilizer Hand',notes:[
+    'Seed sellback labels seasonal seeds, mutations, and bred lines as Unique. Plain rare seeds show Seed Shed rotation. The sale summary counts selected unique seeds.',
+    'The Farm Stand opened the Stalk Market with Sprout Supply, Creekside Co-op, and Moonwater Orchards. Prices update every 15 minutes, and each buy or sell charges a 6% fee.',
+    'Stock cards show six hours of prices, your holdings, and the gain or loss you would make if you sold. Recent Trades records completed orders.',
+    'Hire a Fertilizer Hand for 4,965 coins including the first hour, then 165 coins per active hour. Assign Bloom Booster or Stardust Fertilizer to individual beds. The hand buys one dose per growing cycle at the regular price.'
+  ]},
+  {version:'4.2.1',date:'2026-11-29',title:'Place New Beds by Hand',notes:[
+    'Removed locked bed previews from the farm map.',
+    'Unlocking a bed opens Garden Designer and highlights valid spots. Place the bed before planting, or choose Place later and return to it from the Garden menu.'
+  ]},
+  {version:'4.2.0',date:'2026-11-29',title:'Garden Designer & Christmas in the Creek',notes:[
+    'Garden Designer added a placement grid for beds, paths, and decorations. Moving a bed keeps its crop and soil upgrades. Store decorations and paths to reuse them for free.',
+    'Added the Garden Fountain, Sculpted Stag, and Moonstone Pavilion. Updated bed and creek artwork, animated the water, and added holiday lights and snowfall.',
+    'The Pet Lodge expanded to three independent incubators. The second costs 35,000 coins and the third costs 240,000.',
+    'Raised tackle prices. The Creek Runner costs 4,500 coins, the Iron Current costs 48,000, and the Moonwater Rod costs 350,000.',
+    'Christmas in the Creek opened through December 30, 2026, Central time. Harvesting, fishing, filling orders, and collecting animal goods earn Jingle Bells from daily errands.',
+    'The Christmas Market offers four seasonal crops, four decorations, and Snowglobe Eggs with four possible pets. Redeemed items remain yours when the event ends.'
+  ]},
+  {version:'4.1.0',date:'2026-11-29',title:'Showcase Beds & Creek Fishing',notes:[
+    'Added Garden Layout so you could reposition planted beds and add flagstone, herringbone brick, or sea-glass mosaic paths.',
+    'Showcase Beds preserve a favorite harvest’s size, color, and mutations for visitors. You can return specimens to your basket.',
+    'Added six fruit trees including Blush Cherry and Midnight Plum, plus six rare crop mutations including Titan and Cosmic.',
+    'Reworked crop artwork for more distinct shapes and added new artwork for the Creek Turtle, Pink Axolotl, and Coconut Crab.',
+    'Expanded the creek from 10 to 18 fish species. Added the Tackle Shop, upgraded rods and three baits. Tough fish require multiple timed pulls, and catches can be Golden, Star-speckled, or trophies.',
+    'Added progress notices when harvests, fish, or animal goods advance Farm Stand orders, Town Orders, or County Fair goals.'
+  ]},
+  {version:'4.0.0',date:'2026-11-28',title:'County Fair Seasons & Creek Mill Restoration',notes:[
+    'The County Fair added four-week seasons with weekly crop, livestock, and fishing contests. Your best three weeks count toward the shared standings.',
+    'Earn ribbons by hitting personal targets and collect season awards after judging closes. Display up to three awards on your farm’s Trophy Shelf.',
+    'The Breeding Book tracks named livestock lines, family trees, and top descendants. Start a line with a generation 3 or higher animal that has at least 90 quality.',
+    'Restore the Creek Mill together by donating coins, fleece, fish, and mutated crops. The mill tracks both shared progress and your personal contributions.'
+  ]}
+];

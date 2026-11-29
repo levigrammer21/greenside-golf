@@ -1,8 +1,10 @@
 # The Rec Club
 
-[Play The Rec Club](https://levigrammer21.github.io/therecclub/). The club includes Greenside Golf 1.2.0 and Backyard Bounty 4.3.0. Golf includes exhibition, a property workshop, 32-event professional seasons, and asynchronous careers and leagues.
+[Play The Rec Club](https://levigrammer21.github.io/therecclub/). The club includes Greenside Golf 1.2.0 and Backyard Bounty 4.3.1. Golf includes exhibition, a property workshop, 32-event professional seasons, and asynchronous careers and leagues.
 
 ## Backyard Bounty
+
+Open **Garden → Patch Notes** to read each Backyard Bounty release from 4.0.0 onward.
 
 Tap an empty bed on the walkable map to choose a seed. Tap a ripe plant to see its size, mutations and value, then harvest it or lock it against bulk picking. The bed buttons open the same menus. Drag to pan and pinch to zoom. On a keyboard, focus the map and use arrow keys or WASD. The **Controls** button lists these shortcuts in game.
 

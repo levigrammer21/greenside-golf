@@ -7,7 +7,7 @@ import {FAIR_BEGINS,roundEnds,fairEvents,fairScore,fairEndgame,fairStandings} fr
 import {familyTree,lineScene} from "./garden-homestead.mjs";
 import {HANDS,crewDose,handActive,pendingCrew} from "./garden-crew.mjs";
 import {STALKS,stalkTick,stalkClose,stalkPrice,stalkHolding,tradeQuote} from "./garden-stalks.mjs";
-import {FISH,LIVESTOCK,animalPrice,animalWorth,animalGenetics,applyHomestead,homestead,penOccupancy,productReady,townOrders} from './garden-homestead.mjs';
+import {FISH,LIVESTOCK,animalPrice,animalTitle,animalWorth,animalGenetics,applyHomestead,homestead,penOccupancy,productReady,townOrders} from './garden-homestead.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -323,6 +323,9 @@ test('Barnyard economics reserve baby space and pass down traits and shiny varia
   assert.equal(chick.generation,2);
   assert.deepEqual(chick.parents,[hen.id,rooster.id]);
   assert.ok(chick.matureAt>pregnant.ready);
+  assert.match(animalTitle(chick,pregnant.ready),/^Baby /);
+  assert.equal(animalTitle({...chick,name:'Peaches'},chick.matureAt-1),'Baby Peaches');
+  assert.equal(animalTitle({...chick,name:'Peaches'},chick.matureAt),'Peaches');
   assert.ok(animalWorth({...chick,shiny:true},chick.matureAt)>3*animalWorth(chick,chick.matureAt));
   const soldPrice=animalWorth(chick,pregnant.ready);
   const before=p.garden.coins;

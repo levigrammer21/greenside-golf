@@ -438,3 +438,18 @@ button.bb-weather {
 .bb-stalk-down { color:#98424b; }
 .bb-stalk-quote { padding:9px 10px; margin:0; border-radius:7px; background:#edf0dd; color:#39513a; font-size:13px; }
 .bb-button[data-bb="stalkRefresh"][hidden] { display:none; }
+
+.bb-crop-stock { margin:0; padding:8px 10px; border-radius:7px; background:#e9eedc; color:#39513a; font-size:13px; font-weight:650; }
+.bb-patch-list { display:grid; gap:7px; }
+.bb-patch { border:1px solid #d9ddc8; border-radius:9px; background:#faf7e9; }
+.bb-patch summary { display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:center; gap:9px;
+  min-height:51px; padding:8px 10px; cursor:pointer; list-style:none; }
+.bb-patch summary::-webkit-details-marker { display:none; }
+.bb-patch summary::after { content:'＋'; color:#486447; }
+.bb-patch[open] summary::after { content:'−'; }
+.bb-patch summary:focus-visible { outline:2px solid #557454; outline-offset:-2px; border-radius:8px; }
+.bb-patch-version { padding:4px 7px; border-radius:5px; background:#e6edda; color:#375642; font-size:12px; font-weight:700; }
+.bb-patch-title { display:grid; gap:2px; line-height:1.25; }
+.bb-patch-title time { color:var(--bb-muted); font-size:11px; }
+.bb-patch ul { margin:0; padding:8px 11px 11px 28px; border-top:1px solid #e1e1cd; font-size:13px; line-height:1.45; }
+.bb-patch li+li { margin-top:5px; }

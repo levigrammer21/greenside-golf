@@ -2,9 +2,9 @@ import {
   fairRound,fairSeason,fairEvents,fairCandidates,fairScore,fairTarget,fairDescription,awardColors,
   fairSubjectName,fairChoiceDetail,entryMeasure,fairEndgame,claimableFair,fairStandings,ranksFor,roundEnds,
   MILL_TRACKS,millDone,millAvailable
-} from './garden-endgame.mjs?v=4.3.0';
-import {CROPS} from './garden-catalog.mjs?v=4.3.0';
-import {LIVESTOCK,FISH,homestead,animalTitle,animalGenetics,sexLabel,canFoundLine,familyTree} from './garden-homestead.mjs?v=4.3.0';
+} from './garden-endgame.mjs?v=4.3.1';
+import {CROPS} from './garden-catalog.mjs?v=4.3.1';
+import {LIVESTOCK,FISH,homestead,animalTitle,animalGenetics,sexLabel,canFoundLine,familyTree} from './garden-homestead.mjs?v=4.3.1';
 
 export function endgameUI({btn,empty,esc,hint,row,saleLabel,section,tags,timer,token}){
   const links=(...buttons)=>'<div class="bb-small-actions">'+buttons.join('')+'</div>';
@@ -95,7 +95,7 @@ export function endgameUI({btn,empty,esc,hint,row,saleLabel,section,tags,timer,t
       (!champion.parents.length?hint('Earlier ancestors aren’t in the farm records. New offspring will have a recorded family tree.'):''),
       tags(line.descendants+' descendants'));
   }
-  function lines(g){
+  function lines(g,now){
     const h=homestead(g);
     return hero('Breeding Book','Name a line for a generation 3+ animal with 90+ quality.','lines')+
       links(btn('Barnyard','farmNav','barnyard'),btn('Manage herd','herdOpen'))+
@@ -103,7 +103,7 @@ export function endgameUI({btn,empty,esc,hint,row,saleLabel,section,tags,timer,t
         btn(h.featuredLine===line.id?'Take down':'Feature on farm','displayLine',line.id,'quiet')).join('')||
           empty('Your first breeding line will appear here.'))+
       section('Ready to Name',h.animals.filter(canFoundLine).map(a=>row({
-        art:token(LIVESTOCK[a.species].icon,LIVESTOCK[a.species].color),title:esc(animalTitle(a)),
+        art:token(LIVESTOCK[a.species].icon,LIVESTOCK[a.species].color),title:esc(animalTitle(a,now)),
         sub:'Gen '+a.generation+' · '+a.genes.quality+' quality',actions:btn('Name line','lineName',a.id,'primary')
       })).join('')||hint('Breed the animals with the best quality until one of their descendants qualifies.'));
   }

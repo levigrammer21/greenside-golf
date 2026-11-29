@@ -1,9 +1,9 @@
-import {RODS,BAIT,tackle,specialFish} from './garden-tackle.mjs?v=4.3.0';
+import {RODS,BAIT,tackle,specialFish} from './garden-tackle.mjs?v=4.3.1';
 import {
   FISH,LIVESTOCK,GRADE_NAMES,ANIMAL_SHINY_CHANCE,adult,animalPrice,animalTitle,animalWorth,animalGenetics,animalSaleBlock,
   breedingMales,breedingPrice,hasLivestockCollection,canProduce,orderItems,penCapacity,penOccupancy,penPrice,productGrade,
   productReady,productWorth,sexLabel,townEnds,townOrders
-} from './garden-homestead.mjs?v=4.3.0';
+} from './garden-homestead.mjs?v=4.3.1';
 
 export function homesteadUI({btn,empty,esc,genes,hint,row,saleLabel,section,tags,timer,token,weightLabel}) {
   const coins=n=>saleLabel(n)+' coins';
@@ -22,7 +22,7 @@ export function homesteadUI({btn,empty,esc,genes,hint,row,saleLabel,section,tags
     const status=a.pregnancy?'Baby '+timer(a.pregnancy.ready,'ready to welcome'):!adult(a,now)?
       'Grows up in '+timer(a.matureAt):canProduce(a)?ready?ready+' ready to collect':spec.product+' in '+timer(a.productAt):
       a.breedAfter>now?'Breeding rest · '+timer(a.breedAfter):'Ready to breed';
-    return row({art:animalArt(a),title:esc(animalTitle(a))+' '+shiny(a),
+    return row({art:animalArt(a),title:esc(animalTitle(a,now,spec.name))+' '+shiny(a),
       sub:sexLabel(a)+' · '+status,actions});
   }
   function stockRows(h){
@@ -59,7 +59,7 @@ export function homesteadUI({btn,empty,esc,genes,hint,row,saleLabel,section,tags
         males.length===1?btn('Breed · '+saleLabel(breedingPrice(id)),'quickBreed',a.id,'','data-father="'+esc(males[0].id)+'"'):
         males.length>1?btn('Breed…','animalCare',a.id):'';
       return animal(a,now,'<div class="bb-small-actions">'+quick+
-        btn('Care','animalCare',a.id,'quiet','aria-label="Care for '+esc(animalTitle(a))+'"')+'</div>');
+        btn('Care','animalCare',a.id,'quiet','aria-label="Care for '+esc(animalTitle(a,now))+'"')+'</div>');
     }).join('');
     return '<div class="bb-small-actions">'+goBack+btn('Manage herd','herdOpen',id,'primary')+(gather?btn('Collect all goods','collectBarn','','primary'):'')+'</div>'+
       section(spec.name+' Pen',rows||empty('This pen is empty.'),tags(used+'/'+space+' spaces'))+
@@ -74,7 +74,7 @@ export function homesteadUI({btn,empty,esc,genes,hint,row,saleLabel,section,tags
       'birthAnimal',a.id,'primary','data-baby-ready="'+a.pregnancy.ready+'" '+(a.pregnancy.ready>now?'disabled':'')):'';
     const breed=males.length&&penOccupancy(h,a.species)<penCapacity(h,a.species)?
       '<form class="bb-inline-form" data-form="farmBreed" data-item="'+esc(a.id)+'"><label>Father <select name="father" required>'+
-      males.map(m=>'<option value="'+esc(m.id)+'">'+esc(animalTitle(m))+' · '+m.genes.fertility+' fertility</option>').join('')+
+      males.map(m=>'<option value="'+esc(m.id)+'">'+esc(animalTitle(m,now))+' · '+m.genes.fertility+' fertility</option>').join('')+
       '</select></label><button class="bb-button primary" type="submit">Breed · '+coins(breedingPrice(a.species))+'</button></form>'+
       hint('Babies inherit traits from both parents. Shiny odds '+(ANIMAL_SHINY_CHANCE*100)+'%, or 6% with a shiny parent.') :
       a.sex==='female'&&!a.pregnancy?hint('Breeding needs a ready adult male and female, plus one free pen space.'):'';
@@ -96,13 +96,13 @@ export function homesteadUI({btn,empty,esc,genes,hint,row,saleLabel,section,tags
     const metric=sort==='genetics'?animalGenetics:sort==='value'?a=>animalWorth(a,now):a=>a.genes[sort];
     animals.sort((a,b)=>metric(b)-metric(a)||animalGenetics(b)-animalGenetics(a)||a.born-b.born||a.id.localeCompare(b.id));
     const cards=animals.map(a=>{
-      const label=a.name||sexLabel(a), blocked=animalSaleBlock(a);
+      const label=animalTitle(a,now,sexLabel(a)), blocked=animalSaleBlock(a);
       const art=animalArt(a), title=esc(label);
       const select='<label class="bb-herd-pick"><input type="checkbox" name="herdAnimal" value="'+esc(a.id)+'" '+
         (picked.has(a.id)&&!blocked?'checked ':'')+(blocked?'disabled ':'')+'aria-label="Select '+title+' for sale">'+
         '<span>'+(blocked?blocked:'Sell')+'</span></label>';
       return '<article class="bb-herd-card">'+row({art,title:title+' '+shiny(a),
-        sub:LIVESTOCK[a.species].name+' · '+(a.sex==='male'?'Male':'Female')+' · Gen '+a.generation+' · '+(adult(a,now)?'Adult':'Baby'),
+        sub:LIVESTOCK[a.species].name+' · '+(a.sex==='male'?'Male':'Female')+' · Gen '+a.generation+(adult(a,now)?' · Adult':''),
         actions:keepButton(a)})+
         '<div class="bb-herd-score"><b>'+genetics(a)+' <small>/ 100 overall</small></b><span>'+coins(animalWorth(a,now))+'</span></div>'+
         genes(a)+

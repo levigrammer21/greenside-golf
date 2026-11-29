@@ -1,4 +1,4 @@
-import {BAIT,RODS,FISH,standardFish,tackle,encounter,gearMatches} from './garden-tackle.mjs?v=4.3.0';
+import {BAIT,RODS,FISH,standardFish,tackle,encounter,gearMatches} from './garden-tackle.mjs?v=4.3.1';
 export {FISH};
 const MINUTE=60000;
 const DAY=1440*MINUTE;
@@ -24,7 +24,8 @@ export const emptyHomestead=()=>({
 const noHomestead=emptyHomestead();
 export const homestead=g=>g.homestead??noHomestead;
 export const adult=(a,now)=>a.matureAt<=now;
-export const animalTitle=a=>a.name||(a.shiny?'Shiny ':'')+LIVESTOCK[a.species].name;
+export const animalTitle=(a,now,fallback=(a.shiny?'Shiny ':'')+LIVESTOCK[a.species].name)=>
+  (a.matureAt>now?'Baby ':'')+(a.name||fallback);
 export const sexLabel=a=>LIVESTOCK[a.species][a.sex];
 export const penCapacity=(h,id)=>3+2*(h.pens[id]??0);
 export const penOccupancy=(h,id)=>h.animals.filter(a=>a.species===id).reduce((n,a)=>n+1+Number(!!a.pregnancy),0);
@@ -188,7 +189,7 @@ export function applyHomestead(g,op,roll,castRoll=roll) {
     const value=animals.reduce((total,a)=>total+animalWorth(a,at),0);
     h.animals=h.animals.filter(a=>!keys.has(a.id));
     credit(g,value);
-    message='Sold '+(animals.length===1?animalTitle(animals[0]):animals.length+' animals')+' for '+value.toLocaleString()+' coins.';
+    message='Sold '+(animals.length===1?animalTitle(animals[0],at):animals.length+' animals')+' for '+value.toLocaleString()+' coins.';
   }else if(type==='foundLine'){
     const a=findAnimal(h,op.animal), name=String(op.name??'').trim().slice(0,24);
     if(!canFoundLine(a))throw Error('A line needs a generation 3 or higher animal with at least 90 quality.');
@@ -208,7 +209,7 @@ export function applyHomestead(g,op,roll,castRoll=roll) {
     if(typeof op.kept!=='boolean')throw Error('Choose whether to keep this animal.');
     const a=findAnimal(h,op.animal);
     a.kept=op.kept;
-    message=animalTitle(a)+(a.kept?' is protected from sale.':' is now available for sale.');
+    message=animalTitle(a,at)+(a.kept?' is protected from sale.':' is now available for sale.');
   }else if(['breedAnimal','birthAnimal','nameAnimal','collectAnimal'].includes(type)){
     const a=findAnimal(h,op.animal), spec=LIVESTOCK[a.species];
     if(type==='breedAnimal'){
@@ -239,7 +240,7 @@ export function applyHomestead(g,op,roll,castRoll=roll) {
       h.animals.push(payload);
       addToLine(h,payload);
       a.pregnancy=null;a.breedAfter=at+Math.round(spec.birth*MINUTE*.75);
-      message=(payload.shiny?'A shiny ':'A baby ')+spec.name.toLowerCase()+' joined your farm!';
+      message=(payload.shiny?'A shiny baby ':'A baby ')+spec.name.toLowerCase()+' joined your farm!';
     } else if(type==='collectAnimal'){
       const animals=op.pen?h.animals.filter(x=>x.species===a.species):[a];
       const count=collectLivestock(h,animals,at);
