@@ -224,10 +224,12 @@ service cloud.firestore {
         match /gardens/{uid} {
           allow get: if liveGarden() && (mine(uid) || (signedIn() && acceptedGardenFriend(request.auth.uid, uid)));
           allow create, update: if liveGarden() && mine(uid) && next().owner == uid
-            && next().keys().hasOnly(['owner','name','level','expansion','slots','decor','display','fair','pet','roamingPets','farmAnimals','updated'])
+            && next().keys().hasOnly(['owner','name','level','expansion','slots','decor','display','fair','pet','roamingPets','farmAnimals','trophies','featuredLine','updated'])
             && next().display.size() <= 16 && next().slots.size() == 24
             && next().roamingPets.size() <= (next().pet == null ? 6 : 5)
-            && next().get('farmAnimals', []).size() <= 42;
+            && next().get('farmAnimals', []).size() <= 42
+            && next().get('trophies', []).size() <= 3
+            && (!('featuredLine' in next()) || (next().featuredLine is map && next().featuredLine.name is string));
         }
 
         match /exchanges/{id} {
@@ -336,6 +338,67 @@ service cloud.firestore {
             allow create, update: if liveGarden() && mine(uid) && next().keys().hasOnly(['donated','claimed'])
               && validCounts(next().donated) && next().claimed is bool && (donate() || collectPrize());
           }
+        }
+
+        match /fairRounds/{round}/entries/{uid} {
+          function liveRound() {
+            let begins = 1795824000000 + int(round) * 604800000;
+            return request.time >= timestamp.value(begins) && request.time < timestamp.value(begins + 604800000);
+          }
+          function validEvent(key) {
+            let entry = next().entries.get(key, null);
+            return entry == null || (entry is map && entry.keys().hasOnly(['score','title','at'])
+              && entry.score is int && entry.score > 0 && entry.score <= 1000000
+              && entry.title is string && entry.title.size() <= 60 && entry.at is int);
+          }
+          function keepsScore(key) {
+            let prior = old().entries.get(key, null);
+            return prior == null || (key in next().entries && next().entries[key].score >= prior.score);
+          }
+          function matchesEntry() {
+            return round.matches('^[0-9]{1,5}$') && liveRound()
+              && next().keys().hasOnly(['owner','name','round','entries'])
+              && next().owner == uid && next().name is string && next().round == int(round)
+              && next().entries.keys().hasOnly(['crop','animal','fish']) && next().entries.size() > 0
+              && validEvent('crop') && validEvent('animal') && validEvent('fish')
+              && next().entries == afterGarden(uid).endgame.fair[round];
+          }
+          allow read: if liveGarden() && signedIn();
+          allow create: if liveGarden() && mine(uid) && matchesEntry();
+          allow update: if liveGarden() && mine(uid) && matchesEntry()
+            && keepsScore('crop') && keepsScore('animal') && keepsScore('fish');
+        }
+
+        match /townProjects/{project} {
+          function zero() { return {'coins':0,'fleece':0,'fish':0,'crops':0}; }
+          function validMill() {
+            return next().keys().hasOnly(['coins','fleece','fish','crops'])
+              && next().coins is int && next().coins >= 0 && next().coins <= 12000
+              && next().fleece is int && next().fleece >= 0 && next().fleece <= 24
+              && next().fish is int && next().fish >= 0 && next().fish <= 30
+              && next().crops is int && next().crops >= 0 && next().crops <= 12;
+          }
+          function matchesDonation(totals, uid) {
+            let previous = exists(gardenSave(uid)) ? beforeGarden(uid) : {'coins':46};
+            let donations = previous.get('endgame', {}).get('mill', {});
+            let saved = afterGarden(uid);
+            let added = saved.endgame.mill;
+            let coins = next().coins - totals.coins;
+            let fleece = next().fleece - totals.fleece;
+            let fish = next().fish - totals.fish;
+            let crops = next().crops - totals.crops;
+            return coins >= 0 && fleece >= 0 && fish >= 0 && crops >= 0 && coins+fleece+fish+crops > 0
+              && added.get('coins',0) - donations.get('coins',0) == coins
+              && added.get('fleece',0) - donations.get('fleece',0) == fleece
+              && added.get('fish',0) - donations.get('fish',0) == fish
+              && added.get('crops',0) - donations.get('crops',0) == crops
+              && saved.coins == previous.coins - coins;
+          }
+          allow get: if liveGarden() && signedIn() && project == 'creek-mill';
+          allow create: if liveGarden() && signedIn() && project == 'creek-mill'
+            && validMill() && matchesDonation(zero(),request.auth.uid);
+          allow update: if liveGarden() && signedIn() && project == 'creek-mill'
+            && validMill() && matchesDonation(old(),request.auth.uid);
         }
 
         match /fishBoards/{species}/entries/{uid} {

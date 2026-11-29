@@ -1,8 +1,9 @@
-import {LIVESTOCK} from './garden-homestead.mjs?v=3.3.0';
+import {LIVESTOCK} from './garden-homestead.mjs?v=4.0.0';
 
 export const FARM_MARKERS={
   barnyard:{x:545,y:749,title:'Barnyard',walkX:545,walkY:768},
-  fishing:{x:945,y:538,title:'Fishing Dock',walkX:928,walkY:531}
+  fishing:{x:945,y:538,title:'Fishing Dock',walkX:928,walkY:531},
+  mill:{x:845,y:645,title:'Creek Mill',walkX:815,walkY:658}
 };
 
 export const PENS=Object.keys(LIVESTOCK).map((species,i)=>({

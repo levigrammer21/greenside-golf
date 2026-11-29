@@ -1,9 +1,10 @@
-import {applyCrew,compareSeeds,handActive} from './garden-crew.mjs?v=3.3.0';
-import {HOMESTEAD_ACTIONS,applyHomestead,farmScene} from './garden-homestead.mjs?v=3.3.0';
-import {CROPS,MUTATIONS,WEATHER,WEATHER_ODDS,EGGS,PETS,EXPANSIONS,MILESTONES, BREEDING_LESSONS, BREEDING_CONTRACTS, CLUB_TRACKS, CLUB_PRIZE, SHINY_CHANCE} from './garden-catalog.mjs?v=3.3.0';
+import {applyEndgame,trophyScene} from './garden-endgame.mjs?v=4.0.0';
+import {applyCrew,compareSeeds,handActive} from './garden-crew.mjs?v=4.0.0';
+import {HOMESTEAD_ACTIONS,applyHomestead,farmScene,lineScene} from './garden-homestead.mjs?v=4.0.0';
+import {CROPS,MUTATIONS,WEATHER,WEATHER_ODDS,EGGS,PETS,EXPANSIONS,MILESTONES, BREEDING_LESSONS, BREEDING_CONTRACTS, CLUB_TRACKS, CLUB_PRIZE, SHINY_CHANCE} from './garden-catalog.mjs?v=4.0.0';
 export {CROPS,MUTATIONS,WEATHER,EGGS,PETS,EXPANSIONS,MILESTONES, BREEDING_LESSONS, BREEDING_CONTRACTS, CLUB_TRACKS, CLUB_PRIZE, SHINY_CHANCE};
 export const SEASON='long-haul-2026';
-export const GARDEN_VERSION='3.3.0';
+export const GARDEN_VERSION='4.0.0';
 export const YARD_LIMIT=6;
 export const PET_CAPACITY=64;
 export const MARKET_LIMIT=12;
@@ -413,6 +414,8 @@ export function action(garden, op) {
   const weatherChanges=op.online||type==='weatherPulse'?pulse(g,at):[];
   if(HOMESTEAD_ACTIONS.has(type)){
     ({message,payload}=applyHomestead(g,op,roll));
+  } else if(['fairSubmit','fairClaim','fairDisplay','millDonate'].includes(type)){
+    ({message,payload=null}=applyEndgame(g,op));
   } else if(['hireHand','toggleHand','crewPen','crewPulse'].includes(type)){
     ({message,payload=null}=applyCrew(g,op,roll,coins,waterPlant));
   } else if(type==='weatherPulse'){
@@ -713,8 +716,8 @@ export function action(garden, op) {
 
 export function gardenSnapshot(g, owner, name) {
   const describe=({id,species,coat,mark,name,variant})=>({id,species,coat,mark,name,variant:variant??null});
-  const pet=petOf(g), outside=new Set(yardIds(g));
+  const pet=petOf(g), outside=new Set(yardIds(g)), trophies=trophyScene(g), featuredLine=lineScene(g.homestead);
   return {owner,name,level:level(g),expansion:g.expansion,slots:g.slots,decor:g.decor,
     display:g.display,fair:g.fair,pet:pet?describe(pet):null,
-    roamingPets:g.pets.filter(p=>outside.has(p.id)&&p.id!==g.pet).map(describe),farmAnimals:farmScene(g.homestead),updated:g.updated};
+    roamingPets:g.pets.filter(p=>outside.has(p.id)&&p.id!==g.pet).map(describe),farmAnimals:farmScene(g.homestead),...(trophies.length?{trophies}:{}),...(featuredLine?{featuredLine}:{}),updated:g.updated};
 }

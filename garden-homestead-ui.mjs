@@ -2,7 +2,7 @@ import {
   FISH,LIVESTOCK,GRADE_NAMES,ANIMAL_SHINY_CHANCE,adult,animalPrice,animalTitle,animalWorth,animalGenetics,animalSaleBlock,
   breedingMales,breedingPrice,hasLivestockCollection,canProduce,orderItems,penCapacity,penOccupancy,penPrice,productGrade,
   productReady,productWorth,sexLabel,townEnds,townOrders
-} from './garden-homestead.mjs?v=3.3.0';
+} from './garden-homestead.mjs?v=4.0.0';
 
 export function homesteadUI({btn,empty,esc,genes,hint,row,saleLabel,section,tags,timer,token,weightLabel}) {
   const coins=n=>saleLabel(n)+' coins';
@@ -38,7 +38,7 @@ export function homesteadUI({btn,empty,esc,genes,hint,row,saleLabel,section,tags
     const basket=section('Farm Basket',stockRows(h)||empty('Collect from your animals to fill the basket.'),btn('Town Orders','tab','town','quiet'));
     const header=hero('barn','The Barnyard',h.animals.length?String(h.animals.length)+' animals across your farm.':'Choose a pen to buy your first animals.');
     const tools='<div class="bb-small-actions">'+(gather?btn('Collect all goods','collectBarn','','primary'):'')+
-      btn('Manage herd','herdOpen','','primary')+btn('Farmhands','tab','crew','quiet')+'</div>';
+      btn('Manage herd','herdOpen','','primary')+btn('Breeding Book','tab','lines')+btn('Farmhands','tab','crew','quiet')+'</div>';
     if(!id)return header+tools+'<div class="bb-pen-grid" aria-label="Animal pens">'+Object.entries(LIVESTOCK).map(([key,spec])=>{
       const residents=perPen(key), ready=residents.reduce((n,a)=>n+productReady(a,now),0);
       const births=residents.filter(a=>a.pregnancy?.ready<=now).length;

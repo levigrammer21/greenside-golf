@@ -1,16 +1,18 @@
+import {endgameUI} from './garden-endgame-ui.mjs?v=4.0.0';
+import {fairRound,fairSeason,millDone,MILL_TRACKS,awardColors} from './garden-endgame.mjs?v=4.0.0';
 import {
   CROPS, MUTATIONS, EGGS, PETS, EXPANSIONS, DECOR, FAIR_CLASSES, GARDEN_VERSION, WEATHER, MILESTONES, FERTILIZERS, seedBuyback, ordinarySeed, spareSeedIds,
   BREEDING_LESSONS, BREEDING_CONTRACTS, CLUB_PRIZE, SHINY_CHANCE,
   weather, market, orders, ordersEnd, fairWeek, fairEnd, weightLabel, saleLabel, duration,
   level, levelTarget, plotCount, petOf, phenotype, compatible, canFair, seedGroups, previewSeed, seedInheritance, yardIds, YARD_LIMIT, mutationKeys, inheritedKeys, pendingWeather, compostCost, crossCost, marketPayout, milestoneProgress,
   breedingLesson, breedingMatch, seedBonusChance, clubProject, clubTotal, clubComplete, clubMatch, awayReport, isShiny
-} from './garden-core.mjs?v=3.3.0';
-import {gardenAudio} from './garden-audio.mjs?v=3.3.0';
-import {GardenStore} from './garden-store.mjs?v=3.3.0';
-import {mountMap, petPortrait, PET_COATS} from './garden-map.mjs?v=3.3.0';
-import {FISH,LIVESTOCK,homestead,adult,animalPrice,animalTitle,animalWorth,animalSaleBlock,sexLabel,penCapacity,penPrice,penOccupancy,productReady,productWorth,townEnds} from './garden-homestead.mjs?v=3.3.0';
-import {HANDS,handState,handActive,crewPen,pendingCrew} from './garden-crew.mjs?v=3.3.0';
-import {homesteadUI,playFishing} from './garden-homestead-ui.mjs?v=3.3.0';
+} from './garden-core.mjs?v=4.0.0';
+import {gardenAudio} from './garden-audio.mjs?v=4.0.0';
+import {GardenStore} from './garden-store.mjs?v=4.0.0';
+import {mountMap, petPortrait, PET_COATS} from './garden-map.mjs?v=4.0.0';
+import {FISH,LIVESTOCK,homestead,adult,animalPrice,animalTitle,animalWorth,animalSaleBlock,sexLabel,canFoundLine,penCapacity,penPrice,penOccupancy,productReady,productWorth,townEnds} from './garden-homestead.mjs?v=4.0.0';
+import {HANDS,handState,handActive,crewPen,pendingCrew} from './garden-crew.mjs?v=4.0.0';
+import {homesteadUI,playFishing} from './garden-homestead-ui.mjs?v=4.0.0';
 import {esc, icon, toast, modal} from './ui.mjs?v=1.2.0';
 
 const TABS=[
@@ -53,6 +55,7 @@ function artCrop(p) {
   return token(species.icon,MUTATIONS[p.mutation]?.color??species.color);
 }
 const farmUI=homesteadUI({btn,empty,esc,genes,hint,row,saleLabel,section,tags,timer,token,weightLabel});
+const endUI=endgameUI({btn,empty,esc,hint,row,saleLabel,section,tags,timer,token});
 
 function petTitle(p) { return p.name||((isShiny(p)?'Shiny ':'')+PETS[p.species].name); }
 function chipText(p) {return p.name?p.name+' · '+(isShiny(p)?'Shiny ':'')+PETS[p.species].name:petTitle(p);}
@@ -64,7 +67,7 @@ const actionSound={
   sell:'coins',sellAll:'coins',sellSeeds:'coins',marketClaim:'coins',sellAnimal:'coins',sellAnimals:'coins',keepAnimal:'lock',
   sellStock:'coins',sellFish:'coins',sellCreel:'coins',fillTown:'coins',order:'coins',
   breedAnimal:'breed',collectAnimal:'goods',collectBarn:'goods',incubate:'goods',
-  saveSeed:'seed',cross:'seed',birthAnimal:'hatch',hatch:'hatch'
+  saveSeed:'seed',cross:'seed',birthAnimal:'hatch',hatch:'hatch',fairClaim:'rare',foundLine:'hatch',millDonate:'goods'
 };
 
 export async function mountGarden(host,{store,active,go}) {
@@ -82,12 +85,14 @@ export async function mountGarden(host,{store,active,go}) {
   let animalSpecies=null,fishSpecies='shiner',fishBoard=null,fishRequest=0;
   let boardCrop='radish', boardRows=[], boardError='', boardRequest=0;
   let clubRows=null, clubError='', clubRequest=0, nextClubRefresh=0;
+  let judgingRound=fairRound(Date.now()), viewSeason=fairSeason(judgingRound), seasonBoard=null, seasonLoad=0, nextSeasonRefresh=0;
+  let millTotals=null,millError='',millLoad=0,nextMillRefresh=0;
   const seenKey=service.key+':last-visit';
   let lastSeen;
   try{lastSeen=Number(localStorage.getItem(seenKey));}catch{}
   let recap=awayReport(garden,lastSeen,Date.now());
   const phone=matchMedia('(max-width: 600px) and (orientation: portrait)');
-  const navName=id=>TABS.find(t=>t[0]===id)?.[1]??({bench:'Greenhouse',breeding:'Breeding Board',club:'Club Order',catalog:'Player Shop',boards:'Crop Records',barnyard:'Barnyard',herd:'Herd Manager',fishing:'Creek Fishing',fishRecords:'Fishing Records',town:'Town Orders',crew:'Farmhands',journal:'Journal'}[id]??'Garden');
+  const navName=id=>TABS.find(t=>t[0]===id)?.[1]??({bench:'Greenhouse',breeding:'Breeding Board',club:'Club Order',catalog:'Player Shop',boards:'Crop Records',barnyard:'Barnyard',herd:'Herd Manager',fairSeason:'County Fair',trophies:'Trophy Shelf',mill:'Creek Mill',lines:'Breeding Book',fishing:'Creek Fishing',fishRecords:'Fishing Records',town:'Town Orders',crew:'Farmhands',journal:'Journal'}[id]??'Garden');
   const clock=()=>Date.now();
   const actor=()=>garden.seeds.find(s=>s.id===seedId)||null;
   const openNav=(id,scroll=false,trigger=null)=>{
@@ -100,6 +105,8 @@ export async function mountGarden(host,{store,active,go}) {
     if(id==='catalog')loadListings();
     if(id==='boards')loadBoard();
     if(id==='club')loadClub();
+    if(id==='fairSeason')loadSeason();
+    if(id==='mill'&&service.mode==='cloud')loadMill();
     if(id==='fishRecords')loadFishBoard();
     if(toolsOpen)shell.querySelector('.bb-tool-close').focus({preventScroll:true});
     else if(scroll&&matchMedia('(max-width: 795px)').matches)
@@ -131,7 +138,7 @@ export async function mountGarden(host,{store,active,go}) {
     '<aside class="bb-pane" id="bb-pane" aria-label="Garden tools"></aside></div></div></div></div>';
   const shell=host.querySelector('.bb-shell'), pane=shell.querySelector('#bb-pane');
   const element=id=>shell.querySelector('#bb-'+id);
-  const map=mountMap(shell.querySelector('canvas'),()=>({garden,selection,view,decorating,overlay:toolsOpen||!!sheet?.open}),selectPlot,(name,species)=>{
+  const map=mountMap(shell.querySelector('canvas'),()=>({garden,selection,view,decorating,millRestored:millDone(millTotals),overlay:toolsOpen||!!sheet?.open}),selectPlot,(name,species)=>{
     if(name==='barnyard')animalSpecies=species??null;
     openNav(name,true);
   },index=>{decorSlot=index;show('decor');});
@@ -310,6 +317,8 @@ export async function mountGarden(host,{store,active,go}) {
     if(view)return plotCard()+section('Show Shelf',view.display.length?view.display.map(p=>row({
       art:artCrop(p),title:esc(cropName(p)),sub:esc(weightLabel(p.weight))+' '+mutationTag(p)
     })).join(''):empty('This gardener hasn’t put a crop on display yet.'))+
+      (view.trophies?.length?section('Trophy Shelf',view.trophies.map(a=>row({art:token(a.tone==='ribbon'?'🎗':'🏆',awardColors[a.tone]),title:esc(a.title)})).join('')):'')+
+      (view.featuredLine?endUI.tree(view.featuredLine):'')+
       (view.pet?section('Companion',row({art:token(PETS[view.pet.species].icon,PET_COATS[view.pet.coat]),
         title:esc(petTitle(view.pet)),sub:esc(getPetLook(view.pet))})):'' );
     const ready=garden.slots.filter(p=>p&&!p.hold&&clock()>=p.ready).length;
@@ -320,7 +329,7 @@ export async function mountGarden(host,{store,active,go}) {
         recap.ripe.length+' '+(recap.ripe.length===1?'crop became':'crops became')+' ready.':recap.egg?'An egg is ready to hatch.':'The weather changed.'),
         btn('See updates','sheet','recap')):'')+
       section('Farm & Creek','<div class="bb-small-actions">'+btn('Barnyard','farmNav','barnyard')+btn('Fishing Dock','farmNav','fishing')+
-        btn('Town Orders','tab','town')+btn('Farmhands','tab','crew')+'</div>')+
+        btn('Town Orders','tab','town')+btn('Farmhands','tab','crew')+btn('County Fair','tab','fairSeason','primary')+'</div>')+
       plotCard()+section('Seed Tin',seedStrip(),'<div class="bb-small-actions">'+btn('View all · '+garden.seeds.length,'sheet','seeds','quiet')+
         (garden.seeds.length?btn('Sell seeds','seedBuyback','','quiet'):'')+'</div>')+
       section('Garden Beds','<div class="bb-bed-key" aria-label="Select a garden bed">'+garden.slots.slice(0,plotCount(garden)).map((p,i)=>{
@@ -356,7 +365,7 @@ export async function mountGarden(host,{store,active,go}) {
     const all=normal.reduce((n,p)=>n+p.value,0);
     const mode=shelf==='basket'?g.produce:g.display;
     return '<div class="bb-panel-head"><h2>Farm Stand</h2><p>Sell produce or fill orders for extra coins.</p></div>'+
-      '<div class="bb-small-actions">'+btn('Player Shop','tab','catalog','primary')+btn('Garden Goals','sheet','milestones')+btn('Club Order','tab','club')+'</div>'+
+      '<div class="bb-small-actions">'+btn('Player Shop','tab','catalog','primary')+btn('Garden Goals','sheet','milestones')+btn('Club Order','tab','club')+btn('County Fair','tab','fairSeason')+'</div>'+
       section('Stand Orders',orders(g,clock()).map(o=>{
         const c=CROPS[o.crop],have=tally(g,o);
         return row({art:token(c.icon,c.color),title:o.qty+' × '+(o.mutation?'Mutated ':'')+esc(c.name),sub:o.done?'Filled':
@@ -458,7 +467,7 @@ export async function mountGarden(host,{store,active,go}) {
   }
   function fairPane() {
     const week=fairWeek(clock()), harvests=[...garden.produce,...garden.display];
-    return section('County Fair',hint('New judging week in ')+timer(fairEnd(clock()),'New week')+
+    return section('Classic County Fair',btn('Fair Season','tab','fairSeason','primary')+hint('New judging week in ')+timer(fairEnd(clock()),'New week')+
       FAIR_CLASSES.map((c,i)=>{
         const scores=(fairRows||[]).flatMap(person=>{
           const entry=person.scene?.fair?.[i];
@@ -553,7 +562,10 @@ export async function mountGarden(host,{store,active,go}) {
     herd:()=>farmUI.herd(homestead(garden),clock(),{species:herdSpecies,sex:herdSex,sort:herdSort,picked:herdPicked}),
     fishing:()=>farmUI.fishing(homestead(garden)),
     fishRecords:()=>farmUI.records(homestead(garden),fishSpecies,fishBoard,service.mode),
-    town:()=>farmUI.town(homestead(garden),clock())};
+    town:()=>farmUI.town(homestead(garden),clock())+btn('Creek Mill restoration','tab','mill'),
+    fairSeason:()=>endUI.fair(garden,clock(),{board:seasonBoard,viewSeason,uid:service.uid,shared:service.mode==='cloud'}),
+    trophies:()=>endUI.trophies(garden),lines:()=>endUI.lines(garden),
+    mill:()=>endUI.mill(garden,millTotals,service.mode==='cloud',millError)};
 
   function render() {
     const g=garden, now=clock(), w=weather(now), y=level(g);
@@ -605,6 +617,12 @@ export async function mountGarden(host,{store,active,go}) {
   }
   function stepTick() {
     const now=clock();
+    const round=fairRound(now);
+    if(round!==judgingRound){
+      if(viewSeason===fairSeason(judgingRound))viewSeason=fairSeason(round);
+      judgingRound=round;
+      if(tab==='fairSeason')loadSeason();
+    }
     if(tickKey()!==lastTick){
       render();
       if(tab==='club'&&clubRows?.[0].week!==fairWeek(now))loadClub();
@@ -612,6 +630,8 @@ export async function mountGarden(host,{store,active,go}) {
     if(document.visibilityState==='visible'){
       if(now-lastSeen>25_000)recordVisit(now);
       if(tab==='club'&&!busy&&now>=nextClubRefresh)loadClub();
+      if(tab==='fairSeason'&&!busy&&now>=nextSeasonRefresh)loadSeason();
+      if(tab==='mill'&&service.mode==='cloud'&&!busy&&now>=nextMillRefresh)loadMill();
     }
     updateWeather(now);
     updateCrew(now);
@@ -683,6 +703,7 @@ export async function mountGarden(host,{store,active,go}) {
     toast(r.message);
     if(actionSound[type])audio.play(actionSound[type]);
     if(type==='sellAnimals')herdPicked.clear();
+    if(type==='fairSubmit'&&r.payload.ribbon)audio.play('rare');
     if(type==='plotLock')return plotDetails(plot);
     if(type==='harvest'||type==='harvestReady'){
       const list=type==='harvest'?[{plot,...r.payload}]:r.payload;
@@ -729,6 +750,8 @@ export async function mountGarden(host,{store,active,go}) {
       if(tab==='friends')loadFriends();
       if(tab==='catalog')loadListings();
       if(tab==='club')loadClub();
+      if(tab==='fairSeason')loadSeason();
+      if(type==='millDonate')loadMill();
     }catch(e){
       if(type==='catchFish'&&sheet?.open)sheet.close();
       if(alive)toast(e?.code==='permission-denied'?'Garden access was denied. Check your Rec Club connection.':e.message);
@@ -754,6 +777,30 @@ export async function mountGarden(host,{store,active,go}) {
       if(!sheet?.open&&!busy&&!view&&(recap.ripe.length||recap.egg))show('recap');
     }
     updateWeather(now);
+  }
+  async function loadSeason(){
+    const request=++seasonLoad, season=viewSeason;
+    nextSeasonRefresh=clock()+45_000;
+    if(seasonBoard?.season!==season)seasonBoard=null;
+    if(tab==='fairSeason'&&!seasonBoard)render();
+    try {
+      const weeks=await service.fairBoards(season);
+      if(request===seasonLoad)seasonBoard={season,weeks};
+    }catch(e){
+      if(request===seasonLoad)seasonBoard={season,error:e.message||'Couldn’t read fair results.'};
+    }
+    if(alive&&tab==='fairSeason'&&request===seasonLoad)render();
+  }
+  async function loadMill(){
+    const request=++millLoad;
+    nextMillRefresh=clock()+36_000;
+    try{
+      const totals=await service.mill();
+      if(request===millLoad){millTotals=totals;millError='';}
+    }catch(e){
+      if(request===millLoad)millError=e.message||'Couldn’t load mill progress.';
+    }
+    if(alive&&tab==='mill'&&request===millLoad)render();
   }
   async function loadClub() {
     nextClubRefresh=clock()+30_000;
@@ -883,7 +930,19 @@ export async function mountGarden(host,{store,active,go}) {
     const h=homestead(g),now=clock();
     if(kind==='animalCare'){
       const a=h.animals.find(animal=>animal.id===id);
-      if(a)return newSheet(animalTitle(a),farmUI.care(h,a,now));
+      if(a)return newSheet(animalTitle(a),farmUI.care(h,a,now)+
+        (canFoundLine(a)?btn('Name breeding line','lineName',id,'primary'):'')+
+        (a.line?btn('Open Breeding Book','modalTab','lines'):''));
+      return;
+    }
+    if(kind==='seasonPick'){
+      const candidate=endUI.entryPicker(g,id,now);
+      if(candidate)return newSheet(candidate.title,candidate.body);
+      return;
+    }
+    if(kind==='lineName'){
+      const a=h.animals.find(animal=>animal.id===id);
+      if(a&&canFoundLine(a))return newSheet('Name breeding line',endUI.lineName(h,a));
       return;
     }
     if(kind==='caughtFish')return newSheet(id.trophy?'Trophy catch!':'Fish landed!',farmUI.caught(id));
@@ -1135,6 +1194,9 @@ export async function mountGarden(host,{store,active,go}) {
     if(!form)return;
     e.preventDefault();
     const f=new FormData(form),id=form.dataset.item;
+    if(form.dataset.form==='lineName'){
+      return run(()=>service.mutate('foundLine',{animal:id,name:String(f.get('line')||'')}),'foundLine');
+    }
     if(form.dataset.form==='herdSale'){
       return run(()=>service.mutate('sellAnimals',{animals:f.getAll('animal')}),'sellAnimals');
     }
@@ -1165,6 +1227,22 @@ export async function mountGarden(host,{store,active,go}) {
     if(event==='tab')return openNav(id,true,b);
     if(event==='modalTab'){if(sheet?.open)sheet.close();return openNav(id,true);}
     if(event==='seedBuyback')return seedBuybackSheet(id);
+    if(event==='seasonRefresh')return loadSeason();
+    if(event==='millRefresh')return loadMill();
+    if(event==='seasonPick'||event==='lineName')return show(event,id);
+    if(event==='seasonEnter')return run(()=>service.mutate('fairSubmit',{kind:b.dataset.kind,item:id,round:Number(b.dataset.round)}),'fairSubmit');
+    if(event==='seasonClaim')return run(()=>service.claimFair(Number(id)),'fairClaim');
+    if(event==='millAsk'){
+      const amount=Number(b.dataset.amount), item=MILL_TRACKS[id];
+      const choices=id==='crops'?garden.produce.filter(p=>mutationKeys(p).length).map(p=>row({
+        art:artCrop(p),title:esc(cropName(p)),sub:mutationTag(p),
+        actions:btn('Donate one','millGive',p.id,'primary','data-track="crops" data-amount="1"')
+      })).join(''):hint('Contribute '+saleLabel(amount)+' toward '+item.title.toLowerCase()+'.'+
+        (id==='fleece'||id==='fish'?' The least valuable pieces go first.':''))+
+        btn('Donate '+saleLabel(amount),'millGive','','primary','data-track="'+id+'" data-amount="'+amount+'"');
+      return newSheet('Contribute to Creek Mill',choices||empty('There are no eligible crops in your Basket.'));
+    }
+    if(event==='millGive')return run(()=>service.donateMill(b.dataset.track,Number(b.dataset.amount),id),'millDonate');
     if(event==='seedSaleSelect'){
       const form=b.closest('form'),scope=id==='crop'?b.closest('[data-sale-group]'):form;
       const inputs=[...scope.querySelectorAll('input[name="seed"]')];
@@ -1278,6 +1356,7 @@ export async function mountGarden(host,{store,active,go}) {
     if(['seedTraits','buy','produce','breed','pet','send','delivery','fairEntry','eggOdds','marketInspect','breedingPick','clubPick'].includes(event))return show(event,id);
     if(event==='claim'||event==='accept'||event==='decline')return run(()=>service.resolve(id,event));
     const actions={
+      fairDisplay:['fairDisplay',{award:id}],displayLine:['displayLine',{line:id}],
       hireHand:['hireHand',{hand:id}],toggleHand:['toggleHand',{hand:id,enabled:b.dataset.enable==='true'}],crewPen:['crewPen',{species:id,enabled:b.dataset.enable==='true'}],
       collectBarn:['collectBarn'],quickBreed:['breedAnimal',{animal:id,father:b.dataset.father}],
       fertilize:['fertilize',{plot:Number(id),fertilizer:b.dataset.fertilizer,expectedPlant:b.dataset.plant}],
@@ -1316,6 +1395,7 @@ export async function mountGarden(host,{store,active,go}) {
   phone.addEventListener('change',screenChanged);
   const onPaneChange=e=>{
     const {name,value,checked,id}=e.target;
+    if(id==='bb-fair-history'){viewSeason=Number(value);loadSeason();return;}
     if(id==='bb-board-crop'){boardCrop=value;loadBoard();return;}
     if(tab!=='herd')return;
     if(name==='herdAnimal'){
@@ -1338,6 +1418,7 @@ export async function mountGarden(host,{store,active,go}) {
   window.addEventListener('online',updateWeather);
   const ticker=setInterval(stepTick,1000);
   render();recordVisit();
+  if(service.mode==='cloud')loadMill();
   if(recap&&(recap.ripe.length||recap.egg))show('recap');
   return ()=>{
     recordVisit();

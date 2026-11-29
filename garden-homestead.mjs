@@ -84,6 +84,21 @@ export function breedingMales(h,mother,now) {
   if(mother.sex!=='female'||!adult(mother,now)||mother.pregnancy||mother.breedAfter>now)return [];
   return h.animals.filter(a=>a.species===mother.species&&a.sex==='male'&&adult(a,now)&&a.breedAfter<=now);
 }
+export const LINE_TARGET={generation:3,quality:90};
+export const canFoundLine=a=>!a.line&&a.generation>=LINE_TARGET.generation&&a.genes.quality>=LINE_TARGET.quality;
+const portrait=a=>({id:a.id,name:a.name,species:a.species,sex:a.sex,genes:a.genes,shiny:a.shiny,generation:a.generation});
+export function familyTree(h,a){
+  const parents=a.ancestry??a.parents.map(id=>h.animals.find(parent=>parent.id===id)).filter(Boolean).map(parent=>({
+    ...portrait(parent),parents:parent.parents.map(id=>h.animals.find(grandparent=>grandparent.id===id)).filter(Boolean).map(portrait)
+  }));
+  return {...portrait(a),parents};
+}
+function addToLine(h,a){
+  const line=h.lines?.find(l=>l.id===a.line);
+  if(!line)return;
+  line.descendants++;
+  if(animalGenetics(a)>animalGenetics(line.champion))line.champion=familyTree(h,a);
+}
 const clamp=(n,lo,hi)=>Math.min(hi,Math.max(lo,n));
 const rollGenes=roll=>Object.fromEntries(GENES.map(key=>[key,30+Math.floor(roll()*46)]));
 const childGenes=(mother,father,roll)=>Object.fromEntries(GENES.map(key=>[
@@ -140,7 +155,7 @@ function takeFish(h,ids) {
   h.fish=h.fish.filter(f=>!selected.has(f.id));
 }
 export const HOMESTEAD_ACTIONS=new Set([
-  'buyAnimal','expandPen','breedAnimal','birthAnimal','collectAnimal','sellAnimal','sellAnimals','keepAnimal','nameAnimal',
+  'buyAnimal','expandPen','breedAnimal','birthAnimal','collectAnimal','sellAnimal','sellAnimals','keepAnimal','nameAnimal','foundLine','displayLine',
   'collectBarn','sellStock','catchFish','sellFish','sellCreel','fillTown'
 ]);
 
@@ -187,6 +202,21 @@ export function applyHomestead(g,op,roll) {
     h.animals=h.animals.filter(a=>!keys.has(a.id));
     credit(g,value);
     message='Sold '+(animals.length===1?animalTitle(animals[0]):animals.length+' animals')+' for '+value.toLocaleString()+' coins.';
+  }else if(type==='foundLine'){
+    const a=findAnimal(h,op.animal), name=String(op.name??'').trim().slice(0,24);
+    if(!canFoundLine(a))throw Error('A line needs a generation 3 or higher animal with at least 90 quality.');
+    if(!name)throw Error('Name your breeding line.');
+    const lines=h.lines??=[];
+    if(lines.length>=24)throw Error('Your breeding book holds 24 lines.');
+    const founder=familyTree(h,a);
+    a.line=a.id;
+    lines.push({id:a.id,name,founder,champion:founder,descendants:0,at});
+    message=name+' added to your Breeding Book.';
+  }else if(type==='displayLine'){
+    const line=h.lines?.find(l=>l.id===op.line);
+    if(!line)throw Error('Choose a breeding line.');
+    h.featuredLine=op.line===h.featuredLine?null:op.line;
+    message=h.featuredLine?line.name+' is on display.':'Breeding line removed from display.';
   }else if(type==='keepAnimal'){
     if(typeof op.kept!=='boolean')throw Error('Choose whether to keep this animal.');
     const a=findAnimal(h,op.animal);
@@ -205,13 +235,22 @@ export function applyHomestead(g,op,roll) {
       const shiny=roll()<ANIMAL_SHINY_CHANCE+((a.shiny||father.shiny) ? .04 : 0);
       const child=animalModel(id+'-baby',a.species,sex,childGenes(a.genes,father.genes,roll),at+time,
         shiny,Math.max(a.generation,father.generation)+1,[a.id,father.id],roll()<.5?a.coat:father.coat);
+      child.ancestry=[a,father].map(parent=>({
+        ...portrait(parent),parents:familyTree(h,parent).parents.map(portrait)
+      }));
+      const line=a.line??father.line;
+      if(line)child.line=line;
       a.pregnancy={ready:at+time,child};
       father.breedAfter=at+Math.round(time*.7);
       message='A baby '+spec.name.toLowerCase()+' is on the way.';
     }else if(type==='birthAnimal'){
       if(!a.pregnancy||a.pregnancy.ready>at)throw Error('The baby is still on the way.');
       payload=a.pregnancy.child;
+      const father=h.animals.find(candidate=>candidate.id===payload.parents[1]);
+      const line=payload.line??a.line??father?.line;
+      if(line)payload.line=line;
       h.animals.push(payload);
+      addToLine(h,payload);
       a.pregnancy=null;a.breedAfter=at+Math.round(spec.birth*MINUTE*.75);
       message=(payload.shiny?'A shiny ':'A baby ')+spec.name.toLowerCase()+' joined your farm!';
     } else if(type==='collectAnimal'){
@@ -275,4 +314,11 @@ export function applyHomestead(g,op,roll) {
 export function farmScene(h) {
   if(!h?.animals.length)return [];
   return h.animals.map(({id,species,sex,coat,shiny,name,matureAt})=>({id,species,sex,coat,shiny,name,matureAt}));
+}
+
+export function lineScene(h){
+  const line=h?.lines?.find(entry=>entry.id===h.featuredLine);
+  if(!line)return null;
+  const {name,founder,champion,descendants}=line;
+  return {name,founder,champion,descendants};
 }

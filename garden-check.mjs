@@ -1,3 +1,5 @@
+import {FAIR_BEGINS,roundEnds,fairEvents,fairScore,fairEndgame,fairStandings} from "./garden-endgame.mjs";
+import {familyTree,lineScene} from "./garden-homestead.mjs";
 import {HANDS,handActive,pendingCrew} from "./garden-crew.mjs";
 import {FISH,LIVESTOCK,animalPrice,animalWorth,animalGenetics,applyHomestead,homestead,penOccupancy,productReady,townOrders} from './garden-homestead.mjs';
 import {test} from 'node:test';
@@ -481,4 +483,74 @@ test('Herd genetics describe the same traits used in pricing and protected sales
   p.do('sellAnimals',{animals:[goat.id,pig.id]});
   assert.equal(p.garden.coins,before+animalWorth(goat,start)+animalWorth(pig,start));
   assert.deepEqual(p.garden.homestead.animals.map(a=>a.id),[hen.id,rooster.id]);
+});
+
+test('Fair entries preserve inventory, personal ribbons display, and low weights rank first',()=>{
+  const p=play('entry');
+  const now=FAIR_BEGINS+2500, event=fairEvents(0).find(e=>e.kind==='fish');
+  p.garden.homestead={...homestead(p.garden),fish:[
+    {id:'tiny',species:'bluegill',weight:86,value:12,trophy:false,at:now},
+    {id:'large',species:'bluegill',weight:350,value:29,trophy:false,at:now}
+  ]};
+  assert.ok(fairScore(event,p.garden.homestead.fish[0])>fairScore(event,p.garden.homestead.fish[1]));
+  assert.throws(()=>p.do('fairSubmit',{round:1,kind:'fish',item:'tiny'},now),/week changed/);
+  p.do('fairSubmit',{round:0,kind:'fish',item:'tiny'},now);
+  assert.equal(p.garden.homestead.fish.length,2);
+  assert.equal(fairEndgame(p.garden).awards['ribbon-0-fish'].tone,'ribbon');
+  assert.throws(()=>p.do('fairSubmit',{round:0,kind:'fish',item:'large'},now),/at least as high/);
+  p.do('fairDisplay',{award:'ribbon-0-fish'},now);
+  assert.equal(gardenSnapshot(p.garden,'p','Player').trophies[0].tone,'ribbon');
+  assert.throws(()=>p.do('fairClaim',{season:0,rank:1},now),/no finished award/);
+  p.do('fairClaim',{season:0,rank:1},roundEnds(3));
+  assert.equal(fairEndgame(p.garden).awards['season-0'].tone,'gold');
+  assert.throws(()=>p.do('fairClaim',{season:0,rank:1},roundEnds(3)),/no finished award/);
+});
+
+test('Fair standings take the best three weekly scores and share exact ties',()=>{
+  const member=(owner,score)=>({owner,name:owner,entries:{crop:{score}}});
+  const rows=fairStandings([
+    [member('Alice',7),member('Bob',5)],
+    [member('Alice',4),member('Bob',9)],
+    [member('Alice',8),member('Bob',6)],
+    [member('Alice',6),member('Bob',6),member('Cora',7)]
+  ]);
+  assert.deepEqual(rows.map(r=>[r.name,r.total,r.rank]),[['Alice',27,1],['Bob',24,2],['Cora',10,3]]);
+  assert.deepEqual(fairStandings([[member('A',7),member('B',7)],[],[],[]]).map(r=>r.rank),[1,1]);
+});
+
+test('Named lines follow children and retain dated family snapshots when an ancestor is sold',()=>{
+  const p=play('line');
+  p.garden.coins=3000;
+  const hen=p.do('buyAnimal',{species:'chicken',sex:'female'});
+  const father=p.do('buyAnimal',{species:'chicken',sex:'male'});
+  assert.throws(()=>p.do('foundLine',{animal:hen.id,name:'Sunset'}),/generation 3/);
+  p.garden.homestead.animals[0].generation=3;
+  p.garden.homestead.animals[0].genes.quality=95;
+  p.do('foundLine',{animal:hen.id,name:'Sunset'});
+  p.do('displayLine',{line:hen.id});
+  p.do('breedAnimal',{animal:hen.id,father:father.id});
+  const ready=p.garden.homestead.animals[0].pregnancy.ready;
+  p.do('sellAnimal',{animal:father.id});
+  const child=p.do('birthAnimal',{animal:hen.id},ready);
+  assert.equal(child.line,hen.id);
+  assert.equal(familyTree(homestead(p.garden),child).parents[1].id,father.id);
+  assert.equal(lineScene(p.garden.homestead).descendants,1);
+  assert.equal(gardenSnapshot(p.garden,'p','Player').featuredLine.name,'Sunset');
+});
+
+test('Creek restoration consumes exact eligible items and gives personal contribution credit',()=>{
+  const p=play('mill');
+  p.garden.coins=1800;
+  p.garden.homestead={...homestead(p.garden),stock:{'sheep:0':2,'sheep:2':1},fish:[
+    {id:'rich',species:'gar',weight:3000,value:400,trophy:true,at:start},
+    {id:'cheap',species:'shiner',weight:20,value:8,trophy:false,at:start}
+  ]};
+  p.do('millDonate',{track:'coins',amount:1000});
+  assert.equal(p.garden.coins,800);
+  p.do('millDonate',{track:'fleece',amount:2});
+  assert.deepEqual(p.garden.homestead.stock,{'sheep:2':1});
+  p.do('millDonate',{track:'fish',amount:1});
+  assert.equal(p.garden.homestead.fish[0].id,'rich');
+  assert.throws(()=>p.do('millDonate',{track:'crops',amount:1,item:'invalid'}),/mutated crop/);
+  assert.deepEqual(fairEndgame(p.garden).mill,{coins:1000,fleece:2,fish:1});
 });

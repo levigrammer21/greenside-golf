@@ -1,7 +1,8 @@
-import {pendingCrew} from './garden-crew.mjs?v=3.3.0';
-import {action, gardenSnapshot, newGarden, CROPS, SEASON, pendingWeather, fairWeek, clubProject, blankClubTotals, clubTotal, clubComplete} from './garden-core.mjs?v=3.3.0';
+import {fairRound,fairSeason,seasonRounds,fairEndgame,fairStandings,emptyMill,MILL_TRACKS} from './garden-endgame.mjs?v=4.0.0';
+import {pendingCrew} from './garden-crew.mjs?v=4.0.0';
+import {action, gardenSnapshot, newGarden, CROPS, SEASON, pendingWeather, fairWeek, clubProject, blankClubTotals, clubTotal, clubComplete} from './garden-core.mjs?v=4.0.0';
 
-import {FISH,homestead} from './garden-homestead.mjs?v=3.3.0';
+import {FISH,homestead} from './garden-homestead.mjs?v=4.0.0';
 
 const withTimeout = (job, ms=5000) => {
   let id;
@@ -33,6 +34,8 @@ export class GardenStore {
   listingRef(id) {return this.seasonDoc('market/'+id);}
   clubRef(week) {return this.seasonDoc('clubOrders/'+week);}
   memberRef(week) {return this.seasonDoc('clubOrders/'+week+'/members/'+this.uid);}
+  fairRef(round) {return this.seasonDoc('fairRounds/'+round+'/entries/'+this.uid);}
+  millRef() {return this.seasonDoc('townProjects/creek-mill');}
   operation(type,detail={}) {return opFor(type,{...detail,owner:this.uid});}
 
   readLocal() {
@@ -111,6 +114,10 @@ export class GardenStore {
           this.write(tx,outcome.garden);
           if(type==='harvest'||type==='harvestReady')this.records(tx,current,outcome.garden);
           if(type==='catchFish')this.fishRecord(tx,current,outcome.garden,outcome.payload.species);
+          if(type==='fairSubmit'){
+            const {round}=op, entries=fairEndgame(outcome.garden).fair[round];
+            tx.set(this.fairRef(round),{owner:this.uid,name:this.name,round,entries});
+          }
           return outcome;
         });
         return this.synced(result);
@@ -170,6 +177,49 @@ export class GardenStore {
       return (await withTimeout(this.f.getDocs(query))).docs.map(doc=>doc.data());
     }));
     return {big,small};
+  }
+  async fairBoards(season,final=false) {
+    const current=fairRound(Date.now());
+    return Promise.all(seasonRounds(season).map(async round=>{
+      if(round>current)return [];
+      if(this.mode!=='cloud'){
+        const entries=fairEndgame(this.garden).fair[round];
+        return entries?[{owner:this.uid,name:this.name,round,entries}]:[];
+      }
+      const ref=this.seasonCollection('fairRounds/'+round+'/entries');
+      const result=await withTimeout(final?this.f.getDocsFromServer(ref):this.f.getDocs(ref));
+      return result.docs.map(doc=>doc.data());
+    }));
+  }
+  async claimFair(season) {
+    if(!Number.isInteger(season)||season<0||season>=fairSeason(fairRound(Date.now())))throw Error('The season is still in progress.');
+    const rows=await this.fairBoards(season,true);
+    const entry=fairStandings(rows).find(r=>r.owner===this.uid);
+    if(!entry)throw Error('There’s no eligible entry to claim.');
+    return this.mutate('fairClaim',{season,rank:this.mode==='cloud'?entry.rank:0});
+  }
+  async mill() {
+    this.assertCloud();
+    return (await withTimeout(this.f.getDoc(this.millRef()))).data()??emptyMill();
+  }
+  async donateMill(track,amount,item) {
+    this.assertCloud();
+    if(!Object.hasOwn(MILL_TRACKS,track)||!Number.isInteger(amount)||amount<1)throw Error('Choose a contribution.');
+    const op=this.operation('millDonate',{track,amount,item});
+    return this.sequential(async()=>{
+      const output=await this.f.runTransaction(this.db,async tx=>{
+        const [project,save]=await Promise.all([tx.get(this.millRef()),tx.get(this.saveRef())]);
+        const totals=project.data()??emptyMill();
+        const remaining=MILL_TRACKS[track].target-totals[track];
+        if(remaining<=0)throw Error('This part of the restoration is already complete.');
+        const accepted=Math.min(amount,remaining);
+        const result=action(save.exists()?save.data():this.readLocal(),{...op,amount:accepted});
+        this.write(tx,result.garden);
+        tx.set(this.millRef(),{...totals,[track]:totals[track]+accepted});
+        return result;
+      });
+      return this.synced(output);
+    });
   }
   async clubOrders() {
     this.assertCloud();

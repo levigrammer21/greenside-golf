@@ -1,6 +1,8 @@
-import {CROPS, MUTATIONS, PETS, PLOTS, DECOR_SPOTS, START, random, phenotype, plotCount, weather, yardIds, mutationKeys, isShiny} from './garden-core.mjs?v=3.3.0';
+import {awardColors,trophyScene} from './garden-endgame.mjs?v=4.0.0';
+import {lineScene} from './garden-homestead.mjs?v=4.0.0';
+import {CROPS, MUTATIONS, PETS, PLOTS, DECOR_SPOTS, START, random, phenotype, plotCount, weather, yardIds, mutationKeys, isShiny} from './garden-core.mjs?v=4.0.0';
 
-import {FARM_MARKERS, farmTerrain, farmForeground, farmFigures, penAt} from './garden-farm-map.mjs?v=3.3.0';
+import {FARM_MARKERS, farmTerrain, farmForeground, farmFigures, penAt} from './garden-farm-map.mjs?v=4.0.0';
 
 const W=1120, H=1110;
 const minmax=(n,min,max)=>Math.max(min,Math.min(max,n));
@@ -444,6 +446,55 @@ function sign(ctx,x,y,title,compact=false) {
   ctx.textBaseline='alphabetic';
 }
 
+function creekMill(ctx,x,y,open,t){
+  const timber=open?'#97684b':'#777061';
+  oval(ctx,x+9,y+7,43,13,'#3d564866');
+  round(ctx,x-30,y-37,57,38,3,open?'#d0b691':'#97977b','#685f4b');
+  for(let i=0;i<4;i++)path(ctx,[[x-29,y-5-i*8],[x+25,y-5-i*8]],'#6c625160',1);
+  poly(ctx,[[x-39,y-35],[x-7,y-66],[x+32,y-48],[x+36,y-33]],open?'#7e4b44':'#67675c','#534d40');
+  poly(ctx,[[x-39,y-35],[x-7,y-66],[x+2,y-46],[x-18,y-34]],open?'#a56852':'#7f7966');
+  round(ctx,x-19,y-24,14,24,2,timber,'#665240');
+  round(ctx,x+1,y-26,14,12,1,open?'#ffdda0':'#77736b','#785d43');
+  path(ctx,[[x+8,y-25],[x+8,y-15]],'#785d43',1);
+  const wx=x+34,wy=y-10,r=16;
+  ctx.beginPath();ctx.arc(wx,wy,r,0,Math.PI*2);ctx.strokeStyle=timber;ctx.lineWidth=4;ctx.stroke();
+  for(let i=0;i<7;i++){
+    const dx=Math.cos(i*2*Math.PI/7+(open?t*.001:0)),dy=Math.sin(i*2*Math.PI/7+(open?t*.001:0));
+    path(ctx,[[wx,wy],[wx+dx*r,wy+dy*r]],timber,2);
+    oval(ctx,wx+dx*r,wy+dy*r,2.4,2.4,open?'#d2a77c':'#888177');
+  }
+  oval(ctx,wx,wy,4,4,'#6c5140');
+  if(open){
+    glow(ctx,x+8,y-20,22,'#fdd68a69');
+    for(let i=0;i<4;i++){
+      const splash=(i*.27+t*.001)%1;
+      oval(ctx,wx+8+splash*12,wy+9+splash*10,3.6*(1-splash),1,'#c8e4cfb0');
+    }
+  }else{
+    path(ctx,[[x-21,y-12],[x-3,y-7]],'#a0886c',4);
+    path(ctx,[[x-22,y-5],[x-4,y-13]],'#a0886c',4);
+  }
+}
+function awardsOnMap(ctx,x,y,trophies,line){
+  round(ctx,x-31,y,62,7,2,'#b48a62','#785941');
+  path(ctx,[[x-26,y+6],[x-26,y+15]],'#855f44',2);
+  path(ctx,[[x+26,y+6],[x+26,y+15]],'#855f44',2);
+  trophies.forEach(({tone},i)=>{
+    const tx=x-21+i*15,color=awardColors[tone]??'#edce98';
+    if(tone==='ribbon'){
+      oval(ctx,tx,y-9,4.7,4.7,color);
+      poly(ctx,[[tx-3,y-7],[tx+3,y-7],[tx+3,y],[tx,y-2],[tx-3,y]],color);
+    }else{
+      poly(ctx,[[tx-5,y-14],[tx+5,y-14],[tx+3,y-7],[tx,y-5],[tx-3,y-7]],color);
+      path(ctx,[[tx,y-5],[tx,y-2]],color,2.1);path(ctx,[[tx-4,y-1],[tx+4,y-1]],color,2.2);
+    }
+  });
+  if(line){
+    path(ctx,[[x+20,y+1],[x+20,y-17]],'#957752',2);
+    poly(ctx,[[x+20,y-18],[x+33,y-16],[x+28,y-10],[x+19,y-10]],'#bb9caf');
+  }
+  sign(ctx,x,y+26,trophies.length?'Trophy Shelf':'Breeding Line',true);
+}
 const BOUNDS={left:184,right:965,top:119,bottom:1064};
 const landmarks=Object.entries(PLACES);
 const farmSpots=Object.entries(FARM_MARKERS);
@@ -602,9 +653,14 @@ export function mountMap(canvas, get, select, open, decorate) {
       select(plot.i,plot.i<owned,true);
       return;
     }
-    if(!state.view)for(const [name,place] of farmSpots){
+    if(!state.view&&Math.abs(x-614)<37&&Math.abs(y-609)<28){
+      if(trophyScene(state.garden).length){open('trophies');return;}
+      if(lineScene(state.garden.homestead)){open('lines');return;}
+    }
+    for(const [name,place] of farmSpots){
+      if(state.view&&name!=='mill')continue;
       const pen=name==='barnyard'?penAt(x,y):null;
-      if(pen||(Math.abs(x-place.x)<47&&Math.abs(y-place.y)<30)){
+      if(pen||(Math.abs(x-place.x)<47&&y>place.y-(name==='mill'?65:30)&&y<place.y+30)){
         if(!pen)focus(place.walkX,place.walkY);
         open(name,pen?.species);return;
       }
@@ -707,6 +763,8 @@ export function mountMap(canvas, get, select, open, decorate) {
       bloomPatch(ctx,spot.x-42,spot.y+2,key+'flowers',16);
       bloomPatch(ctx,spot.x+47,spot.y+4,key+'flowers2',17);
     }}));
+    const mill=FARM_MARKERS.mill;
+    figures.push({y:mill.y,draw:()=>creekMill(ctx,mill.x,mill.y-12,state.millRestored,tm)});
     for(const plot of PLOTS){
       const plant=v.slots[plot.i];
       if(!plant)continue;
@@ -747,6 +805,9 @@ export function mountMap(canvas, get, select, open, decorate) {
       }
       sign(ctx,610,566,'Show Shelf',true);
     }
+    const trophies=state.view?v.trophies??[]:trophyScene(g);
+    const line=state.view?v.featuredLine:lineScene(g.homestead);
+    if(trophies.length||line)awardsOnMap(ctx,614,609,trophies,line);
     const condition=weather(now).name;
     if(['High Winds','Rainbow Mist','Meteor Shower'].includes(condition)){
       if(condition==='Meteor Shower'){ctx.fillStyle='#36345842';ctx.fillRect(0,0,W,H);}
