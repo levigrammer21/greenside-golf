@@ -1,4 +1,9 @@
-# Road to the League 1.0.2
+# Road to the League 1.0.3
+
+- Allows players to cover specialist and regular roles when those roles never share the field. A starting running back can also play third down, power, or goal line.
+- Checks actual formation personnel when recommending, repairing, or saving either depth chart.
+
+## 1.0.2
 
 - Assigns distinct starters across each unit, including nickel, dime, and other specialist positions. A player can still start on different units.
 - Repairs overlapping starters on existing official and exhibition charts. Keeps available backups when a starting slot is set to Automatic.
