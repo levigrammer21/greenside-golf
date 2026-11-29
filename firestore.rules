@@ -1,6 +1,11 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
+    // Football records are accessed through authenticated RTL callable functions.
+    match /rtl/{document=**} {
+      allow read, write: if false;
+    }
+
     match /greenside/platform {
       function signedIn() { return request.auth != null; }
       function mine(uid) { return signedIn() && request.auth.uid == uid; }

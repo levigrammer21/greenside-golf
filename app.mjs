@@ -3,13 +3,14 @@ import {newRound} from './golf.mjs?v=1.2.0';
 import {surface} from './courses.mjs?v=1.2.0';
 import {mountGame} from './play.mjs?v=1.2.0';
 import {mountEditor} from './editor.mjs?v=1.2.0';
-import {setupClub,hero} from './club.mjs?v=1.4.0';
+import {setupClub,hero} from './club.mjs?v=1.5.0';
 import {setupCompetition} from './competition.mjs?v=1.2.0';
 import {$,btn,icon,esc,routeButton,toast,listen,working,heading} from './ui.mjs?v=1.2.0';
 
 const host=$('#app'), top=$('#top'), bottom=$('#bottom');
 const GARDEN_HASH='#backyard-bounty';
-const landing=()=>location.hash===GARDEN_HASH?'garden':'hub';
+const RTL_HASH='#road-to-the-league';
+const landing=()=>location.hash===GARDEN_HASH?'garden':location.hash===RTL_HASH?'rtl':'hub';
 let active='auth', stamp=0, cleanup=()=>{}, syncLabel='Connecting', authMode='signin', authError='', unread=false, authReady=false;
 let gameTicket=0;
 const store=new Store(label=>{
@@ -32,20 +33,22 @@ function navCurrent(key){
   return key==='compete'&&(['career','multi','leagues'].includes(active)||active.startsWith('competition/'));
 }
 function chrome(){
-  const ready=!!store.user, hub=active==='hub', garden=active==='garden', immersive=['game','editor','garden'].includes(active);
+  const ready=!!store.user, hub=active==='hub', garden=active==='garden', football=active==='rtl', immersive=['game','editor','garden','rtl'].includes(active);
   const auth=['auth','profile'].includes(active);
   document.body.classList.toggle('immersive',immersive);
   document.body.classList.toggle('garden-mode',garden);
-  const clubPage=auth||hub||garden;
+  document.body.classList.toggle('rtl-mode',football);
+  if(!football)host.classList.remove('rtl','rtl-reduced');
+  const clubPage=auth||hub||garden||football;
   const brand=clubPage?'The Rec Club':'Greenside Golf';
-  document.title=garden?'Backyard Bounty | The Rec Club':clubPage?brand:'Greenside Golf | The Rec Club';
-  top.innerHTML='<div class="top-inner"><button class="brand" data-go="'+(auth?'auth':hub||garden?'hub':'home')+'" aria-label="'+brand+'">'+
+  document.title=football?'Road to the League | The Rec Club':garden?'Backyard Bounty | The Rec Club':clubPage?brand:'Greenside Golf | The Rec Club';
+  top.innerHTML='<div class="top-inner"><button class="brand" data-go="'+(auth?'auth':hub||garden||football?'hub':'home')+'" aria-label="'+brand+'">'+
     '<img src="./img/'+(clubPage?'rec-club.svg':'flag.svg')+'" alt=""><span><strong>'+(clubPage?'The Rec Club':'Greenside')+'</strong>'+
-    (garden?'<small>Back to games</small>':clubPage?'':'<small>Golf</small>')+'</span></button>'+
+    (garden||football?'<small>Back to games</small>':clubPage?'':'<small>Golf</small>')+'</span></button>'+
     (ready&&!immersive&&!hub?'<div class="top-nav">'+menu.slice(1).map(([label,key])=>'<button data-go="'+key+'">'+esc(label)+'</button>').join('')+'</div>':'')+
     '<div class="top-right">'+(ready&&!immersive?'<button class="top-icon" aria-label="Notifications" id="alert-button" data-go="notifications">'+icon('bell')+(unread?'<span class="dot"></span>':'')+'</button>'+
       '<button class="top-icon" aria-label="Settings" data-go="settings">'+icon('settings')+'</button>':
-      '<span class="label-tab">v'+(garden?'4.0.0':VERSION)+'</span>')+'</div></div>';
+      '<span class="label-tab">v'+(football?'1.0.0':garden?'4.0.0':VERSION)+'</span>')+'</div></div>';
   bottom.innerHTML=ready&&!hub&&!immersive?menu.map(x=>routeButton(...x)).join(''):'';
   [...top.querySelectorAll('[data-go]'),...bottom.querySelectorAll('[data-go]')].forEach(el=>{
     if(navCurrent(el.dataset.go))el.setAttribute('aria-current','page');
@@ -56,7 +59,8 @@ function setRoute(route){
   cleanup();cleanup=()=>{};competitions.clear();
   if(route==='auth'&&active!=='auth'){authMode='signin';authError='';}
   if(route==='garden'&&location.hash!==GARDEN_HASH)history.replaceState(null,'',GARDEN_HASH);
-  else if(active==='garden'&&route!=='garden'&&location.hash===GARDEN_HASH)
+  else if(route==='rtl'&&location.hash!==RTL_HASH)history.replaceState(null,'',RTL_HASH);
+  else if(['garden','rtl'].includes(active)&&!['garden','rtl'].includes(route)&&[GARDEN_HASH,RTL_HASH].includes(location.hash))
     history.replaceState(null,'',location.pathname+location.search);
   active=route;stamp++;
   chrome();document.documentElement.scrollTop=0;
@@ -79,6 +83,14 @@ async function go(route){
       else unmount();
       return;
     }
+    if(route==='rtl'){
+      const {mountRTL}=await import('./rtl/ui.mjs?v=1.0.0');
+      if(stamp!==t)return;
+      const unmount=await mountRTL(host,{store,active:()=>stamp===t,go});
+      if(stamp===t)cleanup=unmount;
+      else unmount();
+      return;
+    }
     if(route==='compete'){
       host.innerHTML=heading('Compete','Chase the season title on your own or start something with friends.')+
         '<div class="three-col">'+jump('cup','Pro Career','Solo tour with fictional pros','career')+
@@ -94,12 +106,12 @@ async function go(route){
     if(stamp!==t)return;
     host.innerHTML=heading('Couldn’t open this page')+'<div class="panel stack"><p class="error">'+esc(humanError(e))+'</p>'+
       btn('Go back','return-home',{style:'primary',icon:'left'})+'</div>';
-    $('#return-home').onclick=()=>go(store.user?(route==='garden'?'hub':'home'):'auth');
+    $('#return-home').onclick=()=>go(store.user?(['garden','rtl'].includes(route)?'hub':'home'):'auth');
   }
 }
 function drawAuth(){
   const signup=authMode==='signup';
-  host.innerHTML='<div class="auth-layout">'+hero('Welcome to<br>The Rec Club','Play Greenside Golf and Backyard Bounty with your friends.','','The Rec Club')+
+  host.innerHTML='<div class="auth-layout">'+hero('Welcome to<br>The Rec Club','Play Greenside Golf, Backyard Bounty and Road to the League with your friends.','','The Rec Club')+
     '<section class="panel auth-card"><div><p class="eyebrow">The Rec Club account</p><h2>'+ (signup?'Create an account':'Sign in')+'</h2></div>'+
     '<div class="switch"><button id="auth-signin" class="'+(!signup?'on':'')+'">Sign in</button><button id="auth-signup" class="'+(signup?'on':'')+'">Create account</button></div>'+
     '<form class="stack" id="auth-form"><label>Email<input type="email" name="email" required autocomplete="email" inputmode="email" placeholder="you@example.com"></label>'+
@@ -108,7 +120,7 @@ function drawAuth(){
     (!signup?'<button class="link" id="reset-password">Reset password</button>':'')+
     '<div class="divider">or</div>'+btn('Continue with Google','google-signin')+
     btn('Practice on this device','local-practice',{icon:'flag'})+
-    '<p class="auth-note">Play both games with saves on this device.</p>'+
+    '<p class="auth-note">Practice Greenside Golf and Backyard Bounty on this device.</p>'+
     '<p id="auth-error" class="error" role="status">'+esc(authError||(!authReady?'Connecting to Firebase…':''))+'</p></section></div>';
   $('#auth-signin').onclick=()=>{authMode='signin';authError='';drawAuth();};
   $('#auth-signup').onclick=()=>{authMode='signup';authError='';drawAuth();};

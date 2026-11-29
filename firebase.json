@@ -2,5 +2,37 @@
   "firestore": {
     "rules": "firestore.rules",
     "indexes": "firestore.indexes.json"
+  },
+  "functions": [
+    {
+      "source": "rtl",
+      "codebase": "rtl",
+      "runtime": "nodejs22",
+      "ignore": [
+        "node_modules",
+        ".git",
+        "tests",
+        "ui.mjs",
+        "art.mjs",
+        "style.css",
+        "README.md",
+        "BALANCE.md",
+        "CHANGELOG.md"
+      ]
+    }
+  ],
+  "emulators": {
+    "auth": {
+      "port": 9099
+    },
+    "firestore": {
+      "port": 8080
+    },
+    "functions": {
+      "port": 5001
+    },
+    "pubsub": {
+      "port": 8085
+    }
   }
 }

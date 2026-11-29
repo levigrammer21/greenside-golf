@@ -1,0 +1,837 @@
+import {createHmac, randomUUID} from 'node:crypto';
+import {attributes, identity, combinedStats, copyRating, values, random, fromTier, clamp} from './catalog.mjs';
+import {available, DEFAULT_PLAN, roles, recommended, roleRating, unitRatings, gameInput, simulateGame} from './engine.mjs';
+import {centralDay, centralTime, dayOffset, weekKey, weekSlots, leagues, regularSchedule, standings, nextBracket, placements,
+  npcTeam, makeFranchise, trainingTerms, duration, upgradeCost, rewardPack, npcPlan, payouts} from './league.mjs';
+
+export class GameError extends Error {
+  constructor(code,message){super(message);this.code=code;}
+}
+const requireGame=(condition,message,code='failed-precondition')=>{if(!condition)throw new GameError(code,message);};
+const count=(obj={})=>Object.keys(obj).length;
+const idFor=(id,label)=>id+'_'+label;
+const RESERVED_LIMIT=75;
+const FRANCHISE_PAGE=150;
+const teamPath=id=>'franchises/'+id;
+const reservePath=id=>'players/'+id;
+const schedulePath=id=>'fixtures/'+id;
+const publicTeam=({id,name,city,logo,npc,level,colors,abbreviation,ratings,coach,management})=>({id,name,city,logo,npc,level,colors,abbreviation,ratings,...(npc?{coach,management}:{})});
+const money=(n,m=1)=>Number.isSafeInteger(n)&&n>=m&&n<=1000000;
+const idValid=id=>typeof id==='string'&&/^[A-Za-z0-9_:-]{1,200}$/.test(id);
+const text=(v,min,max)=>typeof v==='string'&&v.trim().length>=min&&v.trim().length<=max&&!/[\u0000-\u001f]/.test(v);
+const cleanProfile=p=>{
+  requireGame(text(p?.name,2,26)&&text(p?.city,2,26)&&/^[A-Z0-9]{2,4}$/.test(p?.abbreviation||'')&&
+    Number.isInteger(p?.logo)&&p.logo>=0&&p.logo<24&&p?.colors?.length===2&&p.colors.every(c=>typeof c==='string'&&/^#[0-9a-f]{6}$/i.test(c)),'Enter a team name, city, abbreviation, logo and two colors.','invalid-argument');
+  return {name:p.name.trim(),city:p.city.trim(),abbreviation:p.abbreviation,logo:p.logo,colors:[...p.colors]};
+};
+const cleanPlan=p=>Object.fromEntries(Object.keys(DEFAULT_PLAN).map(k=>{
+  requireGame(Number.isInteger(p?.[k])&&p[k]>=0&&p[k]<=100,'A coaching preference is out of range.','invalid-argument');
+  return [k,p[k]];
+}));
+function cleanDepth(t,depth) {
+  const owned=new Set(t.active.map(c=>c.id));
+  return Object.fromEntries(Object.keys(roles).map(role=>{
+    const ids=depth[role]||[];
+    requireGame(Array.isArray(ids)&&ids.length<=9&&new Set(ids).size===ids.length&&ids.every(id=>owned.has(id)),'A depth-chart player is unavailable.');
+    return [role,ids];
+  }));
+}
+function replaceActive(team,copy) {
+  team.active=team.active.map(p=>p.id===copy.id?copy:p);
+}
+function updateRatings(team){
+  team.ratings=unitRatings(team.active);
+}
+function transactionEntry(tx,team,delta,kind,key,at,detail=''){
+  requireGame(team.balance+delta>=0,'Your franchise has insufficient funds.');
+  team.balance+=delta;
+  const id=idFor(team.id,key);
+  tx.set('ledger/'+id,{id,owner:team.id,at,delta,kind,detail,balance:team.balance});
+}
+function playerView(p){return {...p,...(p.training&&p.training.end<=Date.now()?{ready:true}:{})};}
+function addStats(dest,source) {
+  const results={...dest};
+  for(const [key,n] of Object.entries(source||{}))results[key]=key==='longestFG'?Math.max(results[key]||0,n):(results[key]||0)+n;
+  return results;
+}
+
+export class LeagueService {
+  constructor(repo,{salt,now=Date.now}){
+    requireGame(typeof salt==='string'&&salt.length>=20,'RTL server entropy is missing.');
+    this.repo=repo;this.salt=salt;this.now=now;
+  }
+  seed(id){return createHmac('sha256',this.salt).update(id).digest('hex');}
+  async team(id){return this.repo.get(teamPath(id));}
+  async allTeams(humanOnly=false){
+    const teams=[];
+    for(let after=null;;){
+      const data=await this.repo.query('franchises',humanOnly?[['npc','==',false]]:[],[['id','asc']],FRANCHISE_PAGE,after);
+      teams.push(...data);
+      if(data.length<FRANCHISE_PAGE)return teams;
+      after=[data[data.length-1].id];
+    }
+  }
+  async details(id){
+    const team=await this.team(id);
+    requireGame(team,'Franchise not found.','not-found');
+    return publicTeam(team);
+  }
+  async overview(id){
+    const team=await this.team(id);
+    if(!team)return {team:null};
+    const [stand,upcoming,recent,packs,reserve,exhibition]=await Promise.all([
+      this.repo.get('control/season'),
+      this.repo.query('fixtures',[['participants','array-contains',id],['status','==','scheduled']],[['scheduled','asc']],10),
+      this.repo.query('fixtures',[['participants','array-contains',id],['status','==','final']],[['scheduled','desc']],8),
+      this.repo.query('packs',[['owner','==',id]],[['season','desc']],40),
+      this.repo.query('players',[['owner','==',id]],[['id','asc']],RESERVED_LIMIT),
+      this.repo.get('allowances/'+id)
+    ]);
+    const season=stand?.week||null;
+    const row=season?await this.repo.get('standings/'+season+'_'+team.level):null;
+    const ids=new Set([...upcoming,...recent].flatMap(f=>f.participants));
+    const opponents=(await Promise.all([...ids].map(id=>this.team(id)))).filter(Boolean).map(publicTeam);
+    return {team,season,seasonNumber:stand?.number||0,opponents,standing:row?.rows.find(r=>r.id===id)||null,upcoming,recent,reserve:reserve.map(playerView),
+      reserveNext:reserve.length===RESERVED_LIMIT?reserve.at(-1).id:null,
+      packs:packs.map(({cards,...p})=>p),
+      exhibition:exhibition?.day===centralDay(this.now())?exhibition.used:0,serverTime:this.now()};
+  }
+  async roster(id,after=null){
+    requireGame(!after||idValid(after),'Invalid reserve page.');
+    const rows=await this.repo.query('players',[['owner','==',id]],[['id','asc']],RESERVED_LIMIT,after?[after]:null);
+    return {rows:rows.map(playerView),next:rows.length===RESERVED_LIMIT?rows.at(-1).id:null};
+  }
+  async gate(tx,id,at){
+    const control=await tx.get('control/barrier');
+    requireGame(!control||control.done,'The league is processing a kickoff or season rollover. Try again shortly.');
+    const season=await tx.get('control/season');
+    if(season?.week&&!season.complete&&at>=centralTime(dayOffset(season.week,7),0))requireGame(false,'The league is opening the next season. Try again shortly.');
+    if(!season)return;
+    const week=await tx.get('seasonLeagues/'+season.week+'_'+(await tx.get(teamPath(id)))?.level);
+    if(!week||!week.ids.includes(id))return;
+    const nextRound=week.round+1;
+    if(nextRound>=4&&nextRound<=6){
+      const game=await tx.query('fixtures',[['participants','array-contains',id],['season','==',week.week],['round','==',nextRound],['status','==','scheduled']],[],1);
+      if(!game.length)return;
+    }
+    const due=weekSlots(week.week)[nextRound];
+    requireGame(due===undefined||at<due,'Your game plan is locked at kickoff. Management reopens after the official game is recorded.');
+  }
+  async obtain(tx,team,id){
+    requireGame(idValid(id),'Unknown player.','invalid-argument');
+    const owned=team.active.find(p=>p.id===id)||await tx.get(reservePath(id));
+    requireGame(owned?.owner===team.id,'You do not own this player.','permission-denied');
+    return owned;
+  }
+  async manage(uid,mode,p={},nonce=randomUUID()){
+    requireGame(idValid(uid)&&idValid(nonce),'Invalid request.','invalid-argument');
+    const at=this.now(),receipt='receipts/'+idFor(uid,nonce);
+    return this.repo.transaction(async tx=>{
+      const saved=await tx.get(receipt);
+      if(saved)return saved.result;
+      let team=await tx.get(teamPath(uid));
+      if(mode==='create'){
+        requireGame(!team,'Your account already manages a franchise.');
+        team=makeFranchise(uid,cleanProfile(p),at);
+        tx.set(teamPath(uid),team);
+        tx.set(receipt,{id:idFor(uid,nonce),at,result:{id:uid}});
+        transactionEntry(tx,{...team,balance:0},1000,'Franchise grant','founding',at);
+        return {id:uid};
+      }
+      requireGame(team&&!team.npc,'Create your franchise first.');
+      await this.gate(tx,uid,at);
+      if(mode==='settings'){
+        Object.assign(team,cleanProfile(p));
+        team.preferences={motion:p.motion!==false,compact:p.compact===true,notifications:p.notifications!==false};
+      } else if(mode==='plan') {
+        const plan=cleanPlan(p.plan);
+        if(p.preset){
+          requireGame(text(p.preset,1,22)&&!['__proto__','constructor','prototype'].includes(p.preset),'Use a valid preset name.');
+          requireGame(count(team.presets)<8||Object.hasOwn(team.presets,p.preset),'The preset list is full (8).');
+          team.presets[p.preset]=plan;
+        }
+        team[p.exhibition?'exhibitionPlan':'plan']=plan;
+      } else if(mode==='deletePreset'){
+        requireGame(Object.hasOwn(team.presets,p.name),'Preset not found.');
+        delete team.presets[p.name];
+      } else if(mode==='depth'){
+        team[p.exhibition?'exhibitionDepth':'depth']=p.auto?recommended(team.active,p.auto==='scheme'):cleanDepth(team,p.depth);
+      } else if(mode==='upgrade'){
+        const cost=upgradeCost(team.facility);
+        requireGame(cost,'The facility is fully upgraded.');
+        transactionEntry(tx,team,-cost,'Facility upgrade',nonce,at);
+        team.facility++;
+      } else if(mode==='activate'||mode==='reserve'){
+        const copy=await this.obtain(tx,team,p.id);
+        requireGame(!copy.listing,'Cancel the listing before changing this player’s roster status.');
+        if(mode==='reserve'){
+          requireGame(copy.active,'This player is already in reserve.');
+          team.active=team.active.filter(c=>c.id!==copy.id);
+          tx.set(reservePath(copy.id),{...copy,active:false});
+        }else{
+          requireGame(!copy.active,'This player is already active.');
+          const existing=team.active.find(c=>c.player===copy.player);
+          const swap=p.swap?team.active.find(c=>c.id===p.swap):null;
+          requireGame(!p.swap||swap,'The selected active player is unavailable.');
+          requireGame(!existing||swap?.id===existing.id,'Swap out the active copy of this identity first.');
+          requireGame(swap||team.active.length<53,'The active roster is full. Select a player to swap.');
+          if(swap){
+            tx.set(reservePath(swap.id),{...swap,active:false});
+            team.active=team.active.filter(c=>c.id!==swap.id);
+          }
+          team.active.push({...copy,active:true});
+          tx.delete(reservePath(copy.id));
+        }
+        const clean=depth=>Object.fromEntries(Object.entries(depth).map(([role,ids])=>[role,ids.filter(id=>team.active.some(c=>c.id===id))]));
+        team.depth=clean(team.depth);
+        if(team.exhibitionDepth)team.exhibitionDepth=clean(team.exhibitionDepth);
+        updateRatings(team);
+      } else if(mode==='train'){
+        const copy=await this.obtain(tx,team,p.id);
+        requireGame(attributes.includes(p.attribute),'Choose a valid attribute.','invalid-argument');
+        const terms=trainingTerms(combinedStats(copy)[p.attribute]);
+        requireGame(terms&&!copy.training&&!copy.listing,'This training session is unavailable.');
+        team.trainingIds ||= [];
+        requireGame(team.trainingIds.length<team.facility,'All training slots are occupied.');
+        const session={id:copy.id,owner:uid,attribute:p.attribute,start:at,end:at+terms.hours*3600000,cost:terms.cost};
+        copy.training=session;
+        team.trainingIds.push(copy.id);
+        if(copy.active)replaceActive(team,copy);else tx.set(reservePath(copy.id),copy);
+        tx.set('training/'+copy.id,session);
+        transactionEntry(tx,team,-terms.cost,'Training',nonce,at,identity(copy.player).name);
+      } else if(['sell','list','cancel'].includes(mode)){
+        const copy=await this.obtain(tx,team,p.id);
+        requireGame(!copy.active&&!copy.training,'Send the player to reserve and finish their training first.');
+        if(mode==='cancel'){
+          const listing=copy.listing&&await tx.get('listings/'+copy.listing);
+          requireGame(listing?.status==='open'&&listing.seller===uid,'That listing is already closed.');
+          tx.set('listings/'+listing.id,{...listing,status:'canceled',closed:at});
+          delete copy.listing;
+          tx.set(reservePath(copy.id),copy);
+        }else{
+          requireGame(!copy.listing,'This player is already listed.');
+          requireGame(!copy.founding||copy.trained>=3,'Founding players unlock sales after three completed training sessions.');
+          const identityData=identity(copy.player);
+          if(mode==='sell'){
+            requireGame((identityData.tier<3&&copy.trained<3)||p.confirm===true,'Confirm sale of this valuable player.');
+            transactionEntry(tx,team,values[identityData.tier],'Guaranteed sale',nonce,at,identityData.name);
+            tx.delete(reservePath(copy.id));
+          }else{
+            requireGame(money(p.price,10),'Ask between $10 and $1,000,000.','invalid-argument');
+            this.list(tx,team,copy,p.price,idFor(uid,nonce),at);
+          }
+        }
+      } else if(mode==='buy'){
+        await this.buyTx(tx,team,p.id,at,nonce);
+      } else if(mode==='reveal'){
+        const id=p.id;
+        requireGame(idValid(id),'Invalid pack.','invalid-argument');
+        const pack=await tx.get('packs/'+id);
+        requireGame(pack?.owner===uid,'Pack not found.','not-found');
+        requireGame(p.all||Number.isInteger(p.index)&&p.index>=0&&p.index<pack.cards.length,'Choose a card.');
+        const indices=p.all?pack.cards.map((_,i)=>i):[p.index];
+        const seen=new Set(team.active.map(c=>c.player));
+        for(const card of pack.revealed)seen.add(card.player);
+        for(const i of indices){
+          if(pack.revealed.some(c=>c.index===i))continue;
+          const player=pack.cards[i];
+          const prior=seen.has(player)||(await tx.query('players',[['owner','==',uid],['player','==',player]],[],1)).length>0;
+          const copy={id:pack.id+'_'+i,player,owner:uid,active:false,skills:{},trained:0,training:null,acquiredAt:at,source:'Season '+pack.season+' reward'};
+          pack.revealed.push({index:i,player,id:copy.id,duplicate:prior});
+          tx.set(reservePath(copy.id),copy);
+          seen.add(player);
+        }
+        pack.claimed=pack.revealed.length===pack.cards.length;
+        tx.set('packs/'+pack.id,pack);
+        const result={id:pack.id,level:pack.level,place:pack.place,season:pack.season,size:pack.cards.length,revealed:pack.revealed,claimed:pack.claimed};
+        tx.set(receipt,{id:idFor(uid,nonce),at,result});
+        return result;
+      } else requireGame(false,'Unknown action.','invalid-argument');
+      tx.set(teamPath(uid),team);
+      const result={id:uid,mode};
+      tx.set(receipt,{id:idFor(uid,nonce),at,result});
+      return result;
+    });
+  }
+  list(tx,team,copy,price,id,at){
+    const base=identity(copy.player);
+    const data={id,owner:team.id,seller:team.id,sellerName:team.city+' '+team.name,player:copy.player,copy:copy.id,
+      name:base.name,position:base.position,tier:base.tier,rating:copyRating(copy),trained:copy.trained,
+      skills:copy.skills,price,at,expires:at+duration,status:'open'};
+    tx.set('listings/'+id,data);
+    tx.set(reservePath(copy.id),{...copy,listing:id});
+    return data;
+  }
+  async buyTx(tx,buyer,id,at,key){
+    requireGame(idValid(id),'Invalid listing.','invalid-argument');
+    const listing=await tx.get('listings/'+id);
+    requireGame(listing?.status==='open'&&at<listing.expires,'This listing is no longer available.');
+    requireGame(listing.seller!==buyer.id,'You already own this player.');
+    const seller=await tx.get(teamPath(listing.seller)), copy=await tx.get(reservePath(listing.copy));
+    requireGame(seller&&copy?.owner===seller.id&&copy.listing===id&&!copy.active&&!copy.training,'The player is no longer available.');
+    const fee=Math.ceil(listing.price*.05);
+    transactionEntry(tx,buyer,-listing.price,'Market purchase',key,at,listing.name);
+    transactionEntry(tx,seller,listing.price-fee,'Market sale','sale_'+id,at,listing.name);
+    const event={at,from:seller.id,to:buyer.id,fromName:seller.name,toName:buyer.name,price:listing.price,fee};
+    tx.set('transfers/'+id,{id,copy:copy.id,...event});
+    delete copy.listing;
+    Object.assign(copy,{owner:buyer.id,acquiredAt:at,source:'Market purchase'});
+    tx.set(reservePath(copy.id),copy);
+    tx.set(teamPath(seller.id),seller);
+    tx.set('listings/'+id,{...listing,status:'sold',buyer:buyer.id,closed:at,fee});
+  }
+  async markets(p={}){
+    const order=p.sort==='price'?['price','asc']:p.sort==='rating'?['rating','desc']:['at','desc'];
+    const filters=[['status','==','open']];
+    if(Number.isInteger(p.tier)&&p.tier>=0&&p.tier<6)filters.push(['tier','==',p.tier]);
+    else if(typeof p.position==='string'&&p.position)filters.push(['position','==',p.position]);
+    const sort=[order,['id','asc']];
+    requireGame(!p.after||Array.isArray(p.after)&&p.after.length===2&&Number.isFinite(p.after[0])&&idValid(p.after[1]),'Invalid market page.');
+    const rows=await this.repo.query('listings',filters,sort,75,p.after||null);
+    const list=rows.filter(x=>x.expires>this.now());
+    return {rows:list,next:rows.length===75?[rows.at(-1)[order[0]],rows.at(-1).id]:null};
+  }
+  async completeTraining(session,at){
+    await this.repo.transaction(async tx=>{
+      const actual=await tx.get('training/'+session.id);
+      if(!actual||actual.end>at)return;
+      const team=await tx.get(teamPath(actual.owner));
+      if(!team)return;
+      const player=await this.obtain(tx,team,actual.id);
+      const current=combinedStats(player)[actual.attribute], end=Math.min(99,current+1);
+      player.skills[actual.attribute]=end;player.trained++;player.training=null;
+      const id=idFor(actual.id,actual.end);
+      tx.set('trainingHistory/'+id,{...actual,id,player:actual.id,previous:current,value:end,at:actual.end});
+      tx.delete('training/'+actual.id);
+      team.trainingIds=(team.trainingIds||[]).filter(id=>id!==actual.id);
+      if(player.active){replaceActive(team,player);updateRatings(team);}else tx.set(reservePath(player.id),player);
+      tx.set(teamPath(team.id),team);
+    });
+  }
+  async expire(listing,at){
+    await this.repo.transaction(async tx=>{
+      const data=await tx.get('listings/'+listing.id);
+      if(data?.status!=='open'||data.expires>at)return;
+      const copy=await tx.get(reservePath(data.copy));
+      if(copy?.listing===listing.id){delete copy.listing;tx.set(reservePath(copy.id),copy);}
+      tx.set('listings/'+listing.id,{...data,status:'expired',closed:at});
+    });
+  }
+  async bootstrapTeams(at){
+    if(await this.repo.get('control/bootstrap'))return;
+    for(let level=0;level<5;level++){
+      for(let i=0;i<16;i++){
+        const id='npc-'+level+'-'+i;
+        if(await this.repo.get(teamPath(id)))continue;
+        const team=npcTeam(level,i,at);
+        await this.repo.transaction(async tx=>{if(!await tx.get(teamPath(id)))tx.set(teamPath(id),team);});
+      }
+    }
+    await this.repo.transaction(async tx=>tx.set('control/bootstrap',{at}));
+  }
+  async openSeason(at,expectedWeek){
+    const week=expectedWeek||weekKey(at);
+    const control=await this.repo.get('control/season');
+    if(control?.week===week)return;
+    if(control&&!control.complete)return;
+    const all=await this.allTeams();
+    const enrolled=all.filter(t=>t.npc||t.joinedAt<centralTime(week,0));
+    const newcomers=[];
+    for(let level=0;level<5;level++){
+      const field=enrolled.filter(t=>t.level===level);
+      const beginners=field.filter(t=>t.npc&&t.ratings.overall<=58).length;
+      const fillers=level===0?Math.max(0,8-beginners,16-field.length):Math.max(0,16-field.length);
+      const adds=fillers+(level===0&&(field.length+fillers)%2?1:0);
+      let n=0;
+      for(let i=0;i<adds;i++){
+        while(all.some(t=>t.id==='npc-'+level+'-'+n)||newcomers.some(t=>t.id==='npc-'+level+'-'+n))n++;
+        const t=npcTeam(level,n++,at);
+        newcomers.push(t);enrolled.push(t);
+      }
+    }
+    for(const t of newcomers)await this.repo.transaction(async tx=>{
+      if(!await tx.get(teamPath(t.id)))tx.set(teamPath(t.id),t);
+    });
+    for(let level=0;level<5;level++){
+      const ids=enrolled.filter(t=>t.level===level).map(t=>t.id);
+      const id=week+'_'+level;
+      await this.repo.transaction(async tx=>{
+        if(await tx.get('seasonLeagues/'+id))return;
+        tx.set('seasonLeagues/'+id,{id,week,number:(control?.number||0)+1,level,ids,seeds:[],round:-1,complete:false});
+        tx.set('standings/'+id,{id,week,level,rows:standings(ids,[])});
+      });
+      // Write fixture documents on every retry so a large field never depends on a bulk transaction.
+      for(const game of regularSchedule(ids,week,level))await this.putFixture(game);
+    }
+    await this.repo.transaction(async tx=>{
+      const current=await tx.get('control/season');
+      if(!current||current.complete&&current.week!==week)tx.set('control/season',{week,complete:false,number:(current?.number||0)+1});
+    });
+  }
+  async putFixture(game){
+    await this.repo.transaction(async tx=>{
+      if(!await tx.get(schedulePath(game.id)))tx.set(schedulePath(game.id),game);
+    });
+  }
+  async matchStats(id,mode,game,at,tx){
+    const side=game.teams.findIndex(t=>t.id===id);
+    const team=await tx.get(teamPath(id));
+    if(!team)return;
+    const cur=game.team[side], opp=game.team[1-side];
+    const official=mode==='official';
+    const record=official?'record':'exhibitionRecord';
+    team[record] ||= {wins:0,losses:0};
+    team[record][game.winner===side?'wins':'losses']++;
+    if(official){
+      for(const copy of team.active){
+        const action=game.participation[side][copy.id];
+        if(action)copy.energy={at,value:Math.max(28,action.energy-action.snaps*.32)};
+      }
+      const previous=team.recentTendencies||[];
+      team.recentTendencies=[{...cur,allowed:opp.points,game:game.id,at},...previous].slice(0,12);
+    }
+    const category=official?'career':'exhibition';
+    for(const [copyId,stat] of Object.entries(game.players)){
+      if(!Object.hasOwn(game.participation[side],copyId))continue;
+      const copy=team.active.find(c=>c.id===copyId)||await tx.get(reservePath(copyId));
+      if(!copy)continue;
+      for(const period of official?['career',game.season]:[category]){
+        const key=idFor(copy.id,period);
+        const prior=await tx.get('stats/'+key);
+        tx.set('stats/'+key,{id:key,copy:copy.id,player:copy.player,owner:id,period,stats:addStats(prior?.stats,stat)});
+        if(official){
+          const dataPeriod=period==='career'?'all-time':period;
+          const scope=period==='career'?dataPeriod+'_'+game.level:dataPeriod;
+          const key=idFor(idFor(id,copy.id),scope);
+          const row=await tx.get('teamStats/'+key);
+          const stats=addStats(row?.stats,stat);
+          tx.set('teamStats/'+key,{id:key,copy:copy.id,player:copy.player,owner:id,level:game.level,period:dataPeriod,stats,
+            passYards:stats.passYards||0,rushYards:stats.rushYards||0,receiveYards:stats.receiveYards||0,tackles:stats.tackles||0,sacks:stats.sacks||0,interceptions:stats.interceptions||0});
+        }
+      }
+    }
+    if(official){
+      const rival=game.teams[1-side], key=idFor(id,rival.id), prev=await tx.get('rivalries/'+key);
+      const win=game.winner===side;
+      tx.set('rivalries/'+key,{id:key,owner:id,rival:rival.id,name:rival.city+' '+rival.name,games:(prev?.games||0)+1,
+        wins:(prev?.wins||0)+Number(win),losses:(prev?.losses||0)+Number(!win),lastGame:game.id});
+      transactionEntry(tx,team,payouts[game.level][win?0:1],'Official game',game.id,at);
+    }
+    tx.set(teamPath(id),team);
+  }
+  async playOfficial(fixture){
+    const at=fixture.scheduled;
+    const snapshot=await this.repo.transaction(async tx=>{
+      const current=await tx.get(schedulePath(fixture.id));
+      if(current.status==='final')return null;
+      const existing=await tx.get('snapshots/'+fixture.id);
+      if(existing)return existing;
+      const [home,away]=await Promise.all(current.participants.map(id=>tx.get(teamPath(id))));
+      const input=[gameInput(home,at),gameInput(away,at)];
+      if(home.npc)input[0].plan=npcPlan(home,away.recentTendencies);
+      if(away.npc)input[1].plan=npcPlan(away,home.recentTendencies);
+      const snapshot={id:fixture.id,input,seed:this.seed(fixture.id),engine:'rtl-engine-1',lockedAt:at};
+      tx.set('snapshots/'+fixture.id,snapshot);
+      return snapshot;
+    });
+    if(!snapshot)return;
+    const result=simulateGame(...snapshot.input,snapshot.seed,{weather:random(snapshot.seed+'weather')()});
+    await this.repo.transaction(async tx=>{
+      const current=await tx.get(schedulePath(fixture.id));
+      if(current.status==='final')return;
+      result.id=fixture.id;result.season=fixture.season;result.level=fixture.level;
+      this.writeReport(tx,result,{type:'official',at,participants:fixture.participants,bracket:fixture.bracket});
+      tx.set(schedulePath(fixture.id),{...current,status:'final',score:result.score,winner:result.teams[result.winner].id});
+      await this.matchStats(fixture.home,'official',result,at,tx);
+      await this.matchStats(fixture.away,'official',result,at,tx);
+    });
+  }
+  writeReport(tx,result,meta){
+    const {events,quarters,...rest}=result;
+    tx.set('reports/'+result.id,{...rest,quarters:{home:quarters[0],away:quarters[1]},...meta,chunkCount:Math.ceil(events.length/35)});
+    for(let pos=0;pos<events.length;pos+=35){
+      const index=pos/35;
+      tx.set('eventChunks/'+result.id+'_'+index,{id:result.id+'_'+index,game:result.id,index,events:events.slice(pos,pos+35)});
+    }
+  }
+  async report(uid,id){
+    requireGame(idValid(id),'Invalid game ID.');
+    const game=await this.repo.get('reports/'+id);
+    requireGame(game&&(game.type==='official'||game.participants.includes(uid)),'Game report not available.','not-found');
+    const [chunks,snap]=await Promise.all([
+      this.repo.query('eventChunks',[['game','==',id]],[['index','asc']],30),this.repo.get('snapshots/'+id)
+    ]);
+    const names=Object.fromEntries((snap?.input||[]).flatMap(t=>t.roster.map(c=>[c.id,c.name])));
+    return {...game,names,events:chunks.flatMap(c=>c.events)};
+  }
+  async finishRound(state,round){
+    const all=await this.repo.query('fixtures',[['season','==',state.week],['level','==',state.level]],[['id','asc']],1600);
+    const games=all.filter(g=>g.round===round);
+    requireGame(games.length&&games.every(g=>g.status==='final'),'Some games still need processing.');
+    let seeds=state.seeds;
+    if(round<4){
+      const rows=standings(state.ids,all);
+      if(round===3)seeds=rows.map(r=>r.id);
+      await this.repo.transaction(async tx=>tx.set('standings/'+state.id,{id:state.id,week:state.week,level:state.level,rows}));
+    }
+    const current={...state,seeds,round,complete:round===6};
+    if(round>=3&&round<=5)for(const game of nextBracket({...current,games:all},state.level,round+1))await this.putFixture(game);
+    if(round===6)current.placements=placements(seeds,all,state.level);
+    await this.repo.transaction(async tx=>{
+      const a=await tx.get('seasonLeagues/'+state.id);
+      if(a.round<round)tx.set('seasonLeagues/'+state.id,current);
+    });
+  }
+  async transition(week,at){
+    const states=await Promise.all(leagues.map((_,i)=>this.repo.get('seasonLeagues/'+week+'_'+i)));
+    if(!states.every(s=>s?.complete))return;
+    const results=states.flatMap(s=>s.placements);
+    // Movements use an atomic membership epoch. Reward processing uses one transaction per team.
+    for(const place of results){
+      await this.repo.transaction(async tx=>{
+        const key=idFor(week,place.id), marker='outcomes/'+key;
+        if(await tx.get(marker))return;
+        const t=await tx.get(teamPath(place.id));
+        const pack=rewardPack(week,place,this.salt);
+        tx.set(marker,{...place,id:key,owner:t.id,week,npc:t.npc,at});
+        if(!t.npc)tx.set('packs/'+key,{...pack,owner:t.id,size:pack.cards.length});
+        else await this.npcReward(tx,t,pack,at);
+                tx.set(teamPath(t.id),t);
+      });
+    }
+    const upper=results.filter(p=>p.level!==p.next);
+    await this.repo.transaction(async tx=>{
+      const current=await tx.get('control/season');
+      if(current?.week!==week||current.complete)return;
+      for(const row of upper){
+        const team=await tx.get(teamPath(row.id));
+        team.level=row.next;
+        tx.set(teamPath(team.id),team);
+      }
+      tx.set('control/season',{...current,complete:true,endedAt:at});
+    });
+  }
+  async npcReward(tx,t,pack,at){
+    const rng=random(this.seed('npc:'+pack.id));
+    const retention=t.management==='Talent developer'?.65:t.management==='Rebuilder'?.27:.44;
+    const activeIds=new Set(t.active.map(p=>p.player));
+    let changed=false;
+    for(const [i,player] of pack.cards.entries()){
+      const prospect={id:pack.id+'_'+i,player,owner:t.id,active:false,skills:{},trained:0,training:null,acquiredAt:at,source:'Season '+pack.season+' reward'};
+      const base=identity(player);
+      const weakest=t.active.filter(c=>identity(c.player).position===base.position&&!c.training).sort((a,b)=>copyRating(a)-copyRating(b))[0];
+      if(!activeIds.has(player)&&weakest&&copyRating(prospect)>copyRating(weakest)+3&&rng()<retention){
+        activeIds.delete(weakest.player);activeIds.add(player);
+        t.active=t.active.map(c=>c.id===weakest.id?{...prospect,active:true}:c);
+        this.list(tx,t,{...weakest,active:false},Math.max(values[identity(weakest.player).tier],copyRating(weakest)**2/4|0),weakest.id+'_'+pack.season,at);
+        changed=true;
+      }else if(base.tier>=1||rng()<.12){
+        this.list(tx,t,prospect,values[base.tier]*2+base.overall*4,prospect.id+'_npc',at);
+      }else transactionEntry(tx,t,values[base.tier],'NPC surplus',prospect.id,at,base.name);
+    }
+    const turnover=.55+(t.management==='Rebuilder'?.2:0);
+    if(rng()<turnover){
+      const candidate=t.active.filter(c=>!c.training&&at-c.acquiredAt>21*86400000).sort((a,b)=>(b.acquiredAt===a.acquiredAt?0:a.acquiredAt-b.acquiredAt)||copyRating(b)-copyRating(a))[Math.floor(rng()*10)];
+      if(candidate){
+        const position=identity(candidate.player).position;
+        const rating=copyRating(candidate);
+        let player=null;
+        const tier=rating>=80?(rng()<.50?3:2):rating>=67?(rng()<.35?2:1):rng()<.11?1:0;
+        for(let n=0;n<100;n++){
+          const roll=fromTier(rng,tier), value=identity(roll);
+          if(!activeIds.has(roll)&&value.position===position){player=roll;break;}
+        }
+        if(player!==null){
+          const prospect={id:t.id+'_scout_'+pack.season,player,owner:t.id,active:true,skills:{},trained:0,training:null,acquiredAt:at,source:'NPC recruiting'};
+          const fee=values[identity(player).tier];
+          if(t.balance>=fee){
+            transactionEntry(tx,t,-fee,'NPC recruiting',prospect.id,at);
+            t.active=t.active.map(c=>c.id===candidate.id?prospect:c);
+            this.list(tx,t,{...candidate,active:false},values[identity(candidate.player).tier]*2+copyRating(candidate)*6,candidate.id+'_turn_'+pack.season,at);
+            changed=true;
+          }
+        }
+      }
+    }
+    if(changed){t.depth=recommended(t.active,true);updateRatings(t);}
+    t.trainingIds ||= [];
+    if(t.trainingIds.length===0&&rng()<(t.management==='Talent developer'?.85:.34)){
+      const copy=t.active.find(c=>!c.training&&identity(c.player).tier>=1);
+      const attribute=copy&&(identity(copy.player).position==='QB'?'shortAccuracy':'stamina');
+      const terms=copy&&trainingTerms(combinedStats(copy)[attribute]);
+      if(terms&&t.balance>terms.cost*3){
+        const training={id:copy.id,owner:t.id,attribute,start:at,end:at+terms.hours*3600000,cost:terms.cost};
+        copy.training=training;t.trainingIds.push(copy.id);
+        tx.set('training/'+copy.id,training);
+        transactionEntry(tx,t,-terms.cost,'NPC training',pack.id+'_training',at);
+      }
+    }
+  }
+  async npcMarket(week,at){
+    const teams=(await this.allTeams()).filter(t=>t.npc);
+    const stock=await this.repo.query('listings',[['status','==','open']],[['at','desc']],140);
+    for(const original of teams){
+      const rng=random(this.seed('recruit:'+week+':'+original.id));
+      if(rng()>(original.management==='Big spender'?.5:.23))continue;
+      const key='recruit_'+week+'_'+original.id;
+      const listing=stock.find(l=>l.seller!==original.id&&l.expires>at&&l.price<original.balance*.15&&
+        !original.active.some(c=>c.player===l.player)&&original.active.some(c=>!c.training&&identity(c.player).position===l.position&&copyRating(c)+4<l.rating));
+      if(!listing)continue;
+      try{await this.repo.transaction(async tx=>{
+        if(await tx.get('receipts/'+key))return;
+        const buyer=await tx.get(teamPath(original.id));
+        await this.buyTx(tx,buyer,listing.id,at,key);
+        const purchased=await tx.get(reservePath(listing.copy));
+        const replaced=buyer.active.filter(c=>!c.training&&identity(c.player).position===listing.position).sort((a,b)=>copyRating(a)-copyRating(b))[0];
+        if(replaced&&!buyer.active.some(c=>c.player===purchased.player)&&copyRating(replaced)+4<copyRating(purchased)){
+          buyer.active=buyer.active.map(c=>c.id===replaced.id?{...purchased,active:true}:c);
+          tx.delete(reservePath(purchased.id));
+          this.list(tx,buyer,{...replaced,active:false},values[identity(replaced.player).tier]+copyRating(replaced)*4,replaced.id+'_'+key,at);
+          buyer.depth=recommended(buyer.active,true);updateRatings(buyer);
+        }
+        tx.set(teamPath(buyer.id),buyer);
+        tx.set('receipts/'+key,{id:key,at,result:{id:listing.id}});
+      });}catch(e){if(!(e instanceof GameError))throw e;}
+    }
+  }
+  async tick(at=this.now(), deadline=at+390000){
+    const token=randomUUID();
+    const claimed=await this.repo.transaction(async tx=>{
+      const hold=await tx.get('control/tick');
+      if(hold&&hold.until>this.now())return false;
+      tx.set('control/tick',{token,until:this.now()+450000});
+      return true;
+    });
+    if(!claimed)return {status:'busy'};
+    try{
+      let control=await this.repo.get('control/season');
+      if(!control){
+        const currentWeek=weekKey(at);
+        let launch=await this.repo.get('control/launch');
+        if(!launch){
+          launch={week:at<weekSlots(currentWeek)[0]?currentWeek:dayOffset(currentWeek,7)};
+          await this.repo.transaction(async tx=>tx.set('control/launch',launch));
+        }
+        if(launch.week<=currentWeek)await this.openSeason(at,launch.week);
+        else {await this.bootstrapTeams(at);return {status:'waiting',week:launch.week};}
+      }
+      else if(control.complete&&control.week<weekKey(at)&&(await this.repo.get('control/barrier'))?.done!==false)await this.openSeason(at,dayOffset(control.week,7));
+      control=await this.repo.get('control/season');
+      const week=control.week;
+      if(!control.complete&&week<=weekKey(at)){
+        for(let round=0;round<7&&weekSlots(week)[round]<=at;round++){
+          const kickoff=weekSlots(week)[round];
+          await this.finishDueTraining(kickoff);
+          for(let level=0;level<5;level++){
+            let state=await this.repo.get('seasonLeagues/'+week+'_'+level);
+            if(state.round>=round)continue;
+            while(true){
+              if(this.now()>deadline)return {status:'continuation'};
+              const jobs=await this.repo.query('fixtures',[['season','==',week],['level','==',level],['round','==',round],['status','==','scheduled']],[],10);
+              if(!jobs.length)break;
+              for(let i=0;i<jobs.length;i+=3)await Promise.all(jobs.slice(i,i+3).map(g=>this.playOfficial(g)));
+            }
+            await this.finishRound(state,round);
+          }
+          if(round===6){
+            await this.repo.transaction(async tx=>tx.set('control/barrier',{until:this.now()+450000,done:false}));
+            const rollover=await this.repo.get('control/season');
+            if(!rollover.complete)await this.transition(week,kickoff);
+            await this.npcMarket(week,kickoff);
+            await this.repo.transaction(async tx=>tx.set('control/barrier',{until:0,done:true}));
+          }
+        }
+      }
+      const barrier=await this.repo.get('control/barrier');
+      if(barrier&&!barrier.done&&control.complete){
+        await this.npcMarket(control.week,weekSlots(control.week)[6]);
+        await this.repo.transaction(async tx=>tx.set('control/barrier',{until:0,done:true}));
+      }
+      await this.finishDueTraining(at);
+      const pending=await this.repo.query('snapshots',[['type','==','exhibition'],['status','==','pending']],[],20);
+      for(const snapshot of pending)await this.finishExhibition(snapshot);
+      const expired=await this.repo.query('listings',[['status','==','open'],['expires','<=',at]],[['expires','asc']],300);
+      for(let i=0;i<expired.length;i+=12)await Promise.all(expired.slice(i,i+12).map(row=>this.expire(row,at)));
+      return {status:'complete',week};
+    } finally {
+      await this.repo.transaction(async tx=>{
+        if((await tx.get('control/tick'))?.token===token)tx.delete('control/tick');
+      });
+    }
+  }
+  async finishDueTraining(at){
+    for(;;){
+      const due=await this.repo.query('training',[['end','<=',at]],[['end','asc']],120);
+      for(let i=0;i<due.length;i+=10)await Promise.all(due.slice(i,i+10).map(t=>this.completeTraining(t,at)));
+      if(due.length<120)return;
+    }
+  }
+  async exhibitions(uid){
+    const [reports,incoming,outgoing,daily]=await Promise.all([
+      this.repo.query('reports',[['participants','array-contains',uid],['type','==','exhibition']],[['at','desc']],20),
+      this.repo.query('challenges',[['target','==',uid]],[['at','desc']],15),
+      this.repo.query('challenges',[['source','==',uid]],[['at','desc']],15),
+      this.repo.get('allowances/'+uid)
+    ]);
+    return {reports:reports.map(({id,teams,at,score,paid})=>({id,teams,at,score,paid})),incoming,outgoing,used:daily?.day===centralDay(this.now())?daily.used:0};
+  }
+  async challenge(uid,target,nonce){
+    requireGame(idValid(target)&&idValid(nonce)&&uid!==target,'Choose another human franchise.');
+    return this.repo.transaction(async tx=>{
+      const at=this.now(),key=idFor(uid,nonce),path='challenges/'+key;
+      const previous=await tx.get(path);
+      if(previous)return previous;
+      const a=await tx.get(teamPath(uid)),b=await tx.get(teamPath(target));
+      requireGame(a&&!a.npc&&b&&!b.npc,'Both managers need active human franchises.');
+      const open=await tx.query('challenges',[['source','==',uid],['target','==',target],['status','==','pending']],[],1);
+      requireGame(!open.length,'A challenge is already waiting for that franchise.');
+      const row={id:key,source:uid,target,status:'pending',at,sourceName:a.city+' '+a.name,targetName:b.city+' '+b.name};
+      tx.set(path,row);
+      return row;
+    });
+  }
+  async exhibition(uid,{mode='practice',challenge=null,nonce}){
+    requireGame(idValid(nonce)&&['paid','practice','accept','decline'].includes(mode),'Choose an exhibition mode.');
+    const at=this.now(),day=centralDay(at);
+    const key=mode==='accept'?'x_challenge_'+challenge:'x_'+idFor(uid,nonce);
+    requireGame(idValid(key),'Invalid game identifier.');
+    const teams=mode==='paid'||mode==='practice'?await this.allTeams():[];
+    const snapshot=await this.repo.transaction(async tx=>{
+      let old=await tx.get('snapshots/'+key);
+      if(old){
+        requireGame(old.owner===uid,'Exhibition not available.','not-found');
+        return old;
+      }
+      const player=await tx.get(teamPath(uid));
+      requireGame(player&&!player.npc,'Create a franchise first.');
+      await this.gate(tx,uid,at);
+      let opponent;
+      if(mode==='accept'||mode==='decline'){
+        requireGame(idValid(challenge),'Invalid challenge.');
+        const row=await tx.get('challenges/'+challenge);
+        requireGame(row?.target===uid&&row.status==='pending','The challenge is no longer pending.');
+        if(mode==='decline'){
+          tx.set('challenges/'+challenge,{...row,status:'declined',closed:at});
+          return null;
+        }
+        opponent=await tx.get(teamPath(row.source));
+        tx.set('challenges/'+challenge,{...row,status:'accepted',closed:at,game:key});
+      }else{
+        const candidates=teams.filter(t=>t.id!==uid&&(mode!=='practice'||t.npc)).sort((a,b)=>Math.abs(a.ratings.overall-player.ratings.overall)-Math.abs(b.ratings.overall-player.ratings.overall)||a.id.localeCompare(b.id));
+        const local=candidates.slice(0,Math.min(24,candidates.length));
+        requireGame(local.length,'Matchmaking opens when the league is online.');
+        const saved=await tx.get('allowances/'+uid);
+        const allowance=saved?.day===day?saved:{id:uid,day,used:0};
+        if(mode==='paid'){
+          requireGame(allowance.used<3,'All three paid exhibitions for today have been used.');
+          const paidSeed=this.seed(day+':paid:'+uid+':'+allowance.used);
+          opponent=await tx.get(teamPath(local[Math.floor(random(paidSeed)()*local.length)].id));
+          allowance.used++;
+          tx.set('allowances/'+uid,allowance);
+        }else opponent=await tx.get(teamPath(local[Math.floor(random(this.seed(key))()*local.length)].id));
+      }
+      await this.gate(tx,opponent.id,at);
+      const input=[gameInput(player,at,true),gameInput(opponent,at,true)];
+      old={id:key,seed:this.seed(key),input,engine:'rtl-engine-1',lockedAt:at,owner:uid,paid:mode==='paid',type:'exhibition',status:'pending'};
+      tx.set('snapshots/'+key,old);
+      return old;
+    });
+    if(!snapshot)return {declined:true};
+    return this.finishExhibition(snapshot);
+  }
+  async finishExhibition(snapshot) {
+    const key=snapshot.id,at=snapshot.lockedAt;
+    const existing=await this.repo.get('reports/'+key);
+    if(existing)return {id:key,score:existing.score,paid:existing.paid};
+    const result=simulateGame(...snapshot.input,snapshot.seed);
+    result.id=key;result.season=null;result.level=null;
+    return this.repo.transaction(async tx=>{
+      const existing=await tx.get('reports/'+key);
+      if(existing)return {id:key,score:existing.score,paid:existing.paid};
+      const participants=result.teams.map(t=>t.id);
+      this.writeReport(tx,result,{type:'exhibition',at,participants,paid:snapshot.paid,bracket:'exhibition'});
+      tx.set('snapshots/'+key,{...snapshot,status:'complete'});
+      for(const id of participants)await this.matchStats(id,'exhibition',result,at,tx);
+      if(snapshot.paid){
+        const team=await tx.get(teamPath(snapshot.owner));
+        const win=participants[result.winner]===team.id;
+        transactionEntry(tx,team,win?300:75,'Daily exhibition',key,at);
+        tx.set(teamPath(team.id),team);
+      }
+      return {id:key,score:result.score,paid:snapshot.paid};
+    });
+  }
+  async scouting(id){
+    const team=await this.team(id);
+    requireGame(team,'That franchise does not exist.','not-found');
+    const recent=team.recentTendencies||[],sample=recent.length;
+    const [control,fixtures]=await Promise.all([
+      this.repo.get('control/season'),
+      this.repo.query('fixtures',[['participants','array-contains',id],['status','==','final']],[['scheduled','desc']],8)
+    ]);
+    const standings=control&&await this.repo.get('standings/'+control.week+'_'+team.level);
+    const availableRoster=team.active.filter(c=>available(c,this.now())).map(({id,player,skills,trained})=>({id,player,skills,trained}));
+    const production=control?await this.repo.query('teamStats',[['owner','==',id],['period','==',control.week]],[],80):[];
+    const opponents=(await Promise.all([...new Set(fixtures.flatMap(g=>g.participants))].map(challenger=>this.team(challenger)))).filter(Boolean).map(publicTeam);
+    return {team:publicTeam(team),record:team.record||{wins:0,losses:0},sample,recent,fixtures,opponents,production,
+      standing:standings?.rows.find(r=>r.id===id)||null,roster:availableRoster};
+  }
+  async league(level,week){
+    requireGame(Number.isInteger(level)&&level>=0&&level<5,'Choose a league.');
+    const control=await this.repo.get('control/season');
+    const selected=week||control?.week;
+    if(!selected)return {level,week:null,fixtures:[],rows:[],teams:[]};
+    requireGame(/^\d{4}-\d\d-\d\d$/.test(selected),'Choose a season.');
+    const [board,state,games,history]=await Promise.all([
+      this.repo.get('standings/'+selected+'_'+level),this.repo.get('seasonLeagues/'+selected+'_'+level),
+      this.repo.query('fixtures',[['season','==',selected],['level','==',level]],[['id','asc']],1600),
+      this.repo.query('seasonLeagues',[['level','==',level],['complete','==',true]],[['week','desc']],52)
+    ]);
+    const teams=(await Promise.all((state?.ids||[]).map(id=>this.team(id)))).filter(Boolean).map(publicTeam);
+    return {level,week:selected,rows:board?.rows||[],fixtures:games,placements:state?.placements||[],teams,
+      history:history.map(s=>({week:s.week,champion:s.placements?.[0]?.id})),number:state?.number||control.number};
+  }
+  async profile(uid,copyId){
+    requireGame(idValid(copyId),'Invalid player.');
+    const team=await this.team(uid);
+    const copy=team?.active.find(c=>c.id===copyId)||await this.repo.get(reservePath(copyId));
+    requireGame(copy?.owner===uid,'This player is not in your collection.','not-found');
+    const [stats,training,history]=await Promise.all([
+      this.repo.query('stats',[['copy','==',copyId]],[['period','desc']],100),
+      this.repo.query('trainingHistory',[['player','==',copyId]],[['at','desc']],100),
+      this.repo.query('transfers',[['copy','==',copyId]],[['at','desc']],100)
+    ]);
+    return {copy,stats,training,history};
+  }
+  async history(uid){
+    const [results,ledger,headToHead]=await Promise.all([
+      this.repo.query('outcomes',[['owner','==',uid]],[['week','desc']],104),
+      this.repo.query('ledger',[['owner','==',uid]],[['at','desc']],50),
+      this.repo.query('rivalries',[['owner','==',uid]],[['games','desc']],40)
+    ]);
+    return {results,ledger,headToHead};
+  }
+  async leaders(uid,p={}){
+    const categories=['passYards','rushYards','receiveYards','tackles','sacks','interceptions'];
+    const category=categories.includes(p.category)?p.category:categories[0];
+    const season=await this.repo.get('control/season');
+    const period=p.allTime?'all-time':p.week||season?.week;
+    if(!period)return {rows:[],period:null,category};
+    requireGame(p.allTime||/^\d{4}-\d\d-\d\d$/.test(period),'Choose a valid season.');
+    const filters=[['period','==',period],p.team?['owner','==',uid]:['level','==',clamp(Number(p.level)||0,0,4)]];
+    if(p.team&&p.allTime){
+      const rows=await this.repo.query('teamStats',filters,[[category,'desc']],200);
+      const totals=new Map();
+      for(const row of rows){
+        const prior=totals.get(row.copy);
+        totals.set(row.copy,{...row,[category]:(prior?.[category]||0)+row[category]});
+      }
+      return {rows:[...totals.values()].filter(r=>r[category]>0).sort((a,b)=>b[category]-a[category]).slice(0,40),period,category};
+    }
+    const rows=await this.repo.query('teamStats',filters,[[category,'desc']],40);
+    return {rows:rows.filter(r=>r[category]>0),period,category};
+  }
+  async clubs(){
+    return (await this.allTeams(true)).map(publicTeam);
+  }
+}
