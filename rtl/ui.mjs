@@ -1,6 +1,6 @@
 import {RTL_API} from './backend-config.mjs';
-import {VERSION,rarities,positions,groups,attributes,identity,combinedStats,attributeName,copyRating,values} from './catalog.mjs?v=1.0.1';
-import {roles,roleLabels,roleRating,PLAN_GROUPS,DEFAULT_PLAN,counters,available,packages} from './engine.mjs';
+import {VERSION,rarities,positions,groups,attributes,identity,combinedStats,attributeName,copyRating,values} from './catalog.mjs?v=1.0.2';
+import {depthUnits,roles,roleLabels,roleRating,PLAN_GROUPS,DEFAULT_PLAN,counters,available} from './engine.mjs?v=1.0.2';
 import {leagues,roundName,trainingTerms,upgradeCost,ZONE} from './league.mjs';
 import {emblem,logoNames,portrait} from './art.mjs';
 
@@ -13,7 +13,7 @@ const rname=key=>roleLabels[key]||key;
 const btn=(name,action,value='',style='',disabled=false)=>`<button type="button" class="rtl-b ${style}" data-action="${action}" data-value="${esc(value)}" ${disabled?'disabled':''}>${name}</button>`;
 const opt=(v,l,s)=>`<option value="${esc(v)}" ${String(v)===String(s)?'selected':''}>${esc(l)}</option>`;
 const field=(label,body)=>`<label class="rtl-field">${label}${body}</label>`;
-const select=(name,candidates,value)=>`<select name="${name}">${candidates.map(c=>Array.isArray(c)?opt(...c,value):opt(c,c,value)).join('')}</select>`;
+const select=(name,candidates,value,attrs='')=>`<select name="${name}" ${attrs}>${candidates.map(c=>Array.isArray(c)?opt(...c,value):opt(c,c,value)).join('')}</select>`;
 const input=(name,type='text',value='',rest='')=>`<input name="${name}" type="${type}" value="${esc(value)}" ${rest}>`;
 const panel=(body,style='')=>`<section class="rtl-panel ${style}">${body}</section>`;
 const head=(title,copy='',action='')=>`<header class="rtl-page-head"><div><h2>${title}</h2>${copy?`<p class="rtl-muted">${copy}</p>`:''}</div>${action}</header>`;
@@ -177,18 +177,45 @@ export async function mountRTL(host,{store,active,go,call:override}){
        `<div class="rtl-card-grid">${list.slice(0,catalogVisible).map(c=>card(c,t.colors,'player',!c.active&&activeIds.has(c.player)?'Duplicate':'')).join('')}</div>`)+
       (list.length>catalogVisible?btn('Show more players','roster-expand'):'')+(rosterMode==='reserve'&&data.reserveNext?btn('Load more reserves','reserve-next'):'');
   }
+  const currentDepth=()=>depthMode==='exhibition'?data.team.exhibitionDepth||data.team.depth:data.team.depth;
+  function refreshDepthStarters(form){
+    const chart=currentDepth();
+    for(const unit of Object.values(depthUnits)){
+      const visible=unit.map(role=>[role,form.elements[role+'-0']]).filter(([,el])=>el);
+      if(!visible.length)continue;
+      const assigned=new Map(unit.flatMap(role=>{
+        const starter=form.elements[role+'-0']?.value??chart[role]?.[0];
+        return starter?[[starter,role]]:[];
+      }));
+      for(const [role,select] of visible){
+        const summary=form.querySelector(`[data-depth-summary="${role}"]`), starter=own(select.value);
+        summary.textContent=rname(role)+' · '+(starter?identity(starter.player).name:'Automatic');
+        for(const option of select.options){
+          option.dataset.choiceLabel??=option.textContent;
+          const other=assigned.get(option.value);
+          option.disabled=!!other&&other!==role;
+          option.textContent=option.dataset.choiceLabel+(option.disabled?' · Starts at '+rname(other):'');
+        }
+      }
+    }
+  }
   function depth(){
-    const team=data.team, chart=depthMode==='exhibition'?team.exhibitionDepth||team.depth:team.depth;
-    const rolesets={offense:[...new Set(Object.values(packages).slice(0,6).flat())],'defense':[...new Set(Object.values(packages).slice(6).flat())],special:['K','P','LS','KR','PR'],specialists:Object.keys(roleLabels)};
-    const unit=rolesets[depthTab], roster=team.active.map(c=>({...c,stats:combinedStats(c)}));
-    const candidate=(r,key)=>roster.map(c=>[c.id,identity(c.player).name+' · '+roleRating(c.stats,r)+(c.training?' · Training':'')]).sort((a,b)=>b[1].match(/· (\d+)/)?.[1]-a[1].match(/· (\d+)/)?.[1]);
+    const chart=currentDepth();
+    const unit=depthTab==='specialists'?Object.keys(roleLabels):depthUnits[depthTab];
+    const roster=data.team.active.map(c=>({...c,stats:combinedStats(c)}));
+    const players=role=>[['','Automatic'],...roster.map(c=>({c,fit:roleRating(c.stats,role)}))
+      .sort((a,b)=>b.fit-a.fit||a.c.id.localeCompare(b.c.id))
+      .map(({c,fit})=>[c.id,identity(c.player).name+' · '+fit+(c.training?' · Training':'')])];
     return head('Depth chart','Build starters, backups and specialist roles.')+
       `<div class="rtl-segment">${chip('Official lineup','depth-mode','official',depthMode)}${chip('Exhibition lineup','depth-mode','exhibition',depthMode)}</div>`+
       `<div class="rtl-segment">${['offense','defense','special','specialists'].map(v=>chip(v[0].toUpperCase()+v.slice(1),'depth-tab',v,depthTab)).join('')}</div>`+
       `<div class="rtl-row">${btn('Best overall','auto-depth','overall')}${btn('Scheme recommended','auto-depth','scheme')}</div>`+
-      panel(`<form data-form="depth" class="rtl-form"><p class="rtl-muted">Ratings reflect the selected role. The next eligible player fills an unavailable or occupied slot.</p>
-      ${unit.map(r=>`<details><summary>${rname(r)} · ${esc(chart[r]?.[0]&&own(chart[r][0])?identity(own(chart[r][0]).player).name:'Automatic')}</summary>
-      <div class="rtl-grid three">${[0,1,2].map(i=>field(i?'Backup '+i:'Starter',select(r+'-'+i,[['','Automatic'],...candidate(r)],chart[r]?.[i]))).join('')}</div></details>`).join('')}<div>${submit('Save depth chart')}</div></form>`);
+      panel(`<form data-form="depth" class="rtl-form"><p class="rtl-muted">Players can start once per unit. To move a starter, set their old slot to Automatic and save that tab.</p>
+      ${unit.map(r=>{
+        const choices=players(r);
+        return `<details><summary data-depth-summary="${r}"></summary><div class="rtl-grid three">${[0,1,2].map(i=>
+          field(i?'Backup '+i:'Starter',select(r+'-'+i,choices,chart[r]?.[i]??'',i?'':'data-depth-starter'))).join('')}</div></details>`;
+      }).join('')}<div>${submit('Save depth chart')}</div></form>`);
   }
   function plan(){
     const t=data.team, config=detail?.preset|| (planMode==='exhibition'?t.exhibitionPlan:t.plan)||t.plan||DEFAULT_PLAN;
@@ -438,6 +465,8 @@ export async function mountRTL(host,{store,active,go,call:override}){
     }
     host.classList.toggle('rtl-reduced',data?.team?.preferences?.motion===false);
     host.innerHTML=html+`<p class="rtl-error" role="alert">${esc(error)}</p><output class="rtl-status" role="status" aria-live="polite">${esc(info)}</output>`;
+    const chart=host.querySelector('[data-form="depth"]');
+    if(chart)refreshDepthStarters(chart);
     tickers();
     if(oldScroll>0)window.scrollTo(0,oldScroll);
   }
@@ -579,10 +608,12 @@ export async function mountRTL(host,{store,active,go,call:override}){
       await mutation('plan',{plan,exhibition:planMode==='exhibition',preset:f.preset.trim()},'Game plan saved.');detail=null;
     },
     depth:async f=>{
-      const team=data.team,exhibition=depthMode==='exhibition',chart=exhibition?team.exhibitionDepth||team.depth:team.depth;
-      const depth={...chart};
+      const exhibition=depthMode==='exhibition',depth={...currentDepth()};
       for(const r of Object.keys(roles)){
-        if(Object.hasOwn(f,r+'-0'))depth[r]=[...new Set([f[r+'-0'],f[r+'-1'],f[r+'-2']].filter(Boolean))];
+        if(!Object.hasOwn(f,r+'-0'))continue;
+        const starter=f[r+'-0']||null;
+        const backups=[...new Set([f[r+'-1'],f[r+'-2'],...(depth[r]?.slice(3)||[])].filter(id=>id&&id!==starter))];
+        depth[r]=starter||backups.length?[starter,...backups.slice(0,8)]:[];
       }
       await mutation('depth',{depth,exhibition},'Depth chart saved.');
     },
@@ -619,7 +650,9 @@ export async function mountRTL(host,{store,active,go,call:override}){
   }
   function changed(e){
     const {name,value}=e.target;
-    if(name==='training-position'||name==='training-group'){
+    if(e.target.hasAttribute('data-depth-starter')){
+      refreshDepthStarters(e.target.form);
+    }else if(name==='training-position'||name==='training-group'){
       trainingFilter[name==='training-position'?'position':'group']=value;
       refreshTrainingResults();
     }else if(name==='train-attribute'){

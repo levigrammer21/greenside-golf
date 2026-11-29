@@ -1,4 +1,9 @@
-# Road to the League 1.0.1
+# Road to the League 1.0.2
+
+- Assigns distinct starters across each unit, including nickel, dime, and other specialist positions. A player can still start on different units.
+- Repairs overlapping starters on existing official and exhibition charts. Keeps available backups when a starting slot is set to Automatic.
+
+## 1.0.1
 
 - Grants every new and existing franchise a one-time welcome pack. It contains four Common players and one Uncommon player across five positions.
 - Adds one free daily recruit, with a new claim at midnight Central. Daily recruits are 95% Common and 5% Uncommon.

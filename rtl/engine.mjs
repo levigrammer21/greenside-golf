@@ -34,6 +34,11 @@ export const roles = {
   Edge:'DE', Interior:'DT', RunDL:'DT', LB1:'LB', LB2:'LB', LB3:'LB', CB1:'CB', CB2:'CB', Nickel:'CB', Dime:'CB',
   FS:'FS', SS:'SS', K:'K', P:'P', LS:'LS', KR:'RETURN', PR:'RETURN'
 };
+export const depthUnits = {
+  offense:[...new Set([...Object.values(packages).slice(0,6).flat(),'ThirdRB','PowerRB'])],
+  defense:[...new Set(Object.values(packages).slice(6).flat())],
+  special:['K','P','LS','KR','PR']
+};
 export const roleLabels={ThirdRB:'Third-down back',PowerRB:'Power back',GoalRB:'Goal-line back',Slot:'Slot receiver',Deep:'Deep threat',BlockTE:'Blocking TE',Edge:'Edge rusher',Interior:'Interior rusher',RunDL:'Run-stopping lineman',Nickel:'Nickel corner',Dime:'Dime corner',KR:'Kick returner',PR:'Punt returner'};
 const specialties = {
   ThirdRB:['catching','security','passBlock','vision'], PowerRB:['strength','trucking','breakTackle','balance'], GoalRB:['trucking','strength','security'],
@@ -58,24 +63,45 @@ export function matchRoster(team, time) {
     energy:copy.energy ? clamp(copy.energy.value + (time-copy.energy.at)/3600000*3.1,30,100) : 100
   }));
 }
+const withStats=roster=>roster.map(c=>({id:c.id,stats:c.stats||combinedStats(c)}));
+function rankRole(players,role){
+  return players.map(c=>[c.id,roleRating(c.stats,role)]).sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0])).map(([id])=>id);
+}
+const depthSlots=(starter,backups)=>starter||backups.length?[starter??null,...backups.slice(0,8)]:[];
 export function recommended(roster, scheme = false) {
-  const players=roster.map(c=>({...c,stats:c.stats || combinedStats(c)}));
+  const players=withStats(roster);
   const result={};
-  for (const role of Object.keys(roles)) {
-    result[role]=players.map(c=>[c.id,roleRating(c.stats,scheme ? role : roles[role])]).sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0])).slice(0,9).map(c=>c[0]);
-  }
-  for (const list of [['QB','RB','WR1','WR2','TE',...line,'Slot'],packages.Base,['K','P','LS','KR','PR']]) {
+  for (const unit of Object.values(depthUnits)) {
     const used=new Set();
-    for (const role of list) {
-      const i=result[role].findIndex(id=>!used.has(id));
-      if(i<0) continue;
-      const [id]=result[role].splice(i,1);
-      result[role].unshift(id);
-      used.add(id);
+    for(const role of unit){
+      const ranked=rankRole(players,scheme?role:roles[role]);
+      const starter=ranked.find(id=>!used.has(id));
+      if(starter)used.add(starter);
+      result[role]=depthSlots(starter,ranked.filter(id=>id!==starter));
     }
   }
-  for (const [special,regular] of Object.entries({PowerRB:'RB',ThirdRB:'RB',GoalRB:'RB'})) {
-    if (!scheme) result[special]=[...result[regular]];
+  return result;
+}
+export function repairDepth(depth,roster){
+  const owned=new Set(roster.map(copy=>copy.id)), result={...depth};
+  let players;
+  for(const unit of Object.values(depthUnits)){
+    const used=new Set(), conflicts=[];
+    for(const role of unit){
+      if(!result[role]?.length)continue;
+      const [saved,...backups]=result[role], starter=owned.has(saved)?saved:null;
+      const eligible=backups.filter(id=>owned.has(id));
+      if(starter&&used.has(starter)){conflicts.push([role,starter,eligible]);continue;}
+      if(starter)used.add(starter);
+      if(starter!==saved||eligible.length!==backups.length)result[role]=depthSlots(starter,eligible);
+    }
+    // Preserve every unambiguous starter before taking a backup or ranking a replacement.
+    for(const [role,previous,backups] of conflicts){
+      const starter=backups.find(id=>!used.has(id))||
+        rankRole(players??=withStats(roster),role).find(id=>!used.has(id));
+      if(starter)used.add(starter);
+      result[role]=depthSlots(starter,[...backups.filter(id=>id!==starter),previous]);
+    }
   }
   return result;
 }
@@ -96,7 +122,7 @@ export function gameInput(team,at,exhibition=false) {
   const roster=matchRoster(team,at);
   return {id:team.id,name:team.name,abbreviation:team.abbreviation,city:team.city,colors:team.colors,logo:team.logo,
     plan:exhibition?(team.exhibitionPlan || team.plan):team.plan,
-    depth:exhibition?(team.exhibitionDepth || team.depth):team.depth,
+    depth:repairDepth(exhibition?(team.exhibitionDepth||team.depth):team.depth,team.active),
     roster:exhibition?roster.map(c=>({...c,energy:100})):roster};
 }
 const keyed = (set,keys) => set.filter(p=>keys.includes(p.role));
