@@ -1,5 +1,5 @@
 import {RTL_API} from './backend-config.mjs';
-import {VERSION,rarities,positions,groups,attributes,identity,combinedStats,attributeName,copyRating,values} from './catalog.mjs';
+import {VERSION,rarities,positions,groups,attributes,identity,combinedStats,attributeName,copyRating,values} from './catalog.mjs?v=1.0.1';
 import {roles,roleLabels,roleRating,PLAN_GROUPS,DEFAULT_PLAN,counters,available,packages} from './engine.mjs';
 import {leagues,roundName,trainingTerms,upgradeCost,ZONE} from './league.mjs';
 import {emblem,logoNames,portrait} from './art.mjs';
@@ -28,6 +28,8 @@ const teamLabel=t=>t?esc(t.city+' '+t.name):'TBD';
 const cleanName=t=>teamLabel(t);
 const statLabel={passYards:'Passing yards',rushYards:'Rushing yards',receiveYards:'Receiving yards',tackles:'Solo tackles',sacks:'Sacks',interceptions:'Interceptions'};
 const statName=k=>statLabel[k]||attributeName(k);
+const packTitle=p=>p.kind==='welcome'?'Welcome pack':p.kind==='daily'?'Daily recruit':leagues[p.level]+' reward pack';
+const trainingPageSize=8;
 const modes=[['home','Office','home'],['roster','Roster','person'],['league','League','cup'],['exhibition','Play','flag'],['depth','Depth chart','list'],['plan','Game plan','book'],['market','Market','market'],['training','Training','bolt'],['packs','Reward packs','layers'],['scouting','Scouting','eye'],['games','Game center','flag'],['statistics','Statistics','stats'],['history','Trophy room','cup'],['settings','Settings','settings']];
 const icons={
   home:'M3 10 12 3l9 7v10h-6v-6H9v6H3z',person:'M17 8a5 5 0 1 1-10 0 5 5 0 0 1 10 0ZM4 21v-2a8 5 0 0 1 16 0v2Z',
@@ -89,6 +91,8 @@ export async function mountRTL(host,{store,active,go,call:override}){
   let data=null,page='home',selected=null,error='',disposed=false,working=false,info='',flashTimer=null,filter={},marketData=null,marketKey='',clockSkew=0;
   let rosterMode='active',depthMode='official',depthTab='offense',planMode='official',leagueLevel=null,leagueWeek='',leagueTab='standings',reportTab='summary',reportQuarter='all',reportSort='snaps',statistics={};
   let detail=null,clubs=[],catalogVisible=18,pack=null,compare=null,trainingId='',trainingAttribute='stamina',lastAction=null;
+  const trainingFilter={name:'',position:'',group:''};
+  let trainingLimit=trainingPageSize;
   host.classList.add('rtl');
   function status(){
     const el=host.querySelector('.rtl-status');
@@ -139,17 +143,22 @@ export async function mountRTL(host,{store,active,go,call:override}){
     const rival=next?opponents[next.home===team.id?next.away:next.home]:null;
     const legal=team.active.filter(c=>available(c,getNow())).length;
     const waiting=packs.filter(p=>!p.claimed).length, busy=team.trainingIds?.length||0;
+    const welcome=packs.find(p=>p.kind==='welcome'&&!p.claimed);
+    const notice=team.preferences?.notifications!==false&&waiting?panel(welcome?
+      tile('Your welcome pack is ready','Five new players to help shape your lineup.',btn('Open pack','open-pack',welcome.id,'primary')):
+      tile('Your league rewards are ready','',btn('Open reward packs','nav','packs','primary')),'rtl-notify'):'';
     return hero(esc(leagues[team.level])+(season?' · Season '+data.seasonNumber+' · '+esc(season):''),esc(team.name),esc(team.city)+' · Franchise office',true)+
       `<div class="rtl-kpis">${kpi(team.ratings.overall,'Team OVR')}${kpi(record,'Season record')}${kpi(standing?'#'+standing.seed:'—','League seed')}${kpi(money(team.balance),'Balance')}</div>`+
+      notice+
       `<div class="rtl-grid">${panel(head('Next kickoff',next?date(next.scheduled):'Season matchmaking')+
       (next?matchup(team,rival)+`<div class="rtl-row rtl-between"><span class="rtl-kicker">${countdown(next.scheduled)}</span>${btn('Scout opponent','scout',next.home===team.id?next.away:next.home)}</div>`:
         `<p class="rtl-muted">New franchises enter the next complete weekly season. Set your lineup and play an exhibition now.</p>`))+
       panel(head('Franchise operations')+
         tile('Roster readiness',`${legal} of ${team.active.length} active players available`,btn('Lineup','nav','depth'))+
         tile('Training facility',`${busy} of ${team.facility} slots occupied`,btn('Training','nav','training'))+
-        tile('Weekly rewards',waiting?`${waiting} pack${waiting===1?'':'s'} ready`:'No unopened packs',btn('Packs','nav','packs'))+
+        tile('Reward packs',waiting?`${waiting} pack${waiting===1?'':'s'} ready`:'No unopened packs',btn('Packs','nav','packs'))+
+        dailyRecruitRow()+
         tile('Daily exhibitions',`${3-exhibition} paid games remaining`,btn('Play','nav','exhibition','primary')))} </div>`+
-      (team.preferences?.notifications!==false&&waiting?`<div class="rtl-panel rtl-notify"><strong>Your weekly player rewards are ready.</strong>${btn('Open reward packs','nav','packs','primary')}</div>`:'')+
       panel(head('Recent results','',btn('Game center','nav','games'))+(recent.length?recent.slice(0,5).map(f=>resultRow(f,opponents,team.id)).join(''):'<p class="rtl-muted">Official results appear after kickoff.</p>'));
   }
   function roster(){
@@ -190,17 +199,47 @@ export async function mountRTL(host,{store,active,go,call:override}){
       ${Object.entries(PLAN_GROUPS).map(([group,options],i)=>`<details ${i===0?'open':''}><summary>${group}</summary><div class="rtl-grid">${Object.entries(options).map(([k,title])=>`<label>${title}<span class="rtl-range-row"><input type="range" min="0" max="100" name="${k}" value="${config[k]}"><output>${config[k]}</output></span></label>`).join('')}</div></details>`).join('')}
       ${field('Preset name (optional)',input('preset','text','','maxlength="22" placeholder="Friday night game plan"'))}<div>${submit('Save game plan')}</div></form>`);
   }
+  function trainingRole(copy){
+    if(!copy.active)return 'Reserve';
+    return Object.values(data.team.depth).some(ids=>ids[0]===copy.id)?'Starter':'Bench';
+  }
+  function trainingResults(){
+    const name=trainingFilter.name.trim().toLowerCase(),{position,group}=trainingFilter;
+    const matching=allOwned().filter(copy=>{
+      const player=identity(copy.player);
+      return !copy.training&&!copy.listing&&(!name||player.name.toLowerCase().includes(name))&&
+        (!position||player.position===position)&&(!group||trainingRole(copy)===group);
+    }).map(copy=>({copy,ovr:copyRating(copy)})).sort((a,b)=>b.ovr-a.ovr||identity(a.copy.player).name.localeCompare(identity(b.copy.player).name));
+    const reserveMore=data.reserveNext&&(!group||group==='Reserve');
+    return (matching.length?`<p class="rtl-muted rtl-training-count" role="status">${matching.length} eligible ${matching.length===1?'player':'players'}</p>
+      <div class="rtl-training-list">${matching.slice(0,trainingLimit).map(({copy,ovr})=>{
+        const player=identity(copy.player),role=trainingRole(copy);
+        return `<button type="button" class="rtl-training-choice" data-action="pick-trainee" data-value="${esc(copy.id)}"><span class="rtl-training-ovr"><b>${ovr}</b><small>OVR</small></span>
+          <span class="rtl-training-label"><strong>${esc(player.name)}</strong><small>${player.position} · ${role}</small></span><span class="rtl-training-arrow" aria-hidden="true">›</span></button>`;
+      }).join('')}</div>`:'<p class="rtl-muted" role="status">No eligible players match. Try another name or filter.</p>')+
+      `<div class="rtl-row">${matching.length>trainingLimit?btn('Show more players','training-more'):''}${reserveMore?btn('Load more reserves','reserve-next'):''}</div>`;
+  }
   function training(){
-    const t=data.team, owned=allOwned(), c=own(trainingId), rating=c?combinedStats(c)[trainingAttribute]:null, terms=rating===null?null:trainingTerms(rating);
-    const trainings=owned.filter(p=>p.training), upcoming=terms?data.upcoming.filter(f=>f.scheduled<=getNow()+terms.hours*3600000):[];
-    const starter=c&&Object.values(t.depth).some(ids=>ids[0]===c.id);
+    const t=data.team, copy=own(trainingId), c=copy&&!copy.training&&!copy.listing?copy:null;
+    const trainings=[...new Map([...allOwned(),...(data.extraTraining||[])].filter(p=>p.training).map(p=>[p.id,p])).values()];
+    const rating=c?combinedStats(c)[trainingAttribute]:null, terms=rating===null?null:trainingTerms(rating);
+    const upcoming=c?.active&&terms?data.upcoming.filter(f=>f.scheduled<=getNow()+terms.hours*3600000):[];
+    const full=(t.trainingIds?.length||0)>=t.facility;
+    const picker=()=>panel(head('Choose a player')+
+      `<div class="rtl-training-filters">${field('Search players',input('training-name','search',trainingFilter.name,'placeholder="Player name" autocomplete="off"'))}
+      ${field('Position',select('training-position',[['','All positions'],...positions,'UTIL'],trainingFilter.position))}
+      ${field('Roster role',select('training-group',[['','All players'],'Starter','Bench','Reserve'],trainingFilter.group))}</div>
+      <div class="rtl-stack" data-training-results>${trainingResults()}</div>`);
+    const selected=c?panel(`<div class="rtl-row rtl-between"><div tabindex="-1" data-training-focus><h3>${esc(identity(c.player).name)}</h3>
+      <p class="rtl-muted">${copyRating(c)} OVR · ${identity(c.player).position} · ${trainingRole(c)}</p></div>${btn('Change player','clear-trainee')}</div>
+      <form data-form="train" class="rtl-form">${field('Attribute',select('train-attribute',attributes.map(a=>[a,attributeName(a)]),trainingAttribute))}
+      <p>${rating}${terms?' → '+(rating+1)+' · '+money(terms.cost)+' · '+terms.hours+' hours':' · Maximum rating'}</p>
+      ${terms?`<p class="rtl-muted">Estimated completion ${date(getNow()+terms.hours*3600000)}. ${trainingRole(c)==='Starter'?'This player is a listed starter. ':''}${!c.active?'This player is in reserve.':upcoming.length?upcoming.length+' scheduled game(s) may be missed.':'No currently scheduled games within the session.'}</p>`:''}
+      <div>${terms?`<button class="rtl-b primary" type="submit" ${full?'disabled':''}>${full?'All training slots occupied':'Start training'}</button>`:''}</div></form>`):picker();
     return head('Training facility',`${t.trainingIds?.length||0} of ${t.facility} slots in use. Training continues while you are away.`)+
-      panel('<h3>Active sessions</h3>'+(trainings.length?trainings.map(p=>tile(esc(identity(p.player).name),attributeName(p.training.attribute)+' · '+date(p.training.end),countdown(p.training.end))).join(''):'<p class="rtl-muted">All training slots are available.</p>'))+
-      panel(`<form data-form="train" class="rtl-form">${field('Player',select('train-player',[['','Choose a player'],...owned.filter(p=>!p.training&&!p.listing).map(p=>[p.id,identity(p.player).name+' · '+identity(p.player).position+(p.active?'':' · Reserve')])],trainingId))}
-      ${field('Attribute',select('train-attribute',attributes.map(a=>[a,attributeName(a)]),trainingAttribute))}
-      ${rating!==null?`<p>${rating}${terms?' → '+(rating+1)+' · '+money(terms.cost)+' · '+terms.hours+' hours':' · Maximum rating'}</p>`:''}
-      ${terms?`<p class="rtl-muted">Estimated completion ${date(getNow()+terms.hours*3600000)}. ${starter?'This player is a listed starter. ':''}${upcoming.length?upcoming.length+' scheduled game(s) may be missed.':'No currently scheduled games within the session.'}</p>`:''}
-      <div>${terms?submit('Start training'):''}</div></form>`)+
+      selected+
+      panel('<h3>Active sessions</h3>'+(trainings.length?trainings.map(p=>tile(esc(identity(p.player).name),
+        identity(p.player).position+' · '+copyRating(p)+' OVR · '+trainingRole(p)+' · '+attributeName(p.training.attribute),countdown(p.training.end))).join(''):'<p class="rtl-muted">All training slots are available.</p>'))+
       panel(head('Facility upgrade',upgradeCost(t.facility)?'Add one simultaneous training slot.':'Your facility has all six slots.',upgradeCost(t.facility)?btn('Upgrade · '+money(upgradeCost(t.facility)),'upgrade','','primary'):''));
   }
   function player(){
@@ -286,13 +325,24 @@ export async function mountRTL(host,{store,active,go,call:override}){
         }).join(''):'<p class="rtl-muted">Production appears after the next official game.</p>'))+
       panel(head('Recent results')+(x.fixtures.length?x.fixtures.map(f=>resultRow(f,{...names(),...Object.fromEntries((x.opponents||[]).map(t=>[t.id,t]))},t.id)).join(''):'<p class="rtl-muted">No completed official games.</p>'));
   }
+  const todaysRecruit=()=>getNow()<data.dailyRecruit?.resetsAt?data.dailyRecruit.pack:null;
+  function dailyRecruitRow(){
+    if(!data.dailyRecruit)return '';
+    const claimed=todaysRecruit();
+    return `<div ${claimed?`data-recruit-reset="${data.dailyRecruit.resetsAt}"`:''}>${
+      tile('Daily recruit',claimed?'Claimed today · Resets at midnight Central':'One free player each day',
+        claimed?btn('View recruit','view-daily'):btn('Claim player','claim-daily','','primary'))}</div>`;
+  }
   function packs(){
     if(pack){
       const seen=new Map(pack.revealed.map(c=>[c.index,c])),t=data.team;
-      return head(leagues[pack.level]+' reward pack','Week of '+esc(pack.season)+' · Finish #'+pack.place,btn('All packs','pack-back'))+
-        `<div class="rtl-row">${!pack.claimed?btn('Reveal all','reveal','all','primary'):''}<span class="rtl-muted">${seen.size}/${pack.size} cards revealed</span></div>
+      const welcome=pack.kind==='welcome', daily=pack.kind==='daily';
+      const description=welcome?'One Uncommon and four Common players. Revealed players join your reserves.':
+        daily?'Claimed '+esc(pack.day)+' · Added to your reserves':'Week of '+esc(pack.season)+' · Finish #'+pack.place;
+      return head(packTitle(pack),description,btn('All packs','pack-back'))+
+        `<div class="rtl-row">${!pack.claimed?btn('Reveal all','reveal','all','primary'):''}${daily?'':`<span class="rtl-muted">${seen.size}/${pack.size} cards revealed</span>`}</div>
         <div class="rtl-card-grid">${Array.from({length:pack.size},(_,i)=>{
-          if(!seen.has(i))return `<button type="button" class="rtl-pack cardback" data-level="${pack.level}" data-action="reveal" data-value="${i}">${emblem(8)}<strong>Reveal card</strong><small>Card ${i+1}</small></button>`;
+          if(!seen.has(i))return `<button type="button" class="rtl-pack cardback" data-level="${pack.level}" data-kind="${welcome?'welcome':'league'}" data-action="reveal" data-value="${i}">${emblem(8)}<strong>Reveal card</strong><small>Card ${i+1}</small></button>`;
           const c=seen.get(i), pos=identity(c.player).position;
           const same=t.active.filter(p=>identity(p.player).position===pos);
           const fit=same.length?Math.max(...same.map(p=>copyRating(p))):null;
@@ -300,8 +350,13 @@ export async function mountRTL(host,{store,active,go,call:override}){
           return `<div class="rtl-reveal">${card({...c,skills:{}},t.colors,'player',note)}</div>`;
         }).join('')}</div>`;
     }
-    return head('Reward packs','Weekly placement earns player cards. Pack quality follows the league you competed in.')+
-      (data.packs.length?`<div class="rtl-card-grid">${data.packs.map(p=>`<button type="button" class="rtl-pack" data-level="${p.level}" data-action="open-pack" data-value="${esc(p.id)}">${emblem(8)}<strong>${leagues[p.level]}</strong><small>${p.size} players · ${p.claimed?'Opened':'Finish #'+p.place}</small><span>${esc(p.season)}</span></button>`).join('')}</div>`:empty('No packs yet','Your first pack is earned when the league finishes a season.'));
+    const ordered=[...data.packs].sort((a,b)=>Number(a.claimed)-Number(b.claimed)||Number(b.kind==='welcome')-Number(a.kind==='welcome'));
+    return head('Reward packs','Recruit from your welcome pack, daily claim, and weekly league rewards.')+
+      (data.dailyRecruit?panel(dailyRecruitRow()):'')+
+      (ordered.length?`<div class="rtl-card-grid">${ordered.map(p=>{
+        const welcome=p.kind==='welcome';
+        return `<button type="button" class="rtl-pack" data-level="${p.level}" data-kind="${welcome?'welcome':'league'}" data-action="open-pack" data-value="${esc(p.id)}">${emblem(8)}<strong>${packTitle(p)}</strong><small>${p.size} players · ${p.claimed?'Opened':welcome?'Ready to open':'Finish #'+p.place}</small><span>${welcome?'Franchise recruiting':esc(p.season)}</span></button>`;
+      }).join('')}</div>`:empty('No packs yet','New league rewards arrive when your season finishes.'));
   }
   function exhibition(){
     const x=detail,t=data.team, others=clubs.filter(c=>!c.npc&&c.id!==t.id);
@@ -372,7 +427,7 @@ export async function mountRTL(host,{store,active,go,call:override}){
         (guest?`<button type="button" class="rtl-b primary" data-action="sign-in">Return to sign in</button>`:error?btn('Try again','reload','','primary'):'')+btn('The Rec Club','hub'));
     }else if(!data.team){
       html=hero('The Rec Club','Road to<br>the League','Build your team. Earn your place.')+
-        panel(head('Found your franchise','Start in High School with a 53-player roster, recommended depth chart and $1,000.')+teamForm(null,'create'));
+        panel(head('Found your franchise','Start in High School with a 53-player roster, a five-player welcome pack, and $1,000.')+teamForm(null,'create'));
     }else{
       const content={home:office,roster,depth,plan,training,player,market,league,scouting,packs,exhibition,games,report,statistics:statisticsPage,history,
         settings:()=>head('Franchise settings','Road to the League · Version '+VERSION)+panel(teamForm(data.team,'settings'))+btn('Return to The Rec Club','hub'),
@@ -388,6 +443,8 @@ export async function mountRTL(host,{store,active,go,call:override}){
   }
   function tickers(){
     host.querySelectorAll('[data-countdown]').forEach(n=>n.textContent=countdownText(Number(n.dataset.countdown),getNow()));
+    const recruit=host.querySelector('[data-recruit-reset]');
+    if(!working&&recruit&&getNow()>=Number(recruit.dataset.recruitReset))render();
   }
   async function navigation(next,value){
     const old=page;
@@ -428,6 +485,11 @@ export async function mountRTL(host,{store,active,go,call:override}){
     if(label)tell(label);
     return response;
   }
+  function showPack(value){
+    if(!value)return;
+    goPage('packs');pack=value;
+    window.scrollTo(0,0);
+  }
   const actionHandlers={
     hub:()=>go('hub'),
     'sign-in':async()=>{await store.logout();go('auth');},
@@ -449,6 +511,15 @@ export async function mountRTL(host,{store,active,go,call:override}){
       if(window.confirm('Upgrade the training facility for '+money(upgradeCost(data.team.facility))+'?'))await mutation('upgrade',{},'Training facility upgraded.');
     },
     'select-train':async v=>{trainingId=v;await navigation('training');},
+    'pick-trainee':async id=>{
+      trainingId=id;
+      requestAnimationFrame(()=>host.querySelector('[data-training-focus]')?.focus());
+    },
+    'clear-trainee':async()=>{
+      trainingId='';
+      requestAnimationFrame(()=>host.querySelector('[name="training-name"]')?.focus());
+    },
+    'training-more':async()=>{trainingLimit+=trainingPageSize;},
     'move-reserve':async v=>{await mutation('reserve',{id:v},'Player moved to reserve.');detail=await call('profile',{id:v});},
     activate:async v=>{await mutation('activate',{id:v},'Player activated.');detail=await call('profile',{id:v});},
     sell:async v=>{
@@ -473,7 +544,10 @@ export async function mountRTL(host,{store,active,go,call:override}){
     },
     'league-tab':async v=>{leagueTab=v;},
     'report-tab':async v=>{reportTab=v;},'report-quarter':async v=>{reportQuarter=v;},
-    'open-pack':async v=>{pack=data.packs.find(p=>p.id===v);}, 'pack-back':async()=>{pack=null;},
+    'open-pack':async v=>showPack(data.packs.find(p=>p.id===v)),
+    'pack-back':async()=>{pack=null;},
+    'claim-daily':async()=>showPack(await mutation('dailyRecruit',{},'Daily recruit added to reserves.')),
+    'view-daily':async()=>showPack(todaysRecruit()),
     reveal:async v=>{pack=await mutation('reveal',{id:pack.id,...(v==='all'?{all:true}:{index:Number(v)})},'');},
     exhibit:async v=>playExhibition(v),
     accept:async v=>playExhibition('accept',v),
@@ -513,7 +587,7 @@ export async function mountRTL(host,{store,active,go,call:override}){
       await mutation('depth',{depth,exhibition},'Depth chart saved.');
     },
     train:async f=>{
-      await mutation('train',{id:f['train-player'],attribute:f['train-attribute']},'Training started.');
+      await mutation('train',{id:trainingId,attribute:f['train-attribute']},'Training started.');
       trainingId='';
     },
     swap:async f=>{
@@ -544,13 +618,26 @@ export async function mountRTL(host,{store,active,go,call:override}){
     operation(form.querySelector('[type=submit]'),()=>handler(Object.fromEntries(new FormData(form))));
   }
   function changed(e){
-    if(['train-player','train-attribute'].includes(e.target.name)){
-      if(e.target.name==='train-player')trainingId=e.target.value;
-      else trainingAttribute=e.target.value;
+    const {name,value}=e.target;
+    if(name==='training-position'||name==='training-group'){
+      trainingFilter[name==='training-position'?'position':'group']=value;
+      refreshTrainingResults();
+    }else if(name==='train-attribute'){
+      trainingAttribute=value;
       render();
+      host.querySelector('[name="train-attribute"]')?.focus({preventScroll:true});
     }
   }
+  function refreshTrainingResults(){
+    trainingLimit=trainingPageSize;
+    const results=host.querySelector('[data-training-results]');
+    if(results)results.innerHTML=trainingResults();
+  }
   function edited(e){
+    if(e.target.name==='training-name'){
+      trainingFilter.name=e.target.value;
+      refreshTrainingResults();
+    }
     if(e.target.type==='range')e.target.nextElementSibling.value=e.target.value;
     if(['primary','secondary'].includes(e.target.name)){
       const form=e.target.form, colors=[form.elements.primary.value,form.elements.secondary.value];

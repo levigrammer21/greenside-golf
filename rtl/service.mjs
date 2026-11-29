@@ -15,6 +15,8 @@ const FRANCHISE_PAGE=150;
 const teamPath=id=>'franchises/'+id;
 const reservePath=id=>'players/'+id;
 const schedulePath=id=>'fixtures/'+id;
+const recruitingGroups=[['QB','RB','WR','TE'],['OT','OG','C'],['DE','DT','LB'],['CB','FS','SS']];
+const packView=({cards,...pack})=>({...pack,size:cards.length});
 const publicTeam=({id,name,city,logo,npc,level,colors,abbreviation,ratings,coach,management})=>({id,name,city,logo,npc,level,colors,abbreviation,ratings,...(npc?{coach,management}:{})});
 const money=(n,m=1)=>Number.isSafeInteger(n)&&n>=m&&n<=1000000;
 const idValid=id=>typeof id==='string'&&/^[A-Za-z0-9_:-]{1,200}$/.test(id);
@@ -49,6 +51,9 @@ function transactionEntry(tx,team,delta,kind,key,at,detail=''){
   tx.set('ledger/'+id,{id,owner:team.id,at,delta,kind,detail,balance:team.balance});
 }
 function playerView(p){return {...p,...(p.training&&p.training.end<=Date.now()?{ready:true}:{})};}
+function awardReserve(tx,team,id,player,at,source){
+  tx.set(reservePath(id),{id,player,owner:team.id,active:false,skills:{},trained:0,training:null,acquiredAt:at,source});
+}
 function addStats(dest,source) {
   const results={...dest};
   for(const [key,n] of Object.entries(source||{}))results[key]=key==='longestFG'?Math.max(results[key]||0,n):(results[key]||0)+n;
@@ -76,9 +81,37 @@ export class LeagueService {
     requireGame(team,'Franchise not found.','not-found');
     return publicTeam(team);
   }
+  grantWelcomePack(tx,team){
+    const id=idFor(team.id,'welcome'),rng=random(this.seed('recruiting:'+id));
+    const owned=new Set(team.active.map(c=>c.player));
+    const drafted=new Set();
+    const select=(tier,eligible,min)=>{
+      let player;
+      do{player=identity(fromTier(rng,tier));}
+      while(!eligible.includes(player.position)||drafted.has(player.position)||owned.has(player.id)||player.overall<min);
+      drafted.add(player.position);
+      return player.id;
+    };
+    const featured=select(1,recruitingGroups.flat(),65);
+    const cards=[...recruitingGroups.map(positions=>select(0,positions,54)),featured];
+    team.welcomePackId=id;
+    tx.set('packs/'+id,{id,owner:team.id,kind:'welcome',level:0,season:weekKey(team.joinedAt),size:cards.length,cards,revealed:[],claimed:false});
+  }
+  async welcomePackFor(team){
+    if(team.npc||team.welcomePackId)return team;
+    return this.repo.transaction(async tx=>{
+      const current=await tx.get(teamPath(team.id));
+      if(!current.welcomePackId){
+        this.grantWelcomePack(tx,current);
+        tx.set(teamPath(team.id),current);
+      }
+      return current;
+    });
+  }
   async overview(id){
-    const team=await this.team(id);
-    if(!team)return {team:null};
+    const saved=await this.team(id);
+    if(!saved)return {team:null};
+    const team=await this.welcomePackFor(saved), at=this.now(), day=centralDay(at);
     const [stand,upcoming,recent,packs,reserve,exhibition]=await Promise.all([
       this.repo.get('control/season'),
       this.repo.query('fixtures',[['participants','array-contains',id],['status','==','scheduled']],[['scheduled','asc']],10),
@@ -90,11 +123,20 @@ export class LeagueService {
     const season=stand?.week||null;
     const row=season?await this.repo.get('standings/'+season+'_'+team.level):null;
     const ids=new Set([...upcoming,...recent].flatMap(f=>f.participants));
-    const opponents=(await Promise.all([...ids].map(id=>this.team(id)))).filter(Boolean).map(publicTeam);
-    return {team,season,seasonNumber:stand?.number||0,opponents,standing:row?.rows.find(r=>r.id===id)||null,upcoming,recent,reserve:reserve.map(playerView),
+    const loaded=new Set([...team.active,...reserve].map(copy=>copy.id));
+    const unlistedTraining=(team.trainingIds||[]).filter(id=>!loaded.has(id));
+    const [opponents,extraTraining,welcome]=await Promise.all([
+      Promise.all([...ids].map(opponent=>this.team(opponent))),
+      Promise.all(unlistedTraining.map(id=>this.repo.get(reservePath(id)))),
+      team.welcomePackId&&!packs.some(p=>p.id===team.welcomePackId)?this.repo.get('packs/'+team.welcomePackId):null
+    ]);
+    if(welcome)packs.push(welcome);
+    return {team,season,seasonNumber:stand?.number||0,standing:row?.rows.find(r=>r.id===id)||null,upcoming,recent,reserve:reserve.map(playerView),
       reserveNext:reserve.length===RESERVED_LIMIT?reserve.at(-1).id:null,
-      packs:packs.map(({cards,...p})=>p),
-      exhibition:exhibition?.day===centralDay(this.now())?exhibition.used:0,serverTime:this.now()};
+      packs:packs.map(packView), extraTraining:extraTraining.filter(copy=>copy?.owner===id&&copy.training).map(playerView),
+      dailyRecruit:{pack:team.dailyRecruit?.day===day?team.dailyRecruit:null,resetsAt:centralTime(dayOffset(day,1),0)},
+      exhibition:exhibition?.day===day?exhibition.used:0,serverTime:at,
+      opponents:opponents.filter(Boolean).map(publicTeam)};
   }
   async roster(id,after=null){
     requireGame(!after||idValid(after),'Invalid reserve page.');
@@ -133,6 +175,7 @@ export class LeagueService {
       if(mode==='create'){
         requireGame(!team,'Your account already manages a franchise.');
         team=makeFranchise(uid,cleanProfile(p),at);
+        this.grantWelcomePack(tx,team);
         tx.set(teamPath(uid),team);
         tx.set(receipt,{id:idFor(uid,nonce),at,result:{id:uid}});
         transactionEntry(tx,{...team,balance:0},1000,'Franchise grant','founding',at);
@@ -223,6 +266,20 @@ export class LeagueService {
         }
       } else if(mode==='buy'){
         await this.buyTx(tx,team,p.id,at,nonce);
+      } else if(mode==='dailyRecruit'){
+        const day=centralDay(at), latest=team.dailyRecruit;
+        if(latest?.day===day)return latest;
+        requireGame(!latest||latest.day<day,'The recruiting day changed. Refresh to claim today’s player.');
+        const id=idFor(uid,'recruit_'+day), copyId=id+'_0', rng=random(this.seed('recruiting:'+id));
+        const player=fromTier(rng,Number(rng()<.05));
+        const duplicate=team.active.some(c=>c.player===player)||
+          (await tx.query('players',[['owner','==',uid],['player','==',player]],[],1)).length>0;
+        const result={id,kind:'daily',day,level:0,size:1,revealed:[{index:0,player,id:copyId,duplicate}],claimed:true};
+        team.dailyRecruit=result;
+        awardReserve(tx,team,copyId,player,at,'Daily recruit');
+        tx.set(teamPath(uid),team);
+        tx.set(receipt,{id:idFor(uid,nonce),at,result});
+        return result;
       } else if(mode==='reveal'){
         const id=p.id;
         requireGame(idValid(id),'Invalid pack.','invalid-argument');
@@ -236,14 +293,14 @@ export class LeagueService {
           if(pack.revealed.some(c=>c.index===i))continue;
           const player=pack.cards[i];
           const prior=seen.has(player)||(await tx.query('players',[['owner','==',uid],['player','==',player]],[],1)).length>0;
-          const copy={id:pack.id+'_'+i,player,owner:uid,active:false,skills:{},trained:0,training:null,acquiredAt:at,source:'Season '+pack.season+' reward'};
-          pack.revealed.push({index:i,player,id:copy.id,duplicate:prior});
-          tx.set(reservePath(copy.id),copy);
+          const copyId=pack.id+'_'+i;
+          pack.revealed.push({index:i,player,id:copyId,duplicate:prior});
+          awardReserve(tx,team,copyId,player,at,pack.kind==='welcome'?'Welcome pack':'Season '+pack.season+' reward');
           seen.add(player);
         }
         pack.claimed=pack.revealed.length===pack.cards.length;
         tx.set('packs/'+pack.id,pack);
-        const result={id:pack.id,level:pack.level,place:pack.place,season:pack.season,size:pack.cards.length,revealed:pack.revealed,claimed:pack.claimed};
+        const result=packView(pack);
         tx.set(receipt,{id:idFor(uid,nonce),at,result});
         return result;
       } else requireGame(false,'Unknown action.','invalid-argument');
