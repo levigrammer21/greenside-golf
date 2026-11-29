@@ -47,7 +47,9 @@ The 52-season offline run exercised the actual scheduling, rewards, league movem
 | 39 | 70.97 | 59–83 | 60.18 | 8 | 61–66 |
 | 52 | 71.00 | 59–83 | 61.00 | 6 | 61–68 |
 
-Human agents in this run promoted earned reserve players, trained selectively and sold surplus copies. They did not actively recruit through the market. They fell short of the handoff’s illustrative progression curve, so these results do not validate the 85 OVR target for a one-year active manager. Three models finished in Division III and one remained in High School. Across the modeled year, their official win rates ranged from 43.6% to 50.0%. NPC players stayed available for more than 99% of modeled roster slots in the final sample.
+The four baseline human agents promoted earned reserve players, trained selectively and sold surplus copies. Three finished in Division III and one in High School. Their official win rates ranged from 43.6% to 50.0%.
+
+A second 52-season run let one manager play two paid exhibitions per week and spend its earnings on up to two market upgrades per week. It reached 61 OVR at week 4, 71 at week 8, 79 at week 26 and 86 at week 52, finishing in Pro with a 163–126 lifetime record. This shows a route to the illustrative year-one target with targeted market recruiting. It also indicates that early roster growth can outpace the suggested curve when many quality NPC listings are available. The second run produced 11,748 official games and 448 sales averaging $1,376.56, with eight beginner High School NPCs after week 52.
 
 NPC balances grew from about $0.91M across 76 teams to $17.18M across 94 teams. This measures the cash source from match earnings under the model. The model cannot estimate live asking-price inflation with organic human trading. No extra NPC currency was issued for promotions. NPCs pay for training, purchases and replacements. NPC training and roster turnover preserve a range of different-strength teams instead of changing ratings before games.
 

@@ -35,6 +35,7 @@ npm ci --prefix rtl
 node --test verify.mjs garden-check.mjs rtl/tests/functional.test.mjs
 node rtl/tests/balance.mjs 10000
 node rtl/tests/ecosystem.mjs 52
+node rtl/tests/ecosystem.mjs 52 --market
 npx --yes firebase-tools@15.37.0 emulators:exec --only firestore,auth --project demo-rtl 'node rtl/tests/emulator.mjs'
 ```
 

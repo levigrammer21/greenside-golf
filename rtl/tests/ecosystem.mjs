@@ -6,6 +6,7 @@ import {centralTime,dayOffset,leagues,weekSlots} from '../league.mjs';
 import {MemoryRepository} from '../repository.mjs';
 import {LeagueService} from '../service.mjs';
 const weeks=Number(process.argv[2]||52);
+const marketModel=process.argv.includes('--market');
 const repo=new MemoryRepository(),clock={now:centralTime('2026-11-29',13)};
 const api=new LeagueService(repo,{salt:'accelerated-ecosystem-eval-v1-immutable',now:()=>clock.now});
 const profile={name:'Test Franchise',city:'Stroud',abbreviation:'STF',logo:3,colors:['#254a60','#d7f878']};
@@ -28,6 +29,24 @@ async function improve(id,index,week){
   if(pack){
     for(const p of pack.cards)cards[identity(p).tier]++;
     await api.manage(id,'reveal',{id:pack.id,all:true},week+'-reveal-'+id);
+  }
+  if(marketModel&&index===1){
+    for(let paid=0;paid<2;paid++)await api.exhibition(id,{mode:'paid',nonce:week+'-paid-'+paid});
+    for(let round=0;round<2;round++){
+      const live=await api.team(id);
+      const all=(await api.markets({sort:'rating'})).rows;
+      const ranked=all.map(l=>{
+        const same=live.active.filter(p=>identity(p.player).position===l.position&&!p.training);
+        const weakest=same.sort((a,b)=>copyRating(a)-copyRating(b))[0];
+        const gain=weakest?l.rating-copyRating(weakest):0;
+        return {l,weakest,gain,value:gain/Math.max(300,l.price)};
+      }).filter(({l,gain})=>gain>=6&&l.seller!==id&&l.price<Math.max(0,live.balance-250)&&!live.active.some(p=>p.player===l.player));
+      ranked.sort((a,b)=>b.value-a.value);
+      const next=ranked[0];
+      if(!next)break;
+      await api.manage(id,'buy',{id:next.l.id},week+'-humanbuy-'+round);
+      await api.manage(id,'activate',{id:next.l.copy,swap:next.weakest.id},week+'-humanactivate-'+round);
+    }
   }
   const visitors=(await api.roster(id)).rows;
   const available=visitors.filter(c=>!c.listing&&!c.training);
