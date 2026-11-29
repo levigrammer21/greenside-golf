@@ -3,6 +3,7 @@ import {attributes, identity, combinedStats, copyRating, values, random, fromTie
 import {available, DEFAULT_PLAN, roles, roleLabels, starterConflict, recommended, repairDepth, roleRating, unitRatings, gameInput, simulateGame} from './engine.mjs';
 import {centralDay, centralTime, dayOffset, weekKey, weekSlots, leagues, regularSchedule, standings, nextBracket, placements,
   npcTeam, makeFranchise, trainingTerms, duration, upgradeCost, rewardPack, npcPlan, payouts} from './league.mjs';
+import {gameStakes,kickoffAbsences,matchupNotes} from './gameday.mjs';
 
 export class GameError extends Error {
   constructor(code,message){super(message);this.code=code;}
@@ -15,6 +16,7 @@ const FRANCHISE_PAGE=150;
 const teamPath=id=>'franchises/'+id;
 const reservePath=id=>'players/'+id;
 const schedulePath=id=>'fixtures/'+id;
+const rivalPath=(team,opponent)=>'rivalries/'+idFor(team,opponent);
 const recruitingGroups=[['QB','RB','WR','TE'],['OT','OG','C'],['DE','DT','LB'],['CB','FS','SS']];
 const packView=({cards,...pack})=>({...pack,size:cards.length});
 const publicTeam=({id,name,city,logo,npc,level,colors,abbreviation,ratings,coach,management})=>({id,name,city,logo,npc,level,colors,abbreviation,ratings,...(npc?{coach,management}:{})});
@@ -30,6 +32,8 @@ const cleanPlan=p=>Object.fromEntries(Object.keys(DEFAULT_PLAN).map(k=>{
   requireGame(Number.isInteger(p?.[k])&&p[k]>=0&&p[k]<=100,'A coaching preference is out of range.','invalid-argument');
   return [k,p[k]];
 }));
+const starterMap=chart=>Object.fromEntries(Object.entries(chart).map(([role,[starter]])=>[role,starter]));
+const roleConflictMessage=(role,other)=>(roleLabels[role]||role)+' and '+(roleLabels[other]||other)+' can share the field. Choose a different starter for one of those roles.';
 function cleanDepth(t,depth) {
   requireGame(depth&&typeof depth==='object'&&!Array.isArray(depth),'Choose a valid depth chart.','invalid-argument');
   const owned=new Set(t.active.map(c=>c.id));
@@ -38,12 +42,19 @@ function cleanDepth(t,depth) {
     requireGame(Array.isArray(ids)&&ids.length<=9&&new Set(ids).size===ids.length&&ids.every((id,i)=>owned.has(id)||(i===0&&id===null)),'A depth-chart player is unavailable.');
     return [role,ids];
   }));
-  const starters=Object.fromEntries(Object.entries(chart).map(([role,[starter]])=>[role,starter]));
+  const starters=starterMap(chart);
   for(const [role,starter] of Object.entries(starters)){
     const other=starterConflict(starters,role,starter);
-    if(other)throw new GameError('failed-precondition',(roleLabels[role]||role)+' and '+(roleLabels[other]||other)+' can share the field. Choose a different starter for one of those roles.');
+    if(other)throw new GameError('failed-precondition',roleConflictMessage(role,other));
   }
   return chart;
+}
+function assignStarter(team,copy,role){
+  requireGame(Object.hasOwn(roles,role),'Choose a valid role.','invalid-argument');
+  requireGame(!copy.training,'Finish training before assigning this player.');
+  const chart=team.depth, other=starterConflict(starterMap(chart),role,copy.id);
+  requireGame(!other,other?roleConflictMessage(role,other):'');
+  chart[role]=[copy.id,...(chart[role]||[]).filter(id=>id&&id!==copy.id)].slice(0,9);
 }
 function replaceActive(team,copy) {
   team.active=team.active.map(p=>p.id===copy.id?copy:p);
@@ -132,15 +143,31 @@ export class LeagueService {
     const ids=new Set([...upcoming,...recent].flatMap(f=>f.participants));
     const loaded=new Set([...team.active,...reserve].map(copy=>copy.id));
     const unlistedTraining=(team.trainingIds||[]).filter(id=>!loaded.has(id));
-    const [opponents,extraTraining,welcome]=await Promise.all([
+    const next=upcoming[0], rivalId=next?.participants.find(opponent=>opponent!==id);
+    const [opponents,extraTraining,welcome,rivalry,launch]=await Promise.all([
       Promise.all([...ids].map(opponent=>this.team(opponent))),
       Promise.all(unlistedTraining.map(id=>this.repo.get(reservePath(id)))),
-      team.welcomePackId&&!packs.some(p=>p.id===team.welcomePackId)?this.repo.get('packs/'+team.welcomePackId):null
+      team.welcomePackId&&!packs.some(p=>p.id===team.welcomePackId)?this.repo.get('packs/'+team.welcomePackId):null,
+      rivalId?this.repo.get(rivalPath(id,rivalId)):null,
+      !next&&!season?this.repo.get('control/launch'):null
     ]);
     if(welcome)packs.push(welcome);
     const lineup={...team,depth:repairDepth(team.depth,team.active)};
     if(team.exhibitionDepth)lineup.exhibitionDepth=repairDepth(team.exhibitionDepth,team.active);
-    return {team:lineup,season,seasonNumber:stand?.number||0,standing:row?.rows.find(r=>r.id===id)||null,upcoming,recent,reserve:reserve.map(playerView),
+    const standing=row?.rows.find(r=>r.id===id)||null;
+    const rival=opponents.find(opponent=>opponent?.id===rivalId);
+    const nextWeek=season?dayOffset(season,7):launch?.week;
+    const previous=recent[0];
+    const awaitingPairing=!next&&standing&&stand&&!stand.complete&&(
+      standing.wins+standing.losses<4||previous?.season===season&&previous.bracket==='regular'&&(standing.seed<=8||team.level>0)||
+      previous?.season===season&&previous.bracket==='title'&&previous.winner===id&&previous.round<6);
+    const gameWeek=next?{
+      ...matchupNotes(rival?.recentTendencies), absences:kickoffAbsences(lineup,next.scheduled),
+      stakes:gameStakes(next,next.season===season?standing:null,row?.rows.find(r=>r.seed===8)),
+      rivalry:rivalry&&{games:rivalry.games,wins:rivalry.wins,losses:rivalry.losses,lastGame:rivalry.lastGame,
+        lastPlayoffLoss:rivalry.lastPlayoffLoss}
+    }:{nextSeason:!awaitingPairing&&nextWeek?weekSlots(nextWeek)[0]:null,awaitingPairing:!!awaitingPairing};
+    return {team:lineup,season,seasonNumber:stand?.number||0,standing,gameWeek,upcoming,recent,reserve:reserve.map(playerView),
       reserveNext:reserve.length===RESERVED_LIMIT?reserve.at(-1).id:null,
       packs:packs.map(packView), extraTraining:extraTraining.filter(copy=>copy?.owner===id&&copy.training).map(playerView),
       dailyRecruit:{pack:team.dailyRecruit?.day===day?team.dailyRecruit:null,resetsAt:centralTime(dayOffset(day,1),0)},
@@ -208,6 +235,29 @@ export class LeagueService {
         delete team.presets[p.name];
       } else if(mode==='depth'){
         team[p.exhibition?'exhibitionDepth':'depth']=p.auto?recommended(team.active,p.auto==='scheme'):cleanDepth(team,p.depth);
+      } else if(mode==='recruitingNeeds'){
+        requireGame(Array.isArray(p.roles)&&p.roles.length<=3&&new Set(p.roles).size===p.roles.length&&p.roles.every(role=>Object.hasOwn(roles,role)),'Choose up to three different recruiting roles.','invalid-argument');
+        team.recruitingNeeds=p.roles;
+      } else if(mode==='assignRole'){
+        const copy=team.active.find(c=>c.id===p.id);
+        requireGame(copy,'Activate this player before assigning a role.');
+        team.depth=repairDepth(team.depth,team.active);
+        assignStarter(team,copy,p.role);
+      } else if(mode==='retireNumber'){
+        const copy=await this.obtain(tx,team,p.id), number=p.number;
+        requireGame(Number.isInteger(number)&&number>=0&&number<=99,'Choose a number from 0 to 99.');
+        requireGame(at-copy.acquiredAt>=14*86400000,'A player needs at least 14 days with the club.');
+        const honors=team.retiredNumbers||[];
+        requireGame(!honors.some(h=>h.number===number||h.player===copy.player),'That number or player is already honored.');
+        let snaps=0;
+        for(let after=null;snaps<200;){
+          const boards=await tx.query('leaderBoards',[['owner','==',uid],['period','==','all-time']],[['id','asc']],50,after);
+          for(const board of boards)snaps+=board.players?.[copy.id]?.stats.snaps||0;
+          if(boards.length<50)break;
+          after=[boards.at(-1).id];
+        }
+        requireGame(snaps>=200,'A player needs 200 official snaps for this club.');
+        team.retiredNumbers=[...honors,{number,player:copy.player,at}];
       } else if(mode==='upgrade'){
         const cost=upgradeCost(team.facility);
         requireGame(cost,'The facility is fully upgraded.');
@@ -236,6 +286,7 @@ export class LeagueService {
         }
         team.depth=repairDepth(team.depth,team.active);
         if(team.exhibitionDepth)team.exhibitionDepth=repairDepth(team.exhibitionDepth,team.active);
+        if(mode==='activate'&&p.role)assignStarter(team,copy,p.role);
         updateRatings(team);
       } else if(mode==='train'){
         const copy=await this.obtain(tx,team,p.id);
@@ -446,6 +497,8 @@ export class LeagueService {
     const official=mode==='official';
     const record=official?'record':'exhibitionRecord';
     team[record] ||= {wins:0,losses:0};
+    const won=game.winner===side;
+    if(official&&won&&!team.record.wins)team.firstWin={id:game.id,at};
     team[record][game.winner===side?'wins':'losses']++;
     if(official){
       for(const copy of team.active){
@@ -480,11 +533,11 @@ export class LeagueService {
       tx.set(path,{id:path.split('/')[1],owner:id,level:game.level,period,players:leagueStats[i]});
     }
     if(official){
-      const rival=game.teams[1-side], key=idFor(id,rival.id), prev=await tx.get('rivalries/'+key);
-      const win=game.winner===side;
-      tx.set('rivalries/'+key,{id:key,owner:id,rival:rival.id,name:rival.city+' '+rival.name,games:(prev?.games||0)+1,
-        wins:(prev?.wins||0)+Number(win),losses:(prev?.losses||0)+Number(!win),lastGame:game.id});
-      transactionEntry(tx,team,payouts[game.level][win?0:1],'Official game',game.id,at);
+      const rival=game.teams[1-side], key=idFor(id,rival.id), path=rivalPath(id,rival.id), prev=await tx.get(path);
+      const lastPlayoffLoss=!won&&game.bracket==='title'?{id:game.id,week:game.season}:prev?.lastPlayoffLoss;
+      tx.set(path,{id:key,owner:id,rival:rival.id,name:rival.city+' '+rival.name,games:(prev?.games||0)+1,
+        wins:(prev?.wins||0)+Number(won),losses:(prev?.losses||0)+Number(!won),lastGame:game.id,lastPlayoffLoss});
+      transactionEntry(tx,team,payouts[game.level][won?0:1],'Official game',game.id,at);
     }
     tx.set(teamPath(id),team);
   }
@@ -508,7 +561,7 @@ export class LeagueService {
     await this.repo.transaction(async tx=>{
       const current=await tx.get(schedulePath(fixture.id));
       if(current.status==='final')return;
-      result.id=fixture.id;result.season=fixture.season;result.level=fixture.level;
+      result.id=fixture.id;result.season=fixture.season;result.level=fixture.level;result.bracket=fixture.bracket;
       this.writeReport(tx,result,{type:'official',at,participants:fixture.participants,bracket:fixture.bracket});
       tx.set(schedulePath(fixture.id),{...current,status:'final',score:result.score,winner:result.teams[result.winner].id});
       await this.matchStats(fixture.home,'official',result,at,tx);
@@ -563,9 +616,12 @@ export class LeagueService {
         const t=await tx.get(teamPath(place.id));
         const pack=rewardPack(week,place,this.salt);
         tx.set(marker,{...place,id:key,owner:t.id,week,npc:t.npc,at});
-        if(!t.npc)tx.set('packs/'+key,{...pack,owner:t.id,size:pack.cards.length});
-        else await this.npcReward(tx,t,pack,at);
-                tx.set(teamPath(t.id),t);
+        if(!t.npc){
+          tx.set('packs/'+key,{...pack,owner:t.id,size:pack.cards.length});
+          if(place.place===1&&!t.firstTitle)t.firstTitle={week,level:place.level};
+          if(place.next>place.level&&!t.firstPromotion)t.firstPromotion={week,level:place.next};
+        }else await this.npcReward(tx,t,pack,at);
+        tx.set(teamPath(t.id),t);
       });
     }
     const upper=results.filter(p=>p.level!==p.next);
@@ -854,7 +910,7 @@ export class LeagueService {
     requireGame(Number.isInteger(level)&&level>=0&&level<5,'Choose a league.');
     const control=await this.repo.get('control/season');
     const selected=week||control?.week;
-    if(!selected)return {level,week:null,fixtures:[],rows:[],teams:[]};
+    if(!selected)return {level,week:null,fixtures:[],rows:[],teams:[],history:[],placements:[]};
     requireGame(/^\d{4}-\d\d-\d\d$/.test(selected),'Choose a season.');
     const [board,state,games,history]=await Promise.all([
       this.repo.get('standings/'+selected+'_'+level),this.repo.get('seasonLeagues/'+selected+'_'+level),

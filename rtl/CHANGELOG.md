@@ -1,4 +1,11 @@
-# Road to the League 1.0.3
+# Road to the League 1.1.0
+
+- Adds a game-week Office with playoff stakes, opponent tendencies, kickoff availability, and a first-game guide.
+- Adds spoiler-free, drive-by-drive replays and turning points from recorded plays.
+- Shows how a recruit compares with your actual starters and lets you save up to three recruiting priorities.
+- Adds franchise milestones, playoff rivalry history, and ceremonial retired numbers to the Trophy Room.
+
+## 1.0.3
 
 - Allows players to cover specialist and regular roles when those roles never share the field. A starting running back can also play third down, power, or goal line.
 - Checks actual formation personnel when recommending, repairing, or saving either depth chart.

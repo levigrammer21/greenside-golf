@@ -1,8 +1,9 @@
 import {RTL_API} from './backend-config.mjs';
-import {VERSION,rarities,positions,groups,attributes,identity,combinedStats,attributeName,copyRating,values} from './catalog.mjs?v=1.0.3';
+import {VERSION,rarities,positions,groups,attributes,identity,combinedStats,attributeName,copyRating,values} from './catalog.mjs?v=1.1.0';
 import {depthUnits,roles,roleLabels,roleRating,starterConflict,PLAN_GROUPS,DEFAULT_PLAN,counters,available} from './engine.mjs?v=1.0.3';
 import {leagues,roundName,trainingTerms,upgradeCost,ZONE} from './league.mjs';
 import {emblem,logoNames,portrait} from './art.mjs';
+import {fieldPosition,gameClock,gamePeriod,gameTimeline,roleFits} from './gameday.mjs?v=1.1.0';
 
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const money=n=>'$'+Number(n||0).toLocaleString('en-US');
@@ -56,10 +57,11 @@ function teamForm(team,mode){
   ${mode==='settings'?`<label class="rtl-check"><input name="motion" type="checkbox" ${team.preferences?.motion!==false?'checked':''}> Animate card reveals</label><label class="rtl-check"><input name="compact" type="checkbox" ${team.preferences?.compact?'checked':''}> Use compact player lists</label><label class="rtl-check"><input name="notifications" type="checkbox" ${team.preferences?.notifications!==false?'checked':''}> Show franchise alerts on the office screen</label>`:''}
   <div class="rtl-row">${submit(mode==='create'?'Found franchise':'Save franchise settings')}</div></form>`;
 }
-function resultRow(f,map={},id=''){
-  if(f.teams){[map[f.teams[0].id],map[f.teams[1].id]]=f.teams;f={...f,home:f.teams[0].id,away:f.teams[1].id};}
+function resultRow(f,map={},id='',hidden=false){
+  if(f.teams){map={...map,...Object.fromEntries(f.teams.map(t=>[t.id,t]))};f={...f,home:f.teams[0].id,away:f.teams[1].id};}
   const label=(key)=>map[key]?.abbreviation||map[key]?.name||key?.replace(/^npc-/,'Club ')||'TBD';
   const title=esc(label(f.away))+' @ '+esc(label(f.home));
+  if(hidden)return tile(title,'Game complete · Score hidden',btn('Watch game','watch',f.id,'primary'));
   const summary=f.score?`${f.score[0]}–${f.score[1]}`:date(f.scheduled);
   const status=f.winner&&id?(f.winner===id?'Win · ':'Loss · '):'';
   return tile(title,status+summary+(f.bracket&&f.bracket!=='regular'?' · '+esc(f.bracket):''),f.score?btn('Report','report',f.id):'');
@@ -72,6 +74,7 @@ function eventDescription(e,n){
   if(e.kind==='field goal')return `${actor} · ${e.distance}-yard field goal ${e.made?'made':'missed'}`;
   if(e.kind==='penalty')return `${e.call} · ${e.yards} yards`;
   if(e.kind==='touchdown')return `${actor} · touchdown`;
+  if(e.kind==='safety')return `${actor} · safety`;
   if(e.kind==='punt')return `${actor} · ${e.distance}-yard punt${e.touchback?' · touchback':e.fair?' · fair catch':' · '+yards+' return'}`;
   if(e.kind==='kickoff')return e.touchback?'Kickoff · touchback':`${label(e.returner)} returns the kickoff ${yards}`;
   if(e.kind==='onside')return 'Onside kick · '+(e.recovered?'recovered by kicking team':'recovered by receiving team');
@@ -93,6 +96,7 @@ export async function mountRTL(host,{store,active,go,call:override}){
   let detail=null,clubs=[],catalogVisible=18,pack=null,compare=null,trainingId='',trainingAttribute='stamina',lastAction=null;
   const trainingFilter={name:'',position:'',group:''};
   let trainingLimit=trainingPageSize;
+  let timeline=null, replayIndex=-1, replayTimer=null, seenGames=new Set(), seenOwner='', lastKickoffRefresh=0;
   host.classList.add('rtl');
   function status(){
     const el=host.querySelector('.rtl-status');
@@ -122,10 +126,24 @@ export async function mountRTL(host,{store,active,go,call:override}){
   async function update(){
     data=await call('overview');
     clockSkew=(data.serverTime||Date.now())-Date.now();
+    if(data.team&&seenOwner!==data.team.id){
+      seenOwner=data.team.id;
+      try{seenGames=new Set(JSON.parse(localStorage.getItem('rtl-seen-games:'+seenOwner))||[]);}
+      catch{seenGames=new Set();}
+    }
     if(data.opponents)clubs=[...new Map([...clubs,...data.opponents].map(t=>[t.id,t])).values()];
     if(data.team&&leagueLevel===null)leagueLevel=data.team.level;
   }
+  function revealResult(id){
+    seenGames.add(id);
+    try{localStorage.setItem('rtl-seen-games:'+seenOwner,JSON.stringify([...seenGames].slice(-250)));}catch{}
+  }
+  const resultIsHidden=f=>!!f.score&&!seenGames.has(f.id)&&
+    (f.participants?.includes(data.team.id)||f.teams?.some(t=>t.id===data.team.id)||[f.home,f.away].includes(data.team.id));
+  const scoreRow=(f,map,id)=>resultRow(f,map,id,resultIsHidden(f));
+  function pauseReplay(){clearInterval(replayTimer);replayTimer=null;}
   function goPage(next){
+    pauseReplay();
     page=next;
     detail=null;error='';compare=null;
   }
@@ -140,26 +158,44 @@ export async function mountRTL(host,{store,active,go,call:override}){
     const {team,standing,upcoming,recent,season,packs,exhibition}=data;
     const record=standing?standing.wins+'–'+standing.losses:'0–0';
     const next=upcoming[0], opponents=names();
-    const rival=next?opponents[next.home===team.id?next.away:next.home]:null;
+    const rivalId=next?(next.home===team.id?next.away:next.home):null;
+    const rival=opponents[rivalId], week=data.gameWeek||{};
     const legal=team.active.filter(c=>available(c,getNow())).length;
     const waiting=packs.filter(p=>!p.claimed).length, busy=team.trainingIds?.length||0;
     const welcome=packs.find(p=>p.kind==='welcome'&&!p.claimed);
-    const notice=team.preferences?.notifications!==false&&waiting?panel(welcome?
-      tile('Your welcome pack is ready','Five new players to help shape your lineup.',btn('Open pack','open-pack',welcome.id,'primary')):
-      tile('Your league rewards are ready','',btn('Open reward packs','nav','packs','primary')),'rtl-notify'):'';
+    const unwatched=recent.find(resultIsHidden);
+    const notice=unwatched?panel(tile('Your game is ready','Watch drive by drive with the score hidden until you start.',btn('Watch game','watch',unwatched.id,'primary')),'rtl-game-ready'):
+      team.preferences?.notifications!==false&&waiting&&!welcome?panel(tile('Your league rewards are ready','',btn('Open reward packs','nav','packs','primary')),'rtl-notify'):'';
+    const nextDate=next?.scheduled||week.nextSeason;
+    const kickoff=nextDate?date(nextDate):'';
+    const recruiting=packs.find(p=>p.kind==='welcome');
+    const recruit=recruiting?.revealed.find(c=>own(c.id)&&!c.duplicate);
+    const firstPractice=!team.exhibitionRecord?.wins&&!team.exhibitionRecord?.losses;
+    const firstWeek=!(team.record?.wins||team.record?.losses)&&(welcome||firstPractice);
+    const onboarding=firstWeek?panel(head('Get your team on the field')+
+      (welcome?tile('Open your welcome pack','Five recruits join your reserves as you reveal them.',btn('Open pack','open-pack',welcome.id,'primary')):
+        recruit?tile('Find a role for your recruits','Compare them with your current starters.',btn('Review recruit','player',recruit.id)):tile('Set your lineup','Choose your starters and specialists.',btn('Depth chart','nav','depth')))+
+      (firstPractice?tile('Try your first exhibition','See your team in action before the next official kickoff.',btn('Play practice','exhibit','practice')):'')):'';
+    const briefing=next?panel(head('Next kickoff',kickoff,`<span class="rtl-kicker">${countdown(next.scheduled)}</span>`)+
+      matchup(team,rival)+`<p class="rtl-stakes">${esc(week.stakes||'League game')} · ${next.home===team.id?'Home':'Away'}</p>`+
+      (week.rivalry&&!unwatched?`<p class="rtl-muted">${week.rivalry.wins}–${week.rivalry.losses} against this opponent${week.rivalry.lastPlayoffLoss?' · They knocked you out the week of '+esc(week.rivalry.lastPlayoffLoss.week):''}.</p>`:'')+
+      (week.notes?.length?`<div class="rtl-stack">${week.notes.map(note=>`<div class="rtl-brief"><strong>${esc(note.title)}</strong><small>${esc(note.evidence)} over ${week.games} official ${week.games===1?'game':'games'}.${week.games<4?' Small sample.':''}</small><p>${esc(note.tip)}</p></div>`).join('')}</div>`:
+        '<p class="rtl-muted">Scouting will show tendencies once this opponent has played official games.</p>')+
+      (week.absences?.length?`<div class="rtl-brief rtl-absence"><strong>${week.absences.length} listed ${week.absences.length===1?'starter will':'starters will'} miss kickoff</strong>${week.absences.map(a=>`<small>${esc(a.name)} · ${esc(a.roles.map(rname).join(', '))} · Training ends ${date(a.end)}</small>`).join('')}${btn('Review depth chart','nav','depth')}</div>`:'')+
+      `<div class="rtl-row">${rivalId?btn('Full scouting report','scout',rivalId):''}${btn('Game plan','nav','plan')}${next.scheduled<=getNow()?btn('Check for result','reload'):''}</div>`,'rtl-next-game'):
+      panel(head(week.nextSeason?'Next season':'Next kickoff',kickoff)+`<p class="rtl-muted">${week.awaitingPairing?'Your next matchup will appear when this round is resolved.':week.nextSeason?'Matchups appear when the next season opens.':'The league is preparing its next schedule.'}</p>`,'rtl-next-game');
     return hero(esc(leagues[team.level])+(season?' · Season '+data.seasonNumber+' · '+esc(season):''),esc(team.name),esc(team.city)+' · Franchise office',true)+
-      `<div class="rtl-kpis">${kpi(team.ratings.overall,'Team OVR')}${kpi(record,'Season record')}${kpi(standing?'#'+standing.seed:'—','League seed')}${kpi(money(team.balance),'Balance')}</div>`+
       notice+
-      `<div class="rtl-grid">${panel(head('Next kickoff',next?date(next.scheduled):'Season matchmaking')+
-      (next?matchup(team,rival)+`<div class="rtl-row rtl-between"><span class="rtl-kicker">${countdown(next.scheduled)}</span>${btn('Scout opponent','scout',next.home===team.id?next.away:next.home)}</div>`:
-        `<p class="rtl-muted">New franchises enter the next complete weekly season. Set your lineup and play an exhibition now.</p>`))+
+      `<div class="rtl-kpis">${kpi(team.ratings.overall,'Team OVR')}${kpi(unwatched?'—':record,'Season record')}${kpi(unwatched?'—':standing?'#'+standing.seed:'—','League seed')}${kpi(money(team.balance),'Balance')}</div>`+
+      onboarding+
+      `<div class="rtl-grid">${briefing}${
       panel(head('Franchise operations')+
         tile('Roster readiness',`${legal} of ${team.active.length} active players available`,btn('Lineup','nav','depth'))+
         tile('Training facility',`${busy} of ${team.facility} slots occupied`,btn('Training','nav','training'))+
         tile('Reward packs',waiting?`${waiting} pack${waiting===1?'':'s'} ready`:'No unopened packs',btn('Packs','nav','packs'))+
         dailyRecruitRow()+
         tile('Daily exhibitions',`${3-exhibition} paid games remaining`,btn('Play','nav','exhibition','primary')))} </div>`+
-      panel(head('Recent results','',btn('Game center','nav','games'))+(recent.length?recent.slice(0,5).map(f=>resultRow(f,opponents,team.id)).join(''):'<p class="rtl-muted">Official results appear after kickoff.</p>'));
+      panel(head('Recent games','',btn('Game center','nav','games'))+(recent.length?recent.slice(0,5).map(f=>scoreRow(f,opponents,team.id)).join(''):'<p class="rtl-muted">Official games will appear here after kickoff.</p>'));
   }
   function roster(){
     const t=data.team, source=rosterMode==='active'?t.active:data.reserve;
@@ -266,30 +302,64 @@ export async function mountRTL(host,{store,active,go,call:override}){
     const {copy,stats,training,history}=detail, p=identity(copy.player), t=data.team, figures=combinedStats(copy);
     const same=t.active.filter(c=>identity(c.player).position===p.position).sort((a,b)=>copyRating(b)-copyRating(a));
     const alternatives=t.active.filter(c=>c.id!==copy.id).sort((a,b)=>Number(identity(b.player).position===p.position)-Number(identity(a.player).position===p.position)||copyRating(a)-copyRating(b));
+    const occupied=t.active.find(c=>c.player===copy.player&&c.id!==copy.id);
+    const needRoom=!copy.active&&(t.active.length>=53||!!occupied);
+    const fits=roleFits(copy,t,t.recruitingNeeds);
+    const assignable=!copy.training&&!copy.listing;
+    const compare=roleFitPanel(copy,t,assignable?fit=>{
+      if(fit.starter?.id===copy.id)return '<small>Currently starts here</small>';
+      if(copy.active&&starterConflict(Object.fromEntries(Object.entries(t.depth).map(([role,slots])=>[role,slots[0]])),fit.role,copy.id))return '<small>Shares the field with one of this player’s other roles</small>';
+      if(!needRoom)return btn('Start at '+esc(rname(fit.role)),'start-role',fit.role);
+      const candidates=(occupied?[occupied]:alternatives).map(c=>[c.id,identity(c.player).name+' · '+identity(c.player).position+' · '+copyRating(c)+' OVR']);
+      return `<details><summary>Start at ${esc(rname(fit.role))}</summary><form class="rtl-form" data-form="start-role">
+        ${input('role','hidden',fit.role)}${field('Move to reserves',select('swap',[['','Choose a player'],...candidates],'','required'))}
+        <div>${submit('Swap and assign starter')}</div></form></details>`;
+    }:null,fits);
+    const honor=(getNow()-copy.acquiredAt>=14*86400000&&(stats.find(s=>s.period==='career')?.stats.snaps||0)>=200&&
+      !t.retiredNumbers?.some(h=>h.player===copy.player))?
+      panel(head('Retire a number','Available to players with 14 days on the roster and 200 official snaps for this franchise.')+
+        `<form data-form="retire-number" class="rtl-form">${field('Number to honor',input('number','number','','required min="0" max="99" step="1"'))}<div>${submit('Retire number')}</div></form>`):'';
     return head(esc(p.name),p.archetype+' · '+p.position+' · '+Math.floor(p.inches/12)+' ft '+p.inches%12+' in · '+p.pounds+' lb',btn('Roster','nav','roster'))+
     `<div class="rtl-grid">${panel(`<div class="rtl-card-profile">${card(copy,t.colors,'')}</div><p class="rtl-muted">${copy.active?'Active roster':'Reserve collection'} · ${esc(copy.source)} · ${date(copy.acquiredAt)}</p>`)+panel(head('Roster decisions')+
       `<p>${same.length?esc(identity(same[0].player).name)+' leads your '+p.position+' group at '+copyRating(same[0])+' OVR.':'Your roster has no active natural '+p.position+'.'}</p>
       <div class="rtl-row">${copy.active?btn('Move to reserve','move-reserve',copy.id):!copy.listing&&t.active.length<53&&!t.active.some(c=>c.player===copy.player)?btn('Activate','activate',copy.id,'primary'):''}${!copy.training&&!copy.listing?btn('Train player','select-train',copy.id):''}${copy.listing?btn('Cancel listing','cancel-list',copy.id):''}</div>
       ${!copy.active&&!copy.listing&&t.active.length?`<form data-form="swap" class="rtl-form">${field('Swap with active player',select('swap',alternatives.filter(c=>!t.active.some(x=>x.player===copy.player)||c.player===copy.player).map(c=>[c.id,identity(c.player).name+' · '+copyRating(c)])))}<div>${submit('Swap into active roster')}</div></form>`:''}
       ${!copy.active&&!copy.training&&!copy.listing?copy.founding&&copy.trained<3?`<p class="rtl-muted">Founding player sales unlock after three completed sessions.</p>`:`<form class="rtl-form" data-form="list-player">${field('Asking price',input('price','number','','required min="10" max="1000000" placeholder="USD"'))}<div class="rtl-row">${submit('List on market')}${btn('Sell for '+money(values[p.tier]),'sell',copy.id,'danger')}</div></form>`:''}`)} </div>`+
-    panel(head('Effective position ratings')+`<div class="rtl-grid three">${positions.map(k=>`<div class="rtl-stat">${k}<b>${copyRating(copy,k)}</b></div>`).join('')}</div>`)+
+    compare+honor+panel(head('Effective position ratings')+`<div class="rtl-grid three">${positions.map(k=>`<div class="rtl-stat">${k}<b>${copyRating(copy,k)}</b></div>`).join('')}</div>`)+
     panel(head('Attributes')+Object.entries(groups).map(([label,words],i)=>`<details ${i===0?'open':''}><summary>${label}</summary><div class="rtl-grid">${words.split(' ').map(key=>`<div class="rtl-stat">${attributeName(key)}<b>${figures[key]}${copy.skills[key]?' <small>(+'+(figures[key]-p.stats[key])+')</small>':''}</b></div>`).join('')}</div></details>`).join(''))+
     panel(head('Statistics and player history')+(stats.length?stats.map(s=>`<details><summary>${esc(s.period==='career'?'Official career':s.period==='exhibition'?'Exhibition totals':s.period)}</summary><div class="rtl-grid">${Object.entries(s.stats).filter(([,n])=>n!==0).map(([k,v])=>`<div class="rtl-stat">${statName(k)}<b>${v}</b></div>`).join('')}</div></details>`).join(''):'<p class="rtl-muted">Game statistics will appear after this player takes the field.</p>')+
     '<details><summary>Training history</summary>'+(training.length?training.map(s=>tile(attributeName(s.attribute),s.previous+' → '+s.value+' · '+date(s.at))).join(''):'<p class="rtl-muted">No completed sessions.</p>')+'</details>'+
     '<details><summary>Ownership history</summary>'+(history.length?history.map(h=>tile(esc(h.fromName)+' to '+esc(h.toName),money(h.price)+' · '+date(h.at))).join(''):'<p class="rtl-muted">No previous transfers.</p>')+'</details>');
   }
+  function roleFitPanel(copy,team,action=null,fits=roleFits(copy,team,team.recruitingNeeds)){
+    if(!fits.length)return '';
+    return panel(head('How this player fits')+fits.slice(0,3).map(fit=>{
+      const {role,rating,starter,baseline,delta}=fit;
+      const favored=team.recruitingNeeds?.includes(role);
+      return `<div class="rtl-brief rtl-fit"><div><strong>${esc(rname(role))}</strong><small>${favored?'Recruiting priority · ':''}${starter?
+        'Current starter '+esc(identity(starter.player).name)+' · '+baseline:'Starter set to Automatic'}</small></div>
+        <div class="rtl-fit-rating"><b>${rating}</b><small>${delta===null?'Role rating':delta>0?'+'+delta+' upgrade':delta===0?'Even fit':delta+' vs starter'}</small></div>
+        ${action?`<div class="rtl-fit-action">${action(fit)}</div>`:''}</div>`;
+    }).join(''));
+  }
   function market(){
     const {rows=[],next}=marketData||{}, t=data.team;
-    const f=filter, position=f.fit;
+    const f=filter, position=f.fit, priority=f.recruitRole;
     const many=rows.filter(l=>{
       const copy={player:l.player,skills:l.skills}, stats=combinedStats(copy);
       return (!f.name||l.name.toLowerCase().includes(f.name.toLowerCase()))&&(!f.seller||l.sellerName.toLowerCase().includes(f.seller.toLowerCase()))&&
         (!f.position||l.position===f.position)&&(!f.rarity||l.tier===Number(f.rarity))&&(!f.minimum||l.price>=Number(f.minimum))&&(!f.maximum||l.price<=Number(f.maximum))&&
         (!f.rating||(position?copyRating(copy,position):l.rating)>=Number(f.rating))&&(!f.trained||l.trained>0)&&(!f.attribute||stats[f.attribute]>=Number(f.attributeMin||1));
     });
+    if(priority)many.sort((a,b)=>roleRating(combinedStats(b),priority)-roleRating(combinedStats(a),priority)||a.price-b.price);
     const comp=rows.find(l=>l.id===compare);
     const positionsWithUtil=[...positions,'UTIL'];
+    const needs=t.recruitingNeeds||[], choices=[['','Any role'],...Object.keys(roles).map(role=>[role,rname(role)])];
     return head('Player market',money(t.balance)+' available · Listings expire in 72 hours.',btn('Your ledger','nav','history'))+
+      panel(head('Recruiting needs',needs.length?'Sort listings by fit for a role.':'Save up to three roles you want to upgrade.')+
+        (needs.length?`<div class="rtl-row">${needs.map(role=>chip(esc(rname(role)),'recruit-market',role,priority)).join('')}${priority?btn('Clear role','recruit-market'):''}</div>`:'')+
+        `<details><summary>Edit priorities</summary><form class="rtl-form" data-form="recruiting-needs"><div class="rtl-grid three">
+        ${[0,1,2].map(i=>field('Role '+(i+1),select('need-'+i,choices,needs[i]||''))).join('')}</div><div>${submit('Save recruiting needs')}</div></form></details>`)+
       panel(`<form data-form="market-filter" class="rtl-form"><div class="rtl-filter">
       ${field('Player',input('name','search',f.name,'placeholder="Find by name"'))}${field('Natural position',select('position',[['','Any'],...positionsWithUtil],f.position))}
       ${field('Rarity',select('rarity',[['','Any'],...rarities.map((v,i)=>[i,v])],f.rarity))}${field('Sort',select('sort',[['recent','Recently listed'],['price','Lowest price'],['rating','Highest overall']],f.sort))}
@@ -301,8 +371,10 @@ export async function mountRTL(host,{store,active,go,call:override}){
       </div></details><div>${submit('Search market')}</div></form>`)+
       (comp?panel(head('Compare '+esc(comp.name),'',btn('Close comparison','compare',''))+
         `<p>${esc(comp.name)} rates ${copyRating(comp,position||comp.position)} at ${position||comp.position}. ${t.active.length?'Your best active fit is '+Math.max(...t.active.map(p=>copyRating(p,position||comp.position)))+'.':''}</p>`+
-        `<div class="rtl-grid three">${positions.map(p=>`<div class="rtl-stat">${p}<b>${copyRating(comp,p)}</b></div>`).join('')}</div>`):'')+
-      (many.length?`<div class="rtl-card-grid">${many.map(l=>`<section class="rtl-panel flat">${card({...l,id:l.id},names()[l.seller]?.colors, 'compare', money(l.price))}<small>${esc(l.sellerName)} · ${countdown(l.expires)}</small><div class="rtl-row">${l.seller!==t.id?btn('Buy','buy',l.id,'primary',t.balance<l.price):btn('Cancel','cancel-list',l.copy)} ${btn('Compare','compare',l.id)}</div></section>`).join('')}</div>`:empty('No matching listings',next?'Continue to the next batch for more results.':'New listings appear as managers put reserve players on sale.'))+
+        `<div class="rtl-grid three">${positions.map(p=>`<div class="rtl-stat">${p}<b>${copyRating(comp,p)}</b></div>`).join('')}</div>`)+
+        roleFitPanel(comp,t,null,roleFits(comp,t,priority?[priority,...needs.filter(r=>r!==priority)]:needs)):'')+
+      (many.length?`<div class="rtl-card-grid">${many.map(l=>`<section class="rtl-panel flat">${card({...l,id:l.id},names()[l.seller]?.colors, 'compare', money(l.price))}<small>${esc(l.sellerName)} · ${countdown(l.expires)}</small>
+      ${priority?`<small>${roleRating(combinedStats(l),priority)} at ${esc(rname(priority))}</small>`:''}<div class="rtl-row">${l.seller!==t.id?btn('Buy','buy',l.id,'primary',t.balance<l.price):btn('Cancel','cancel-list',l.copy)} ${btn('Compare','compare',l.id)}</div></section>`).join('')}</div>`:empty('No matching listings',next?'Continue to the next batch for more results.':'New listings appear as managers put reserve players on sale.'))+
       (next?btn('Load more listings','market-next'):'');
   }
   function league(){
@@ -313,8 +385,8 @@ export async function mountRTL(host,{store,active,go,call:override}){
       `<div class="rtl-segment">${[['standings','Standings'],['schedule','Schedule'],['bracket','Playoffs']].map(([v,label])=>chip(label,'league-tab',v,leagueTab)).join('')}</div>`+
       (leagueTab==='standings'?panel((standingRows.length?table(['Team','W–L','SoS','Diff',''],standingRows):'<p class="rtl-muted">Standings are published when the season opens.</p>')+
         '<details><summary>Tiebreakers</summary><p>Win percentage, head-to-head wins among fully connected tied teams, mean opponent win percentage, point differential capped at 21 per game, then franchise ID. Head-to-head applies to two tied teams if they played each other.</p></details>'):
-       leagueTab==='schedule'?panel(l.fixtures.length?roundName.map((label,i)=>`<details ${i===0?'open':''}><summary>${label}</summary>${l.fixtures.filter(f=>f.round===i).map(f=>resultRow(f,map,uid)).join('')||'<p class="rtl-muted">Pairings pending.</p>'}</details>`).join(''):'<p class="rtl-muted">Fixtures appear when the season opens.</p>'):
-       panel(['title','survival'].filter(k=>k==='title'||leagueLevel>0).map(k=>`<div><h3>${k==='title'?'Championship bracket':'Survival bracket'}</h3>${l.fixtures.filter(g=>g.bracket===k).map(f=>resultRow(f,map,uid)).join('')||'<p class="rtl-muted">The regular season determines playoff seeds.</p>'}</div>`).join('')+
+       leagueTab==='schedule'?panel(l.fixtures.length?roundName.map((label,i)=>`<details ${i===0?'open':''}><summary>${label}</summary>${l.fixtures.filter(f=>f.round===i).map(f=>scoreRow(f,map,uid)).join('')||'<p class="rtl-muted">Pairings pending.</p>'}</details>`).join(''):'<p class="rtl-muted">Fixtures appear when the season opens.</p>'):
+       panel(['title','survival'].filter(k=>k==='title'||leagueLevel>0).map(k=>`<div><h3>${k==='title'?'Championship bracket':'Survival bracket'}</h3>${l.fixtures.filter(g=>g.bracket===k).map(f=>scoreRow(f,map,uid)).join('')||'<p class="rtl-muted">The regular season determines playoff seeds.</p>'}</div>`).join('')+
         (l.placements.length?'<h3>Final placements</h3>'+l.placements.map(p=>tile(p.place+'. '+cleanName(map[p.id]),p.next>p.level?'Promoted to '+leagues[p.next]:p.next<p.level?'Relegated to '+leagues[p.next]:'Retained '+leagues[p.level])).join(''):'')+
         '<p class="rtl-muted">Four quarterfinal winners promote below Pro. Four survival losses result in relegation above High School.</p>'));
   }
@@ -343,7 +415,7 @@ export async function mountRTL(host,{store,active,go,call:override}){
           const best=x.production.filter(r=>r.stats[k]).sort((a,b)=>b.stats[k]-a.stats[k])[0];
           return best?tile(esc(identity(best.player).name),group+' · '+best.stats[k]+' '+statName(k).toLowerCase()):'';
         }).join(''):'<p class="rtl-muted">Production appears after the next official game.</p>'))+
-      panel(head('Recent results')+(x.fixtures.length?x.fixtures.map(f=>resultRow(f,{...names(),...Object.fromEntries((x.opponents||[]).map(t=>[t.id,t]))},t.id)).join(''):'<p class="rtl-muted">No completed official games.</p>'));
+      panel(head('Recent results')+(x.fixtures.length?x.fixtures.map(f=>scoreRow(f,{...names(),...Object.fromEntries((x.opponents||[]).map(t=>[t.id,t]))},t.id)).join(''):'<p class="rtl-muted">No completed official games.</p>'));
   }
   const todaysRecruit=()=>getNow()<data.dailyRecruit?.resetsAt?data.dailyRecruit.pack:null;
   function dailyRecruitRow(){
@@ -363,10 +435,8 @@ export async function mountRTL(host,{store,active,go,call:override}){
         `<div class="rtl-row">${!pack.claimed?btn('Reveal all','reveal','all','primary'):''}${daily?'':`<span class="rtl-muted">${seen.size}/${pack.size} cards revealed</span>`}</div>
         <div class="rtl-card-grid">${Array.from({length:pack.size},(_,i)=>{
           if(!seen.has(i))return `<button type="button" class="rtl-pack cardback" data-level="${pack.level}" data-kind="${welcome?'welcome':'league'}" data-action="reveal" data-value="${i}">${emblem(8)}<strong>Reveal card</strong><small>Card ${i+1}</small></button>`;
-          const c=seen.get(i), pos=identity(c.player).position;
-          const same=t.active.filter(p=>identity(p.player).position===pos);
-          const fit=same.length?Math.max(...same.map(p=>copyRating(p))):null;
-          const note=(c.duplicate?'Duplicate · ':'')+(fit?'Best active '+pos+' '+fit:'Open position');
+          const c=seen.get(i), fit=roleFits(own(c.id)||{...c,skills:{}},t,t.recruitingNeeds)[0];
+          const note=(c.duplicate?'Duplicate · ':'')+(fit?rname(fit.role)+' '+fit.rating+(fit.delta>0?' · +'+fit.delta+' vs starter':''):'');
           return `<div class="rtl-reveal">${card({...c,skills:{}},t.colors,'player',note)}</div>`;
         }).join('')}</div>`;
     }
@@ -385,13 +455,74 @@ export async function mountRTL(host,{store,active,go,call:override}){
       '<p class="rtl-muted">Earn $300 for a win or $75 for a loss. Allowance resets at midnight Central time.</p>'+
       `<div class="rtl-row">${btn('Play for rewards','exhibit','paid','primary',x.used>=3)}${btn('Practice game','exhibit','practice')}</div>`)}${panel(head('Challenge a manager','Friendlies are played when the other manager accepts.')+
        (others.length?`<form data-form="challenge" class="rtl-form">${field('Human franchise',select('target',others.map(c=>[c.id,c.city+' '+c.name])))}<div>${submit('Send challenge')}</div></form>`:'<p class="rtl-muted">Other human franchises will appear here once they are founded.</p>'))}</div>`+
-      panel(head('Challenges')+(x.incoming.length||x.outgoing.length?[...x.incoming,...x.outgoing].map(c=>tile(esc(c.source===t.id?'To '+c.targetName:'From '+c.sourceName),esc(c.status)+' · '+date(c.at),c.game?btn('Report','report',c.game):c.target===t.id&&c.status==='pending'?`<div class="rtl-row">${btn('Accept','accept',c.id,'primary')}${btn('Decline','decline',c.id)}</div>`:'')).join(''):'<p class="rtl-muted">No challenges yet.</p>'))+
-      panel(head('Exhibition record',t.exhibitionRecord?t.exhibitionRecord.wins+' wins · '+t.exhibitionRecord.losses+' losses':'No games played yet')+x.reports.map(r=>resultRow(r,names(),t.id)).join(''));
+      panel(head('Challenges')+(x.incoming.length||x.outgoing.length?[...x.incoming,...x.outgoing].map(c=>tile(esc(c.source===t.id?'To '+c.targetName:'From '+c.sourceName),esc(c.status)+' · '+date(c.at),c.game?btn('Watch game','watch',c.game):c.target===t.id&&c.status==='pending'?`<div class="rtl-row">${btn('Accept','accept',c.id,'primary')}${btn('Decline','decline',c.id)}</div>`:'')).join(''):'<p class="rtl-muted">No challenges yet.</p>'))+
+      panel(head('Exhibition games',x.reports.some(resultIsHidden)?'Score hidden for unwatched games':t.exhibitionRecord?t.exhibitionRecord.wins+' wins · '+t.exhibitionRecord.losses+' losses':'No games played yet')+x.reports.map(r=>scoreRow(r,names(),t.id)).join(''));
   }
   function games(){
-    return head('Game center','Official results and complete game reports.',btn('Full league schedule','nav','league'))+
-      (data.recent.length?panel(data.recent.map(f=>resultRow(f,names(),data.team.id)).join('')):empty('No completed official games','Play an exhibition to see a full match report.'))+
+    return head('Game center','Watch your official games or revisit a completed report.',btn('Full league schedule','nav','league'))+
+      (data.recent.length?panel(data.recent.map(f=>scoreRow(f,names(),data.team.id)).join('')):empty('No completed official games','Play an exhibition to see a full match report.'))+
       btn('Exhibition results','nav','exhibition');
+  }
+  function replayBoard(){
+    const g=detail, frames=timeline.frames, frame=frames[replayIndex];
+    const finished=replayIndex>=frames.length-1;
+    const snap=frame?.events.findLast(event=>event.offense)||frame?.events.at(-1);
+    const possession=snap?.possessing??snap?.side;
+    const spot=snap&&fieldPosition(snap.spot,g.teams[possession].abbreviation,g.teams[1-possession].abbreviation);
+    const note=frame?gamePeriod(frame.q)+' · '+gameClock(frame.events.at(-1).clock)+' left':'Q1 · 15:00';
+    return head('Watch game',date(g.at),btn('Game center','nav','games'))+
+      panel(`<div class="rtl-replay-score" aria-live="polite">${matchup(...g.teams,frame?.score||[0,0])}<p>${note}</p></div>`+
+      `<div class="rtl-replay-field" aria-hidden="true">${snap?`<span style="left:${Number(snap.spot)}%"></span>`:''}</div>`+
+      (snap?`<p class="rtl-muted">${esc(g.teams[possession].abbreviation)} · Last snap at ${esc(spot)}</p>`:'')+
+      `<div class="rtl-row">${btn(replayIndex<0?'Start game':'Next drive','replay-next','','primary',finished)}
+      ${btn(replayTimer?'Pause':'Auto-play','replay-toggle','','',finished&&!replayTimer)}
+      ${btn(finished?'Match report':'Skip to final','replay-finish')}</div>
+      <progress class="rtl-replay-progress" aria-label="Game replay progress" value="${replayIndex+1}" max="${Math.max(1,frames.length)}"></progress>`,'rtl-watch')+
+      (frame?panel(head(finished?'Final drive':frame.drive?'Drive '+frame.drive:'Opening kickoff',finished?'Final whistle':gamePeriod(frame.q))+
+        frame.events.map(e=>`<div class="rtl-report-event"><small>${gameClock(e.clock)}</small><div>${eventDescription(e,g.names)}${e.offense?`<br><small>${e.down} &amp; ${e.need} · ${esc(fieldPosition(e.spot,g.teams[e.side].abbreviation,g.teams[1-e.side].abbreviation))}</small>`:''}</div></div>`).join('')):
+        empty('Ready for kickoff','Step through the drives at your pace or turn on auto-play.'));
+  }
+  function replayNext(){
+    if(replayIndex<timeline.frames.length-1)replayIndex++;
+    if(replayIndex>=timeline.frames.length-1){
+      pauseReplay();
+      revealResult(detail.id);
+    }
+  }
+  function replayToggle(){
+    if(replayTimer){pauseReplay();return;}
+    replayNext();
+    if(replayIndex>=timeline.frames.length-1)return;
+    replayTimer=setInterval(()=>{
+      if(disposed||!active()||page!=='watch'){pauseReplay();return;}
+      const focused=document.activeElement?.dataset.action;
+      replayNext();
+      render();
+      if(focused?.startsWith('replay-'))host.querySelector(`[data-action="${focused}"]`)?.focus({preventScroll:true});
+    },2600);
+  }
+  function replayFinish(){
+    pauseReplay();
+    revealResult(detail.id);
+    page='report';
+    reportTab='summary';reportQuarter='all';
+    window.scrollTo(0,0);
+  }
+  function gameDebrief(g){
+    const side=g.teams.findIndex(t=>t.id===data.team.id);
+    const turns=(timeline||gameTimeline(g.events)).turns;
+    const list=turns.map(({label,event,score})=>tile(esc(label),
+      `${gamePeriod(event.q)} · ${gameClock(event.clock)} · ${score.join('–')}`,`<span class="rtl-turn-play">${eventDescription(event,g.names)}</span>`)).join('');
+    if(side<0)return list?panel(head('Turning points')+list):'';
+    const us=g.team[side],them=g.team[1-side];
+    const explosive=g.events.filter(e=>e.side===1-side&&e.kind==='pass'&&e.complete&&e.yards>=20).length;
+    const notes=[];
+    if(them.third)notes.push(`They converted ${them.thirdMade} of ${them.third} third downs.`);
+    if(explosive)notes.push(`Your defense allowed ${explosive} ${explosive===1?'completion':'completions'} of 20+ yards.`);
+    if(us.turnovers||them.turnovers)notes.push(`You gave up ${us.turnovers} ${us.turnovers===1?'turnover':'turnovers'} and forced ${them.turnovers}.`);
+    return panel(head('Turning points')+list+
+      (notes.length?`<p class="rtl-muted">${esc(notes.join(' '))}</p>`:'')+
+      `<div class="rtl-row">${btn('Review game plan','nav','plan')}${btn('Review lineup','nav','depth')}</div>`);
   }
   function report(){
     const g=detail,[a,b]=g.teams,h=g.team[0],v=g.team[1],half=g.quarters.home;
@@ -402,7 +533,7 @@ export async function mountRTL(host,{store,active,go,call:override}){
     const sclock=n=>Math.floor(n/60)+':'+String(n%60).padStart(2,'0');
     const statTable=[['Total yards',h.yards,v.yards],['Passing',h.passYards,v.passYards],['Rushing',h.rushYards,v.rushYards],['Completion rate',pct(h.completion,h.pass),pct(v.completion,v.pass)],['Third down',h.thirdMade+'/'+h.third,v.thirdMade+'/'+v.third],['Red-zone TDs',h.redTD+'/'+h.redTrips,v.redTD+'/'+v.redTrips],['Turnovers',h.turnovers,v.turnovers],['Sacks',h.sacks,v.sacks],['Penalties',h.penalties+'–'+h.penaltyYards,v.penalties+'–'+v.penaltyYards],['Possession',sclock(h.poss),sclock(v.poss)]];
     const content={
-      summary:()=>panel(head('Team comparison')+table(['',''+esc(a.abbreviation),esc(b.abbreviation)],statTable))+
+      summary:()=>gameDebrief(g)+panel(head('Team comparison')+table(['',''+esc(a.abbreviation),esc(b.abbreviation)],statTable))+
         panel(head('Coaching analysis')+`<p>${cleanName(g.teams[g.winner])} won ${g.score[g.winner]}–${g.score[1-g.winner]}. ${h.turnovers!==v.turnovers?'The turnover margin favored '+cleanName(h.turnovers<v.turnovers?a:b)+'.':''}</p><p class="rtl-muted">${esc(a.abbreviation)} threw on ${pct(h.pass,h.pass+h.run)} of run/pass plays and converted ${pct(h.thirdMade,h.third)} on third down. ${esc(b.abbreviation)} threw on ${pct(v.pass,v.pass+v.run)} and converted ${pct(v.thirdMade,v.third)}.</p>`+
         '<h3>Top performers</h3>'+top.map(([id])=>tile(name(id),Object.entries(g.players[id]).filter(([k,n])=>['passYards','rushYards','receiveYards','sacks','tackles','interceptions'].includes(k)&&n).map(([k,n])=>n+' '+statName(k).toLowerCase()).join(' · '))).join(''))+
         panel(head('Scoring summary')+g.scoring.map(e=>tile(eventDescription(e,g.names),'Q'+e.q+' · '+sclock(e.clock)+' · '+esc(g.teams[e.side].abbreviation))).join('')),
@@ -413,7 +544,8 @@ export async function mountRTL(host,{store,active,go,call:override}){
       drives:()=>panel(head('Drive summaries')+g.drives.map(d=>tile(esc(g.teams[d.side].abbreviation)+' · '+esc(d.outcome||'End of period'),`Q${d.quarter} · Start ${d.start} · ${d.plays} plays · ${d.yards} yd · ${sclock(d.seconds)}`)).join('')),
       usage:()=>panel(head('Player participation','Energy shown at the final whistle.')+g.participation.map((side,i)=>`<details ${i===0?'open':''}><summary>${esc(g.teams[i].abbreviation)}</summary>${table(['Player','Snaps','Energy'],Object.entries(side).sort((a,b)=>b[1].snaps-a[1].snaps).map(([id,x])=>[name(id),x.snaps,x.energy+'%']))}</details>`).join(''))
     };
-    return head('Final score',esc(g.type==='official'?leagues[g.level]+' · '+g.season:'Exhibition')+' · '+date(g.at),btn('Game center','nav','games'))+
+    return head('Final score',esc(g.type==='official'?leagues[g.level]+' · '+g.season:'Exhibition')+' · '+date(g.at),
+      `<div class="rtl-row">${btn('Watch replay','replay-start')}${btn('Game center','nav','games')}</div>`)+
       panel(matchup(a,b,g.score)+table(['Team',...half.map((_,i)=>i>=4?'OT'+(i-3):'Q'+(i+1)),'Final'],g.teams.map(t=>[esc(t.abbreviation),...(t.id===a.id?g.quarters.home:g.quarters.away),g.score[teamsMap[t.id]]])))+
       `<div class="rtl-segment">${[['summary','Summary'],['box','Box score'],['play','Plays'],['drives','Drives'],['usage','Participation']].map(([k,v])=>chip(v,'report-tab',k,reportTab)).join('')}</div>`+
       content[reportTab]();
@@ -429,10 +561,20 @@ export async function mountRTL(host,{store,active,go,call:override}){
   function history(){
     const d=detail, t=data.team;
     const totals=d.results.reduce((a,r)=>(a[0]+=Number(r.place===1),a[1]+=Number(r.next>r.level),a[2]+=Number(r.next<r.level),a),[0,0,0]);
+    const historic=[...d.results].reverse(), firstTitle=historic.find(r=>r.place===1)||t.firstTitle;
+    const earnedPromotion=historic.find(r=>r.next>r.level);
+    const firstPromotion=earnedPromotion?{week:earnedPromotion.week,level:earnedPromotion.next}:t.firstPromotion;
+    const milestones=[t.firstWin&&tile('First official win',date(t.firstWin.at),btn('Watch game','watch',t.firstWin.id)),
+      firstPromotion&&tile('First promotion','Week of '+esc(firstPromotion.week)+' · '+leagues[firstPromotion.level]),
+      firstTitle&&tile('First championship','Week of '+esc(firstTitle.week)+' · '+leagues[firstTitle.level])].filter(Boolean);
     return head('Trophy room','Franchise history and financial activity.')+
       `<div class="rtl-kpis">${kpi(totals[0],'Titles')}${kpi(totals[1],'Promotions')}${kpi(totals[2],'Relegations')}${kpi((t.record?.wins||0)+'–'+(t.record?.losses||0),'Official record')}</div>`+
+      panel(head('Franchise firsts')+(milestones.length?milestones.join(''):'<p class="rtl-muted">Your first official win, promotion, and title will appear here.</p>'))+
+      panel(head('Retired numbers')+(t.retiredNumbers?.length?
+        [...t.retiredNumbers].sort((a,b)=>a.number-b.number).map(h=>tile(esc(identity(h.player).name),date(h.at),`<strong class="rtl-retired-number">#${h.number}</strong>`)).join(''):
+        '<p class="rtl-muted">Honor a player from their profile after 14 days with the club and 200 official snaps.</p>'))+
       panel(head('Season finishes')+(d.results.length?d.results.map(r=>tile('#'+r.place+' · '+leagues[r.level],r.week+(r.next!==r.level?' · Moved to '+leagues[r.next]:''))).join(''):'<p class="rtl-muted">Your first finish is recorded when a season ends.</p>'))+
-      panel(head('Head-to-head records')+(d.headToHead?.length?d.headToHead.map(r=>tile(esc(r.name),r.wins+'–'+r.losses,btn('Last meeting','report',r.lastGame))).join(''):'<p class="rtl-muted">Official opponents appear here after kickoff.</p>'))+
+      panel(head('Head-to-head records')+(d.headToHead?.length?d.headToHead.map(r=>tile(esc(r.name),r.wins+'–'+r.losses+(r.lastPlayoffLoss?' · Last playoff loss '+esc(r.lastPlayoffLoss.week):''),btn('Last meeting','watch',r.lastGame))).join(''):'<p class="rtl-muted">Official opponents appear here after kickoff.</p>'))+
       panel(head('Transaction ledger',money(t.balance)+' available')+(d.ledger.length?d.ledger.map(l=>tile(esc(l.kind),date(l.at)+(l.detail?' · '+esc(l.detail):''),`<strong>${l.delta<0?'−':'+'}${money(Math.abs(l.delta))}</strong>`)).join(''):'<p class="rtl-muted">No transactions recorded.</p>'));
   }
   function render(){
@@ -449,10 +591,10 @@ export async function mountRTL(host,{store,active,go,call:override}){
       html=hero('The Rec Club','Road to<br>the League','Build your team. Earn your place.')+
         panel(head('Found your franchise','Start in High School with a 53-player roster, a five-player welcome pack, and $1,000.')+teamForm(null,'create'));
     }else{
-      const content={home:office,roster,depth,plan,training,player,market,league,scouting,packs,exhibition,games,report,statistics:statisticsPage,history,
+      const content={home:office,roster,depth,plan,training,player,market,league,scouting,packs,exhibition,games,watch:replayBoard,report,statistics:statisticsPage,history,
         settings:()=>head('Franchise settings','Road to the League · Version '+VERSION)+panel(teamForm(data.team,'settings'))+btn('Return to The Rec Club','hub'),
         more:()=>head('Franchise menu')+`<div class="rtl-grid">${modes.map(([k,l,i])=>btn(ico(i)+' '+esc(l),'nav',k)).join('')}</div>`};
-      const needs=['player','league','exhibition','report','statistics','history'];
+      const needs=['player','league','exhibition','watch','report','statistics','history'];
       const view=needs.includes(page)&&!detail?empty(error?'Page unavailable':'Loading league data',error?esc(error):''):content[page]();
       html=`<div class="rtl-shell">${nav()}<div class="rtl-content">${view}</div></div>`;
     }
@@ -485,7 +627,13 @@ export async function mountRTL(host,{store,active,go,call:override}){
       const [games,humans]=await Promise.all([call('exhibitions'),call('clubs')]);
       detail=games;clubs=[...new Map([...clubs,...humans].map(t=>[t.id,t])).values()];
     }else if(next==='player'){detail=await call('profile',{id:value});selected=value;}
-    else if(next==='report'){detail=await call('report',{id:value});reportTab='summary';reportQuarter='all';}
+    else if(next==='report'||next==='watch'){
+      detail=await call('report',{id:value});
+      timeline=gameTimeline(detail.events);
+      replayIndex=-1;
+      if(next==='report')revealResult(value);
+      reportTab='summary';reportQuarter='all';
+    }
     else if(next==='history')detail=await call('history');
     else if(next==='statistics')detail=await call('leaders',{level:data.team.level,...statistics});
     window.scrollTo(0,0);
@@ -523,7 +671,9 @@ export async function mountRTL(host,{store,active,go,call:override}){
       const next=await call('reserve',{after:data.reserveNext});
       data.reserve.push(...next.rows);data.reserveNext=next.next;catalogVisible+=24;
     },
-    player:v=>navigation('player',v), scout:v=>navigation('scouting',v), report:v=>navigation('report',v),
+    player:v=>navigation('player',v), scout:v=>navigation('scouting',v), report:v=>navigation('report',v),watch:v=>navigation('watch',v),
+    'replay-start':()=>{page='watch';replayIndex=-1;window.scrollTo(0,0);},
+    'replay-next':replayNext,'replay-toggle':replayToggle,'replay-finish':replayFinish,
     'depth-mode':async v=>{depthMode=v;},'depth-tab':async v=>{depthTab=v;},
     'auto-depth':v=>mutation('depth',{auto:v,exhibition:depthMode==='exhibition'},'Recommended lineup saved.'),
     'plan-mode':async v=>{planMode=v;detail=null;},
@@ -542,6 +692,8 @@ export async function mountRTL(host,{store,active,go,call:override}){
       requestAnimationFrame(()=>host.querySelector('[name="training-name"]')?.focus());
     },
     'training-more':async()=>{trainingLimit+=trainingPageSize;},
+    'start-role':role=>startRole(role),
+    'recruit-market':v=>{filter={...filter,recruitRole:v};compare=null;},
     'move-reserve':async v=>{await mutation('reserve',{id:v},'Player moved to reserve.');detail=await call('profile',{id:v});},
     activate:async v=>{await mutation('activate',{id:v},'Player activated.');detail=await call('profile',{id:v});},
     sell:async v=>{
@@ -578,13 +730,18 @@ export async function mountRTL(host,{store,active,go,call:override}){
   function marketPayload(){
     return {sort:filter.sort,tier:filter.rarity?Number(filter.rarity):null,position:filter.position};
   }
+  async function startRole(role,swap){
+    const copy=detail.copy;
+    await mutation(copy.active?'assignRole':'activate',{id:copy.id,role,swap},'Starter assigned at '+rname(role)+'.');
+    detail=await call('profile',{id:copy.id});
+  }
   async function playExhibition(mode,challenge){
     const token='exhibit:'+mode+':'+(challenge||'');
     if(lastAction?.key!==token)lastAction={key:token,nonce:crypto.randomUUID()};
     const result=await call('exhibition',{mode,challenge},lastAction.nonce);
     lastAction=null;
     await update();
-    if(result.id){await navigation('report',result.id);tell(result.paid?'Daily exhibition recorded.':'Exhibition complete.');}
+    if(result.id){await navigation('watch',result.id);tell(result.paid?'Daily exhibition recorded.':'Exhibition ready to watch.');}
   }
   const asProfile=f=>({name:f.name,city:f.city,abbreviation:f.abbreviation.toUpperCase(),logo:Number(f.logo),colors:[f.primary,f.secondary],
     motion:!!f.motion,compact:!!f.compact,notifications:!!f.notifications});
@@ -592,7 +749,13 @@ export async function mountRTL(host,{store,active,go,call:override}){
     create:async f=>{await mutation('create',asProfile(f),'Your franchise is ready.');},
     settings:async f=>{await mutation('settings',asProfile(f),'Settings saved.');},
     'roster-filter':async f=>{filter=f;catalogVisible=18;},
-    'market-filter':async f=>{filter=f;marketData=await call('markets',marketPayload());marketKey=JSON.stringify(filter);compare=null;},
+    'market-filter':async f=>{filter={...f,recruitRole:filter.recruitRole};marketData=await call('markets',marketPayload());marketKey=JSON.stringify(filter);compare=null;},
+    'recruiting-needs':async f=>{await mutation('recruitingNeeds',{roles:[...new Set([f['need-0'],f['need-1'],f['need-2']].filter(Boolean))]},'Recruiting needs saved.');},
+    'start-role':async f=>{await startRole(f.role,f.swap);},
+    'retire-number':async f=>{
+      if(window.confirm('Add #'+f.number+' and '+identity(detail.copy.player).name+' to the Trophy Room?'))
+        await mutation('retireNumber',{id:detail.copy.id,number:Number(f.number)},'Number retired in the Trophy Room.');
+    },
     'league-filter':async f=>{const next=Number(f.level),different=next!==leagueLevel;leagueLevel=next;leagueWeek=different?'':f.week;await navigation('league');},
     'stats-filter':async f=>{statistics={level:Number(f.level),team:!!f.team,allTime:!!f.allTime,category:f.category,week:f.week||undefined};await navigation('statistics');},
     'box-sort':async f=>{reportSort=f.sort;},
@@ -672,7 +835,14 @@ export async function mountRTL(host,{store,active,go,call:override}){
   }
   host.addEventListener('click',clicked);host.addEventListener('submit',submitted);
   host.addEventListener('change',changed);host.addEventListener('input',edited);
-  const interval=setInterval(tickers,15000);
+  const interval=setInterval(()=>{
+    tickers();
+    const now=getNow(), scheduled=data?.upcoming?.[0]?.scheduled;
+    if(page==='home'&&!working&&scheduled&&now>=scheduled&&now-scheduled<900000&&now-lastKickoffRefresh>=45000){
+      lastKickoffRefresh=now;
+      operation(null,update);
+    }
+  },15000);
   render();
   if(!store.offline){
     try{
@@ -682,7 +852,7 @@ export async function mountRTL(host,{store,active,go,call:override}){
     render();
   }
   return ()=>{
-    disposed=true;clearInterval(interval);clearTimeout(flashTimer);
+    disposed=true;clearInterval(interval);clearTimeout(flashTimer);pauseReplay();
     if(active())host.classList.remove('rtl','rtl-reduced');
     host.removeEventListener('click',clicked);host.removeEventListener('submit',submitted);
     host.removeEventListener('change',changed);host.removeEventListener('input',edited);

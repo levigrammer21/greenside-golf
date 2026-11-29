@@ -142,6 +142,27 @@ body.rtl-mode #bottom { display:none }
 .rtl [aria-busy=true] { cursor:progress }
 .rtl [hidden] { display:none!important }
 .rtl-notify { min-height:56px }
+.rtl-game-ready { border-color:#738753; background:linear-gradient(105deg,#303c22,#152231 72%) }
+.rtl-next-game { align-content:start }
+.rtl-stakes { color:var(--lime); font-weight:750 }
+.rtl-brief { display:grid; gap:4px; min-width:0; padding:10px 12px; border:1px solid var(--line); border-radius:8px; background:#0d1723 }
+.rtl-brief .rtl-b { justify-self:start; margin-top:3px }
+.rtl-absence { border-color:#786347; background:#211c1b }
+.rtl-absence strong { color:#ffda91 }
+.rtl-watch { background:linear-gradient(150deg,#233247,#111c29 57%) }
+.rtl-replay-score { display:grid; gap:5px; text-align:center; color:var(--lime); font-variant-numeric:tabular-nums }
+.rtl-replay-field { position:relative; min-height:72px; overflow:hidden; border:1px solid #5d8064; border-radius:6px; box-shadow:inset 0 0 0 4px #193a31; background:repeating-linear-gradient(90deg,transparent 0 calc(10% - 1px),#cbebd78c calc(10% - 1px) 10%),repeating-linear-gradient(90deg,#204940 0 10%,#255449 10% 20%) }
+.rtl-replay-field::before,.rtl-replay-field::after { content:""; position:absolute; left:4%; right:4%; height:6px; background:repeating-linear-gradient(90deg,#cbe8cd88 0 1px,transparent 1px 2%); pointer-events:none }
+.rtl-replay-field::before { top:30% }
+.rtl-replay-field::after { bottom:30% }
+.rtl-replay-field span { width:10px; height:24px; border:2px solid #0f201c; border-radius:50%; transform:translate(-50%,-50%) rotate(22deg); position:absolute; top:50%; z-index:1; background:var(--lime); box-shadow:0 0 0 3px #d7f8784d }
+.rtl-replay-progress { width:100%; height:8px; accent-color:var(--lime) }
+.rtl-turn-play { color:var(--ink); text-align:right; max-width:58%; overflow-wrap:anywhere }
+.rtl-fit { grid-template-columns:minmax(0,1fr) auto; gap:8px 12px }
+.rtl-fit small { display:block }
+.rtl-fit-rating { text-align:right }
+.rtl-fit-rating b,.rtl-retired-number { color:var(--lime); font-size:1.25rem; font-variant-numeric:tabular-nums }
+.rtl-fit-action { grid-column:1/-1; min-width:0 }
 .rtl-reduced *,.rtl-reduced *::before,.rtl-reduced *::after { animation:none!important; transition:none!important }
 @media(max-width:900px){
   .rtl-shell { grid-template-columns:1fr }
