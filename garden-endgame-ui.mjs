@@ -2,9 +2,9 @@ import {
   fairRound,fairSeason,fairEvents,fairCandidates,fairScore,fairTarget,fairDescription,awardColors,
   fairSubjectName,fairChoiceDetail,entryMeasure,fairEndgame,claimableFair,fairStandings,ranksFor,roundEnds,
   MILL_TRACKS,millDone,millAvailable
-} from './garden-endgame.mjs?v=4.1.0';
-import {CROPS} from './garden-catalog.mjs?v=4.1.0';
-import {LIVESTOCK,FISH,homestead,animalTitle,animalGenetics,sexLabel,canFoundLine,familyTree} from './garden-homestead.mjs?v=4.1.0';
+} from './garden-endgame.mjs?v=4.2.0';
+import {CROPS} from './garden-catalog.mjs?v=4.2.0';
+import {LIVESTOCK,FISH,homestead,animalTitle,animalGenetics,sexLabel,canFoundLine,familyTree} from './garden-homestead.mjs?v=4.2.0';
 
 export function endgameUI({btn,empty,esc,hint,row,saleLabel,section,tags,timer,token}){
   const links=(...buttons)=>'<div class="bb-small-actions">'+buttons.join('')+'</div>';

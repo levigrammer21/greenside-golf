@@ -1,4 +1,4 @@
-import {BAIT,RODS,FISH,standardFish,tackle,encounter,gearMatches} from './garden-tackle.mjs?v=4.1.0';
+import {BAIT,RODS,FISH,standardFish,tackle,encounter,gearMatches} from './garden-tackle.mjs?v=4.2.0';
 export {FISH};
 const MINUTE=60000;
 const DAY=1440*MINUTE;
@@ -244,6 +244,7 @@ export function applyHomestead(g,op,roll,castRoll=roll) {
       const animals=op.pen?h.animals.filter(x=>x.species===a.species):[a];
       const count=collectLivestock(h,animals,at);
       if(!count)throw Error('Nothing is ready, or the farm basket is full.');
+      payload={count};
       message='Collected '+count+' × '+spec.product+'.';
     } else if(type==='nameAnimal'){
       a.name=String(op.name??'').trim().slice(0,20);
@@ -252,6 +253,7 @@ export function applyHomestead(g,op,roll,castRoll=roll) {
   }else if(type==='collectBarn'){
     const count=collectLivestock(h,h.animals,at);
     if(!count)throw Error('No goods are ready to collect.');
+    payload={count};
     message='Collected '+count+' farm goods.';
   }else if(type==='sellStock'){
     const [species,rawGrade]=String(op.stock).split(':');

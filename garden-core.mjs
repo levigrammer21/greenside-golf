@@ -1,12 +1,14 @@
-import {PLOTS,BED_SITES,EXHIBITS,PATH_SPOTS,PATH_STYLES,bedSite,siteOccupant,specimens} from './garden-landscape.mjs?v=4.1.0';
-export {PLOTS};
-import {applyEndgame,trophyScene} from './garden-endgame.mjs?v=4.1.0';
-import {applyCrew,compareSeeds,handActive} from './garden-crew.mjs?v=4.1.0';
-import {HOMESTEAD_ACTIONS,applyHomestead,farmScene,lineScene} from './garden-homestead.mjs?v=4.1.0';
-import {CROPS,MUTATIONS,WEATHER,WEATHER_ODDS,EGGS,PETS,EXPANSIONS,MILESTONES, BREEDING_LESSONS, BREEDING_CONTRACTS, CLUB_TRACKS, CLUB_PRIZE, SHINY_CHANCE} from './garden-catalog.mjs?v=4.1.0';
+import {INCUBATOR_PRICES,incubatorCount,incubatorNests,firstFreeIncubator,setIncubatorNest} from './garden-incubators.mjs?v=4.2.0';
+import {HOLIDAY_DECOR,noteWinterAction,winterAction} from './garden-holiday.mjs?v=4.2.0';
+import {PLOTS,BED_SITES,EXHIBITS,PATH_SPOTS,PATH_STYLES,DECOR_SPOTS,bedSite,siteOccupant,specimens,placementConflict,pieceAt,stashKey,removePiece,openBedSite} from './garden-landscape.mjs?v=4.2.0';
+export {PLOTS,DECOR_SPOTS};
+import {applyEndgame,trophyScene} from './garden-endgame.mjs?v=4.2.0';
+import {applyCrew,compareSeeds,handActive} from './garden-crew.mjs?v=4.2.0';
+import {HOMESTEAD_ACTIONS,applyHomestead,farmScene,lineScene} from './garden-homestead.mjs?v=4.2.0';
+import {CROPS,MUTATIONS,WEATHER,WEATHER_ODDS,EGGS,PETS,EXPANSIONS,MILESTONES, BREEDING_LESSONS, BREEDING_CONTRACTS, CLUB_TRACKS, CLUB_PRIZE, SHINY_CHANCE} from './garden-catalog.mjs?v=4.2.0';
 export {CROPS,MUTATIONS,WEATHER,EGGS,PETS,EXPANSIONS,MILESTONES, BREEDING_LESSONS, BREEDING_CONTRACTS, CLUB_TRACKS, CLUB_PRIZE, SHINY_CHANCE};
 export const SEASON='long-haul-2026';
-export const GARDEN_VERSION='4.1.0';
+export const GARDEN_VERSION='4.2.0';
 export const YARD_LIMIT=6;
 export const PET_CAPACITY=64;
 export const MARKET_LIMIT=12;
@@ -26,13 +28,12 @@ export const DECOR = {
   flowers: { name:'Wildflowers', icon:'🌼', price:380 },
   lantern: { name:'Path Lantern', icon:'🏮', price:900 },
   bench: { name:'Cedar Bench', icon:'🪑', price:1800 },
-  trellis: { name:'Rose Arch', icon:'🌹', price:5300 }
+  trellis: { name:'Rose Arch', icon:'🌹', price:5300 },
+  fountain:{name:'Garden Fountain',icon:'⛲',price:28000,color:'#b5c9b4'},
+  topiary:{name:'Sculpted Stag',icon:'♧',price:125000,color:'#5e8c6a'},
+  pavilion:{name:'Moonstone Pavilion',icon:'✦',price:580000,color:'#b9bad9'},
+  ...HOLIDAY_DECOR
 };
-export const DECOR_SPOTS = [
-  {x:445,y:477}, {x:505,y:477}, {x:591,y:466}, {x:694,y:468}, {x:580,y:600}, {x:744,y:480},
-  {x:348,y:372}, {x:761,y:376}
-];
-
 export const FAIR_CLASSES = [
   { name:'Biggest Harvest', description:'Your heaviest single crop', field:'weight', kind:'weight' },
   { name:'Best in Bloom', description:'The most valuable flower', field:'value', kind:'bloom' },
@@ -106,12 +107,12 @@ export function weather(now) {
     upcoming:[1,2].map(offset=>({...weatherAt(slot+offset),starts:(slot+offset)*WINDOW}))};
 }
 export function market(g,now) {
-  const slot=cycle(now), rare=Object.keys(CROPS).filter(k=>CROPS[k].rare);
+  const slot=cycle(now), rare=Object.keys(CROPS).filter(k=>CROPS[k].rare&&!CROPS[k].seasonal);
   const unlocked=rare.filter(k=>CROPS[k].tier<=level(g));
   const locked=rare.filter(k=>CROPS[k].tier>level(g));
   const roll=random('seed-shed:'+slot);
   const featured=new Set([...(unlocked.length?[pick(unlocked,roll)]:[]),...(locked.length?[pick(locked,roll)]:[])]);
-  return Object.entries(CROPS).filter(([id,crop])=>!crop.rare||featured.has(id))
+  return Object.entries(CROPS).filter(([id,crop])=>!crop.seasonal&&(!crop.rare||featured.has(id)))
     .map(([id,crop])=>({id,...crop,locked:level(g)<crop.tier,
       left:crop.rare?Math.max(0,2-(g.shop.slot===slot?g.shop.buys:0)):null}));
 }
@@ -125,7 +126,7 @@ export function orders(g,now) {
   const rank=level(g);
   const band=rank<4?rank:Math.floor(rank/4)*4;
   const rowId=slot;
-  const all=Object.entries(CROPS);
+  const all=Object.entries(CROPS).filter(([,c])=>!c.seasonal);
   const lists=[['radish','carrot'],['carrot','strawberry'],
     all.filter(([,c])=>!c.rare&&c.tier>=2&&c.tier<=Math.max(2,band)).map(([id])=>id),
     all.filter(([,c])=>c.tier>=Math.max(3,band-4)&&c.tier<=Math.max(3,band)).map(([id])=>id)];
@@ -174,11 +175,12 @@ export function awayReport(g,from,now) {
   if(!Number.isFinite(from)||from<=0||now-from<60_000)return null;
   const ripe=g.slots.flatMap((p,i)=>p&&p.ready>from&&p.ready<=now?[{plot:i,...phenotype(p,g)}]:[]);
   ripe.sort((a,b)=>b.unit-a.unit);
-  const egg=g.nest&&g.nest.ready>from&&g.nest.ready<=now?g.nest.type:null;
+  const eggs=incubatorNests(g).filter(egg=>egg&&egg.ready>from&&egg.ready<=now);
+  const egg=eggs[0]?.type??null;
   const current=weather(now), previous=weather(from);
   const changedWeather=previous.name!==current.name?current:null;
   if(!ripe.length&&!egg&&!changedWeather)return null;
-  return {ripe,egg,weather:changedWeather};
+  return {ripe,egg,eggs,weather:changedWeather};
 }
 function newSeed(crop, id, roll = random(id)) {
   const genes = Object.fromEntries(GENES.map(gene => [gene, 28+Math.floor(roll()*48)]));
@@ -349,7 +351,7 @@ function collect(g, plant, now, roll) {
   addXP(g,4+CROPS[result.crop].tier*3+result.mutations.length*3);
   const extras = [];
   if (g.seeds.length<115 && roll() < .135 + perk(g,'seeds')*.7) {
-    const rare = Object.keys(CROPS).filter(k=>CROPS[k].rare && CROPS[k].tier <= level(g));
+    const rare = Object.keys(CROPS).filter(k=>CROPS[k].rare && !CROPS[k].seasonal && CROPS[k].tier <= level(g));
     const crop = rare.length && roll()<.13 ? pick(rare,roll) : result.crop;
     g.seeds.push(newSeed(crop,result.id+'-found',roll));
     extras.push(CROPS[crop].name+' seed');
@@ -364,7 +366,7 @@ function collect(g, plant, now, roll) {
 }
 
 function eggDrop(g,roll) {
-  const pool=Object.entries(EGGS).filter(([,egg])=>level(g)>=egg.level);
+  const pool=Object.entries(EGGS).filter(([,egg])=>!egg.seasonal&&level(g)>=egg.level);
   return pool[Math.floor(Math.pow(roll(),1.7)*pool.length)][0];
 }
 export function seedInheritance(a,b,garden) {
@@ -439,11 +441,42 @@ export function action(garden, op) {
     if(from!==undefined&&bedSite(g,plot)!==from)throw Error('That bed moved. Open the layout again.');
     const occupied=siteOccupant(g,site);
     if(occupied!==undefined&&occupied<plotCount(g))throw Error('Another bed already occupies that site.');
+    if(placementConflict(g,plotCount(g),site,'bed',{plot}))throw Error('Leave room for nearby beds and decorations.');
     const positions=PLOTS.map(p=>bedSite(g,p.i));
     if(occupied!==undefined)positions[occupied]=positions[plot];
     positions[plot]=site;
     g.decor.bedSites=positions;
     message='Bed '+(plot+1)+' moved with its crop and soil.';
+  } else if(type==='gridPlace'||type==='gridMove'||type==='gridStore'){
+    const from=op.from, moving=type!=='gridPlace';
+    const piece=moving?pieceAt(g,from):op.piece;
+    if(!piece||(moving&&piece!==op.piece))throw Error('That decoration or path moved. Select it again.');
+    const [kind,id]=piece.split(':');
+    const catalog=kind==='d'?DECOR:kind==='p'?PATH_STYLES:null;
+    if(!catalog||!Object.hasOwn(catalog,id))throw Error('Choose a decoration or path.');
+    const spec=catalog[id], storage=g.decor.storage??={}, key=stashKey(piece);
+    const tiles=g.decor.grid??={};
+    if(type==='gridStore'){
+      if((storage[key]??0)>=99)throw Error('Storage is full for that item.');
+      removePiece(g,from);
+      storage[key]=(storage[key]??0)+1;
+      message=spec.name+' moved to storage.';
+    }else{
+      const {site}=op;
+      if(!Number.isInteger(site)||!BED_SITES[site]?.label||placementConflict(g,plotCount(g),site,kind,{from}))
+        throw Error('Choose a clear grid square.');
+      if(moving){
+        if(from.kind==='grid'&&from.site===site)throw Error('Choose a different square.');
+        removePiece(g,from);
+      }else if(storage[key]){
+        if(--storage[key]===0)delete storage[key];
+      }else{
+        if(!spec.price)throw Error('Get this decoration from the Christmas Market.');
+        coins(g,spec.price);
+      }
+      tiles[site]=piece;
+      message=spec.name+(moving?' moved.':' placed.');
+    }
   } else if(type==='gardenPath'){
     if(!Number.isInteger(op.site)||!PATH_SPOTS[op.site]||(op.style!==null&&!Object.hasOwn(PATH_STYLES,op.style)))throw Error('Choose a path site and material.');
     const paths=g.decor.paths??={};
@@ -643,37 +676,56 @@ export function action(garden, op) {
     const unlock=EXPANSIONS[g.expansion+1];
     if (!unlock) throw Error('Your garden is fully expanded.');
     if (level(g)<unlock.level) throw Error('Reach Garden Level '+unlock.level+' first.');
+    const plot=unlock.count-1, original=bedSite(g,plot);
+    const site=openBedSite(g,plot,original);
+    if(site===undefined)throw Error('Make room in Garden Designer before unlocking another bed.');
     coins(g,unlock.cost);
+    if(site!==original)g.decor.bedSites=PLOTS.map(p=>p.i===plot?site:bedSite(g,p.i));
     g.expansion++;
     message='Bed '+unlock.count+' is open!';
+  } else if(type==='winterClaim'||type==='winterBuy'){
+    message=winterAction(g,op,newSeed);
+  } else if(type==='buyIncubator'){
+    const count=incubatorCount(g);
+    if(count>=INCUBATOR_PRICES.length)throw Error('The lodge already has three incubators.');
+    if(op.count!==count)throw Error('The incubator room changed. Open it again.');
+    coins(g,INCUBATOR_PRICES[count]);
+    g.incubatorCount=count+1;
+    message='Incubator '+g.incubatorCount+' is ready to use.';
   } else if (type==='buyEgg') {
     const egg=EGGS[op.egg];
-    if (!egg || level(g)<egg.level) throw Error('That egg is still locked.');
+    if (!egg || egg.seasonal || level(g)<egg.level) throw Error('That egg is still locked.');
     if (g.eggs.length>=12) throw Error('Your egg basket is full.');
     coins(g,egg.price);
     g.eggs.push({id,type:op.egg});
     message=egg.name+' added to your basket.';
   } else if (type==='incubate') {
-    if (g.nest) throw Error('There’s already an egg in the incubator.');
+    const slot=op.slot??firstFreeIncubator(g);
+    if(!Number.isInteger(slot)||slot<0||slot>=incubatorCount(g)||incubatorNests(g)[slot])
+      throw Error('Choose an empty incubator.');
     const egg=get(g.eggs,op.egg,'That egg');
-    g.nest={...remove(g.eggs,egg.id),ready:at+EGGS[egg.type].time*1000};
-    message='Egg is warming up.';
+    setIncubatorNest(g,slot,{...remove(g.eggs,egg.id),ready:at+EGGS[egg.type].time*1000});
+    message='Egg is warming up in incubator '+(slot+1)+'.';
   } else if (type==='hatch') {
-    if (!g.nest||at<g.nest.ready) throw Error('Your egg needs more time.');
+    const nests=incubatorNests(g);
+    const slot=op.slot??nests.findIndex(egg=>egg&&egg.ready<=at);
+    const current=Number.isInteger(slot)?nests[slot]:null;
+    if(!current||at<current.ready)throw Error('Your egg needs more time.');
+    if(op.expectedEgg&&op.expectedEgg!==current.id)throw Error('This incubator changed. Check the egg again.');
     if (g.pets.length>=PET_CAPACITY) throw Error('Your pet lodge is full. Make room first.');
-    const egg=EGGS[g.nest.type], draw=random('egg:'+g.nest.id);
+    const egg=EGGS[current.type], draw=random('egg:'+current.id);
     let index=0, ticket=draw()*100;
     while (index<egg.odds.length-1 && ticket>=egg.odds[index]) {ticket-=egg.odds[index];index++;}
     const species=egg.species[index];
-    const shiny=random('shiny:'+g.nest.id)()<SHINY_CHANCE;
-    const pet={id:'pet-'+g.nest.id,species,coat:Math.floor(draw()*6),mark:Math.floor(draw()*4),
+    const shiny=random('shiny:'+current.id)()<SHINY_CHANCE;
+    const pet={id:'pet-'+current.id,species,coat:Math.floor(draw()*6),mark:Math.floor(draw()*4),
       variant:shiny?'shiny':null,name:'',xp:0,hatched:at};
     g.pets.push(pet);
     if (g.yardPets.length<YARD_LIMIT) {
       g.yardPets.push(pet.id);
       g.pet??=pet.id;
     }
-    g.nest=null;
+    setIncubatorNest(g,slot,null);
     g.stats.eggs++;
     addXP(g,14);
     payload=pet;
@@ -703,7 +755,7 @@ export function action(garden, op) {
     if (op.decor===null) {delete g.decor[slot];message='Decoration cleared.';}
     else {
       const decor=DECOR[op.decor];
-      if (!decor) throw Error('Choose a decoration.');
+      if (!decor||!decor.price) throw Error('Choose a decoration.');
       if (g.decor[slot]===op.decor) throw Error('That decoration is already there.');
       coins(g,decor.price);
       g.decor[slot]=op.decor;
@@ -750,6 +802,7 @@ export function action(garden, op) {
     g.seeds.push(seed);
     message=CROPS[seed.crop].name+' seed added to your tin.';
   } else throw Error('Unknown garden action.');
+  noteWinterAction(g,op,payload);
   if(handActive(g,'sorter',at))g.seeds.sort(compareSeeds);
   g.updated=Math.max(at,g.updated);
   g.rev++;
@@ -759,7 +812,8 @@ export function action(garden, op) {
 export function gardenSnapshot(g, owner, name) {
   const describe=({id,species,coat,mark,name,variant})=>({id,species,coat,mark,name,variant:variant??null});
   const pet=petOf(g), outside=new Set(yardIds(g)), trophies=trophyScene(g), featuredLine=lineScene(g.homestead);
-  return {owner,name,level:level(g),expansion:g.expansion,slots:g.slots,decor:g.decor,
+  const {storage,...decor}=g.decor;
+  return {owner,name,level:level(g),expansion:g.expansion,slots:g.slots,decor,
     display:g.display,fair:g.fair,pet:pet?describe(pet):null,
     roamingPets:g.pets.filter(p=>outside.has(p.id)&&p.id!==g.pet).map(describe),farmAnimals:farmScene(g.homestead),...(trophies.length?{trophies}:{}),...(featuredLine?{featuredLine}:{}),updated:g.updated};
 }

@@ -43,7 +43,11 @@ export const CROPS={
   rainbow:crop('Prismberry','🌈','#aaadf5','berry',28,3650000,2890000,21600,350,3,'Mythic'),
   midnightplum:crop('Midnight Plum','🟣','#a590e6','tree',26,1960000,1380000,16900,1100,4,'Legendary'),
   worldapple:crop('Worldtree Apple','🍎','#e784bf','tree',30,5800000,4220000,28800,2800,4,'Mythic'),
-  kingpumpkin:crop('King of the Harvest','🎃','#f7ae58','vine',32,9500000,19600000,36000,28000,1,'Mythic')
+  kingpumpkin:crop('King of the Harvest','🎃','#f7ae58','vine',32,9500000,19600000,36000,28000,1,'Mythic'),
+  peppermint:{...crop('Peppermint Bloom','🌸','#dc6890','bloom',2,120,250,240,370,1,'Seasonal'),seasonal:true},
+  cranberry:{...crop('Cranberry Garland','🍒','#cc5862','berry',3,330,320,470,260,3,'Seasonal'),seasonal:true},
+  frostpear:{...crop('Frostlight Pear','🍐','#a2cadd','tree',8,5200,4200,1250,725,4,'Seasonal'),seasonal:true},
+  sugarplum:{...crop('Sugarplum Fir','🎄','#d49bcb','tree',15,98000,76000,3400,1480,4,'Seasonal'),seasonal:true}
 };
 
 export const MUTATIONS={
@@ -116,13 +120,18 @@ export const PETS=Object.fromEntries([
   ['dragon','Tiny Orchard Dragon','🐉','#a1d6ab','Mythic','seeds','horns'],
   ['unicorn','Starlight Unicorn','🦄','#edc7f2','Mythic','breed','horns'],
   ['moonhare','Moon Hare','🌙','#cdc4f3','Legendary','seeds','rabbit'],
-  ['coconutcrab','Coconut Crab','🦀','#ec9c85','Rare','sale','crab']
+  ['coconutcrab','Coconut Crab','🦀','#ec9c85','Rare','sale','crab'],
+  ['gingerhare','Gingerbread Hare','🐇','#c69270','Uncommon','seeds','rabbit'],
+  ['snowturtle','Snowcap Turtle','🐢','#a1bfd0','Rare','water','turtle'],
+  ['hollyfawn','Holly Reindeer','🦌','#c49377','Epic','breed','horns'],
+  ['northfox','Northstar Fox','🦊','#b4cfe8','Legendary','mutation','fox']
 ].map(([id,name,icon,color,rarity,effect,shape])=>[id,pet(name,icon,color,rarity,effect,perks[effect],shape)]));
 
 const egg=(name,icon,color,level,price,time,contents)=>({
   name,icon,color,level,price,time,species:contents.map(row=>row[0]),odds:contents.map(row=>row[1])
 });
 export const EGGS={
+  winter:{...egg('Snowglobe Egg','❄','#9ecedc',1,0,1800,[['gingerhare',59],['snowturtle',27],['hollyfawn',12],['northfox',2]]),seasonal:true},
   meadow:egg('Meadow Egg','🥚','#ead4ad',1,190,240,[['bee',30],['rabbit',25],['snail',19],['duck',13],['mouse',8],['frog',4.7],['firefly',.3]]),
   hedgerow:egg('Hedgerow Egg','🪺','#d5cd88',3,780,810,[['mouse',29],['sparrow',27],['ladybug',20],['hedgehog',16],['fox',7.5],['moonhare',.5]]),
   creek:egg('Riverstone Egg','🪺','#89c9c4',6,3700,2400,[['duck',28],['turtle',28],['frog',21],['otter',12],['kingfisher',7],['axolotl',3.5],['koi',.5]]),

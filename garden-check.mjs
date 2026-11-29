@@ -1,3 +1,6 @@
+import {CHRISTMAS_START, CHRISTMAS_END, christmasOpen, christmasDay, winterState} from "./garden-holiday.mjs";
+import {incubatorNests, INCUBATOR_PRICES} from "./garden-incubators.mjs";
+import {BUILD_GRID, bedSite, gridPieces, placementConflict} from "./garden-landscape.mjs";
 import {encounter} from "./garden-tackle.mjs";
 import {advancedTasks} from "./garden-quest-progress.mjs";
 import {FAIR_BEGINS,roundEnds,fairEvents,fairScore,fairEndgame,fairStandings} from "./garden-endgame.mjs";
@@ -584,7 +587,7 @@ test('Layout moves keep crop and compost, preserve locked sites, and publish exa
 
 test('Rare fish require bait and rod tiers, each pull must land, and catches advance the relevant quest',()=>{
   const p=play();
-  p.garden.coins=24000;
+  p.garden.coins=375000;
   const cast={id:'gated-rare',rod:'moon',bait:'glow'};
   const gear={rod:'moon',bait:'glow',stock:{glow:6}};
   while(encounter(gear,random(cast.id)).species!=='moonray')cast.id+='.';
@@ -617,4 +620,78 @@ test('Titan genetics survive harvest and preserve full specimen data',()=>{
   assert.ok(result.mutations.includes('titan'));
   assert.ok(result.weight>CROPS.radish.weight*2.7);
   assert.ok(result.mutations.every(key=>MUTATIONS[key]));
+});
+
+test('Upgrading the Pet Lodge preserves legacy eggs and lets all three slots hatch independently',()=>{
+  const p=play();
+  p.garden.coins=400000;
+  p.do('incubate',{egg:p.garden.eggs[0].id});
+  const legacy=p.garden.nest;
+  p.do('buyIncubator',{count:1});
+  assert.throws(()=>p.do('buyIncubator',{count:1}),/changed/);
+  p.do('buyIncubator',{count:2});
+  assert.throws(()=>p.do('buyIncubator',{count:3}),/already has three/);
+  assert.equal(p.garden.coins,400000-INCUBATOR_PRICES[1]-INCUBATOR_PRICES[2]);
+  p.garden.eggs.push({id:'nest-2',type:'winter'},{id:'nest-3',type:'meadow'});
+  p.do('incubate',{slot:1,egg:'nest-2'});
+  p.do('incubate',{egg:'nest-3'});
+  assert.deepEqual(incubatorNests(p.garden).map(e=>e.id),[legacy.id,'nest-2','nest-3']);
+  assert.throws(()=>p.do('hatch',{slot:0,expectedEgg:'nest-3'},legacy.ready),/changed/);
+  const winter=incubatorNests(p.garden)[1];
+  p.do('hatch',{slot:1,expectedEgg:'nest-2'},winter.ready);
+  assert.equal(incubatorNests(p.garden)[1],null);
+  assert.deepEqual(p.garden.nest,legacy);
+  assert.equal(incubatorNests(p.garden)[2].id,'nest-3');
+});
+
+test('The design grid protects fixed areas and moves and stores furniture without consuming it',()=>{
+  const p=play();
+  p.garden.coins=3000;
+  p.do('decorate',{slot:0,decor:'lantern'});
+  const source={kind:'decor',site:0};
+  const free=BUILD_GRID.filter(g=>!placementConflict(p.garden,1,g.i,'d',{from:source}));
+  assert.ok(free.length>55);
+  assert.throws(()=>p.do('gridMove',{from:source,site:2,piece:'d:lantern'}),/clear grid/);
+  const balance=p.garden.coins;
+  p.do('gridMove',{from:source,site:free[0].i,piece:'d:lantern'});
+  assert.equal(p.garden.decor[0],undefined);
+  assert.equal(gridPieces(p.garden)[free[0].i],'d:lantern');
+  assert.equal(p.garden.coins,balance);
+  assert.throws(()=>p.do('gridPlace',{site:free[0].i,piece:'p:mosaic'}),/clear grid/);
+  p.do('gridStore',{from:{kind:'grid',site:free[0].i},piece:'d:lantern'});
+  assert.equal(p.garden.decor.storage.lantern,1);
+  p.do('gridPlace',{site:free[1].i,piece:'d:lantern'});
+  assert.equal(p.garden.coins,balance);
+  assert.equal(p.garden.decor.storage.lantern,undefined);
+  assert.equal(gardenSnapshot(p.garden,'owner','Garden').decor.grid[free[1].i],'d:lantern');
+
+  const garden=play('expansion');
+  garden.garden.coins=3000;
+  const tile=BUILD_GRID.find(p=>p.x===493&&p.y===300);
+  garden.do('gridPlace',{site:tile.i,piece:'p:brick'});
+  garden.do('expand');
+  assert.notEqual(bedSite(garden.garden,1),1);
+  assert.equal(gridPieces(garden.garden)[tile.i],'p:brick');
+});
+
+test('Christmas errands roll over at Central midnight and market goods remain usable after closing',()=>{
+  const p=play('winter',CHRISTMAS_START);
+  assert.equal(christmasOpen(CHRISTMAS_START-1),false);
+  assert.equal(christmasOpen(CHRISTMAS_END-1),true);
+  assert.equal(christmasOpen(CHRISTMAS_END),false);
+  const slot=christmasDay(CHRISTMAS_START);
+  assert.throws(()=>p.do('winterClaim',{day:slot,task:'fish'}),/isn’t ready/);
+  for(let i=0;i<4;i++)p.do('catchFish',{skill:.5},CHRISTMAS_START+800*(i+1));
+  p.do('winterClaim',{day:slot,task:'fish'},CHRISTMAS_START+3600);
+  assert.throws(()=>p.do('winterClaim',{day:slot,task:'fish'},CHRISTMAS_START+4000),/isn’t ready/);
+  assert.equal(winterState(p.garden,CHRISTMAS_START+86400000).bells,11);
+  assert.equal(winterState(p.garden,CHRISTMAS_START+86400000).progress.fish,undefined);
+  p.do('winterBuy',{item:'peppermint'},CHRISTMAS_END-1);
+  const festive=p.garden.seeds.find(s=>s.crop==='peppermint');
+  assert.ok(festive);
+  assert.throws(()=>p.do('winterBuy',{item:'peppermint'},CHRISTMAS_END),/has ended/);
+  assert.throws(()=>p.do('buyEgg',{egg:'winter'},CHRISTMAS_END),/still locked/);
+  assert.ok(!market(p.garden,CHRISTMAS_START).some(c=>c.seasonal));
+  p.do('plant',{plot:0,seed:festive.id},CHRISTMAS_END+1000);
+  assert.equal(p.garden.slots[0].seed.crop,'peppermint');
 });

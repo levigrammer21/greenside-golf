@@ -2,7 +2,7 @@ const leafNames={
   radish:[5,19,'spoon'],carrot:[8,29,'fern'],beet:[5,28,'ruffle'],onion:[7,36,'blade'],
   turnip:[7,28,'ruffle'],starfruit:[9,36,'blade'],goldenCarrot:[9,39,'fern'],
   strawberry:[6,15,'ruffle'],blueberry:[9,18,'spoon'],blackberry:[9,21,'ruffle'],
-  frostberry:[8,23,'blade'],gooseberry:[8,24,'ruffle'],rainbow:[10,24,'spoon'],
+  cranberry:[8,22,'spoon'],frostberry:[8,23,'blade'],gooseberry:[8,24,'ruffle'],rainbow:[10,24,'spoon'],
   squash:[6,21,'ruffle'],peas:[6,19,'spoon'],pumpkin:[7,31,'ruffle'],tomato:[8,19,'fern'],
   lantern:[7,28,'blade'],dragonfruit:[7,29,'blade'],jadegourd:[5,24,'spoon'],
   dragonmelon:[7,29,'fern'],kingpumpkin:[9,35,'ruffle']
@@ -14,7 +14,7 @@ const treeStyles={
   fig:[31,22,'#5f8759','pear',4],mango:[29,27,'#a0a35e','oval',5],
   sunpeach:[28,34,'#b3a95f','stone',8],quince:[23,35,'#81976a','pear',6],
   apricot:[28,28,'#96a277','stone',6],cloudpear:[31,30,'#a6bea1','pear',6],
-  midnightplum:[22,42,'#585b83','oval',9],worldapple:[37,42,'#6e985d','apple',10]
+  frostpear:[29,37,'#89a8ac','pear',7],sugarplum:[28,42,'#456c60','stone',8],midnightplum:[22,42,'#585b83','oval',9],worldapple:[37,42,'#6e985d','apple',10]
 };
 const clamp=(n,min,max)=>Math.max(min,Math.min(max,n));
 const mix=(a,b,t)=>{
@@ -86,12 +86,19 @@ export function cropArt(ctx,{id,crop,weight,genes,mutations,progress=1,t=0},spec
     const [w,h,green,shape,number]=treeStyles[crop];
     path(ctx,[[0,4],[1,-h*.36],[sway,-h*.83]],'#685342',5);
     for(let i=0;i<4;i++)path(ctx,[[0,-h*.36],[(i-1.5)*w*.29+sway,-h*.76]],'#8f6e4d',1.85);
-    for(let i=0;i<11;i++){
+    if(crop==='sugarplum')for(let i=0;i<4;i++){
+      const y=-h*.94+i*7, width=4+i*4;
+      poly(ctx,[[sway,y-8],[sway+width,y+9],[sway,y+11],[sway-width,y+7]],i%2?'#628b72':'#486f62','#375e53');
+      path(ctx,[[sway-width*.64,y+4],[sway,y+6],[sway+width*.67,y+3]],'#d7e6ca',1.2);
+    }
+    else for(let i=0;i<11;i++){
       const angle=i*2.4,d=.47+i%3*.22;
       const x=Math.cos(angle)*w*.57*d+sway,y=-h*.67+Math.sin(angle)*h*.37*d;
       oval(ctx,x,y,w*(.27+Number(i%3===0)*.06),h*(.24+i%3*.045),i%4===0?shade(green,'#c8d49c'):i%3?green:shade(green,'#275944'),angle*.05);
       path(ctx,[[x-2,y+1],[x+3,y-2]],'#e2e7a349',.85);
     }
+    if(crop==='frostpear')for(let i=0;i<9;i++)
+      oval(ctx,Math.cos(i*2.4)*w*.44+sway,-h*.77+Math.sin(i*2.4)*h*.35,2.1,1.0,'#e1f0df',i*.52);
     if(progress>.53)for(let i=0;i<number;i++){
       const x=Math.cos(i*2.4)*w*(.23+.13*(i%3))+sway,y=-h*.59+Math.sin(i*2.4)*h*.28;
       fruit(x,y,Math.min(6.3,2.8+Math.sqrt(spec.weight)/19),shape==='oval'?4.7:3.45,shape,i*.48);
@@ -122,7 +129,7 @@ export function cropArt(ctx,{id,crop,weight,genes,mutations,progress=1,t=0},spec
         const radius=iris?8:crop==='marigold'?7:11;
         for(let i=0;i<count;i++){
           const a=i*Math.PI*2/count;
-          oval(ctx,x+Math.cos(a)*radius*.72,y+Math.sin(a)*radius*.62,iris?6.9:radius*.58,iris?2.6:radius*.24,i%4?color:light,a);
+          oval(ctx,x+Math.cos(a)*radius*.72,y+Math.sin(a)*radius*.62,iris?6.9:radius*.58,iris?2.6:radius*.24,crop==='peppermint'?(i%2?'#ffece0':color):i%4?color:light,a);
         }
         oval(ctx,x,y,radius*.42,radius*.37,crop==='sunflower'?'#754e35':dark);
         for(let i=0;i<7;i++)oval(ctx,x+Math.cos(i*2.4)*3,y+Math.sin(i*2.4)*2.5,.65,.65,light);

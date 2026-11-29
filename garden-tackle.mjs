@@ -1,8 +1,8 @@
 export const RODS={
   willow:{name:'Willow Rod',price:0,rating:1,control:0,description:'A simple rod for the shallows.'},
-  creek:{name:'Creek Runner',price:850,rating:2,control:.22,description:'A steadier rod for big creek fish.'},
-  iron:{name:'Iron Current',price:4200,rating:3,control:.4,description:'Built to hold fish that make a second run.'},
-  moon:{name:'Moonwater Rod',price:18500,rating:4,control:.61,description:'Extra control for the rarest fish in the creek.'}
+  creek:{name:'Creek Runner',price:4500,rating:2,control:.22,description:'A steadier rod for big creek fish.'},
+  iron:{name:'Iron Current',price:48000,rating:3,control:.4,description:'Built to hold fish that make a second run.'},
+  moon:{name:'Moonwater Rod',price:350000,rating:4,control:.61,description:'Extra control for the rarest fish in the creek.'}
 };
 export const BAIT={
   none:{name:'No bait',icon:'◦'},
