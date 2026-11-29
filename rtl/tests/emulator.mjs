@@ -56,6 +56,29 @@ assert(Buffer.isBuffer((await db.doc('rtl/v1/franchises/'+user.uid).get()).data(
 for(let i=0;i<2;i++)await repo.transaction(async tx=>tx.set('players/page-'+i,{id:'page-'+i,owner:user.uid,player:i,skills:{}}));
 const reserve=await repo.query('players',[['owner','==',user.uid]],[['id','asc']],1,['page-0']);
 assert.equal(reserve[0].id,'page-1');
+const countPath='control/transactionTest', ledgerPath='control/transactionTestLedger';
+let allowCommit, bothRead, attempts=0;
+const paused=new Promise(resolve=>{allowCommit=resolve;});
+const concurrent=new Promise(resolve=>{bothRead=resolve;});
+const firstWrite=repo.transaction(async tx=>{
+  const count=(await tx.get(countPath))?.count||0;
+  if(++attempts===1){bothRead();await paused;}
+  tx.set(countPath,{count:count+1});
+  tx.set(ledgerPath,{count:count+1});
+});
+await concurrent;
+try{await repo.transaction(async tx=>tx.set(countPath,{count:3}));}
+finally{allowCommit();}
+await firstWrite;
+assert.equal(attempts,2);
+assert.deepEqual(await repo.get(countPath),{count:4});
+assert.deepEqual(await repo.get(ledgerPath),{count:4});
+
+const rival=await auth.createUser({email:'rival-'+suffix+'@example.test',password});
+await svc.manage(rival.uid,'create',{...profile,name:'Raptors'});
+const challenges=await Promise.allSettled(['first','second'].map(nonce=>svc.challenge(user.uid,rival.uid,nonce)));
+assert.equal(challenges.filter(result=>result.status==='fulfilled').length,1);
+assert.match(challenges.find(result=>result.status==='rejected').reason.message,/already waiting/);
 await repo.transaction(async tx=>tx.set('control/launch',{week}));
 await svc.bootstrapTeams(at);
 await svc.openSeason(at,week);

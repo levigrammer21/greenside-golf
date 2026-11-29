@@ -687,10 +687,14 @@ export class LeagueService {
       if(previous)return previous;
       const a=await tx.get(teamPath(uid)),b=await tx.get(teamPath(target));
       requireGame(a&&!a.npc&&b&&!b.npc,'Both managers need active human franchises.');
-      const open=await tx.query('challenges',[['source','==',uid],['target','==',target],['status','==','pending']],[],1);
-      requireGame(!open.length,'A challenge is already waiting for that franchise.');
+      const pairPath='control/challenge_'+idFor(uid,target);
+      const pair=await tx.get(pairPath);
+      const open=pair?await tx.get('challenges/'+pair.latest):
+        (await tx.query('challenges',[['source','==',uid],['target','==',target],['status','==','pending']],[],1))[0];
+      requireGame(open?.status!=='pending','A challenge is already waiting for that franchise.');
       const row={id:key,source:uid,target,status:'pending',at,sourceName:a.city+' '+a.name,targetName:b.city+' '+b.name};
       tx.set(path,row);
+      tx.set(pairPath,{latest:key});
       return row;
     });
   }

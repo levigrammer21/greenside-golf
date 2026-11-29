@@ -64,6 +64,8 @@ function fromValue(v){
 const decode=(data={})=>Object.fromEntries(Object.entries(data).map(([k,v])=>[k,fromValue(v)]));
 const ops={'==':'EQUAL','<=':'LESS_THAN_OR_EQUAL','>=':'GREATER_THAN_OR_EQUAL','<':'LESS_THAN','>':'GREATER_THAN','array-contains':'ARRAY_CONTAINS'};
 const readDocument=doc=>doc?.fields?unpackDocument(decode(doc.fields)):null;
+const precondition=doc=>doc?{updateTime:doc.updateTime}:{exists:false};
+const conflicts=new Set(['ABORTED','FAILED_PRECONDITION','ALREADY_EXISTS','NOT_FOUND']);
 class StoreError extends Error {
   constructor(code){super('Firestore request failed ('+code+').');this.code=code;}
 }
@@ -90,7 +92,7 @@ export class SparkRepository {
     try{return readDocument(await this.request('/rtl/v1/'+path));}
     catch(error){if(error.code==='NOT_FOUND')return null;throw error;}
   }
-  async query(collection,filters=[],sort=[],limit=100,after=null,transaction){
+  async queryDocuments(collection,filters=[],sort=[],limit=100,after=null){
     const structuredQuery={from:[{collectionId:collection}],limit};
     if(filters.length){
       const clauses=filters.map(([fieldPath,op,operand])=>({fieldFilter:{field:{fieldPath},op:ops[op],value:value(operand)}}));
@@ -98,45 +100,58 @@ export class SparkRepository {
     }
     if(sort.length)structuredQuery.orderBy=sort.map(([fieldPath,dir])=>({field:{fieldPath},direction:dir==='asc'?'ASCENDING':'DESCENDING'}));
     if(after!==null)structuredQuery.startAt={values:after.map(value),before:false};
-    const result=await this.request('/rtl/v1:runQuery',{structuredQuery,...(transaction?{transaction}:{} )});
-    return result.flatMap(row=>row.document?[readDocument(row.document)]:[]);
+    const result=await this.request('/rtl/v1:runQuery',{structuredQuery});
+    return result.flatMap(row=>row.document?[row.document]:[]);
   }
-  async batch(paths,transaction){
-    if(!paths.length)return new Map();
+  async query(collection,filters,sort,limit,after){
+    return (await this.queryDocuments(collection,filters,sort,limit,after)).map(readDocument);
+  }
+  async batch(paths){
     const documents=paths.map(p=>this.root+'/'+p);
-    const data=await this.request(':batchGet',{documents,transaction});
-    return new Map(data.map(row=>row.found
-      ?[row.found.name.slice(this.root.length+1),readDocument(row.found)]
-      :[row.missing.slice(this.root.length+1),null]));
+    const rows=await this.request(':batchGet',{documents});
+    return rows.map(({found,missing})=>[(found?.name??missing).slice(this.root.length+1),found??null]);
   }
   async transaction(action){
     for(let attempt=0;attempt<5;attempt++){
-      let transaction;
+      const writes=new Map(),reads=new Map();
+      const remember=(path,doc)=>{
+        if(reads.has(path)&&reads.get(path)?.updateTime!==doc?.updateTime)throw new StoreError('ABORTED');
+        if(!reads.has(path))reads.set(path,doc);
+      };
+      const getMany=async paths=>{
+        const needed=[...new Set(paths)].filter(path=>!writes.has(path)&&!reads.has(path));
+        for(let i=0;i<needed.length;i+=200){
+          for(const [path,doc] of await this.batch(needed.slice(i,i+200)))remember(path,doc);
+        }
+        return paths.map(path=>writes.has(path)?writes.get(path):readDocument(reads.get(path)));
+      };
+      let committing=false;
       try{
-        ({transaction}=await this.request(':beginTransaction',{options:{readWrite:{}}}));
-        const writes=new Map(),reads=new Map();
-        const getMany=async paths=>{
-          const needed=[...new Set(paths)].filter(path=>!writes.has(path)&&!reads.has(path));
-          for(let i=0;i<needed.length;i+=200){
-            for(const [k,v] of await this.batch(needed.slice(i,i+200),transaction))reads.set(k,v);
-          }
-          return paths.map(path=>writes.has(path)?writes.get(path):reads.get(path)??null);
-        };
         const answer=await action({
           get:async path=>(await getMany([path]))[0],getMany,
-          query:(c,f=[],s=[],l=100,a=null)=>this.query(c,f,s,l,a,transaction),
+          query:async (collection,filters,sort,limit,after)=>{
+            const docs=await this.queryDocuments(collection,filters,sort,limit,after);
+            for(const doc of docs)remember(doc.name.slice(this.root.length+1),doc);
+            return docs.map(readDocument);
+          },
           set:(path,data)=>writes.set(path,data), delete:path=>writes.set(path,null)
         });
-        if(writes.size){
-          await this.request(':commit',{transaction,writes:[...writes].map(([path,data])=>{
-            const name=this.root+'/'+path;
-            return data===null?{delete:name}:{update:{name,fields:fields(packDocument(path.split('/')[0],data))}};
-          })});
-        }else await this.request(':rollback',{transaction});
+        if(!writes.size)return answer;
+
+        // Firebase Auth uses optimistic commits. Verify the versions of read-only documents too.
+        const commitWrites=[...writes].map(([path,data])=>{
+          const name=this.root+'/'+path;
+          const write=data===null?{delete:name}:{update:{name,fields:fields(packDocument(path.split('/')[0],data))}};
+          return reads.has(path)?{...write,currentDocument:precondition(reads.get(path))}:write;
+        });
+        for(const [path,doc] of reads){
+          if(!writes.has(path))commitWrites.push({verify:this.root+'/'+path,currentDocument:precondition(doc)});
+        }
+        committing=true;
+        await this.request(':commit',{writes:commitWrites});
         return answer;
       }catch(error){
-        if(transaction)await this.request(':rollback',{transaction}).catch(()=>{});
-        if(error.code!=='ABORTED'||attempt===4)throw error;
+        if(attempt===4||!(error.code==='ABORTED'||committing&&conflicts.has(error.code)))throw error;
         await new Promise(resolve=>setTimeout(resolve,50+100*attempt+Math.random()*100));
       }
     }

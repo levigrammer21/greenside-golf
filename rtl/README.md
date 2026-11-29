@@ -10,7 +10,7 @@ Road to the League uses The Rec Club’s existing Firebase Authentication and Fi
 
    ```bash
    rtl_checkout="$(mktemp -d)/therecclub"
-   git clone --branch road-to-the-league https://github.com/levigrammer21/therecclub.git "$rtl_checkout" &&
+   git clone https://github.com/levigrammer21/therecclub.git "$rtl_checkout" &&
    cd "$rtl_checkout" &&
    bash rtl/deploy.sh YOUR_WORKER_UID
    ```
@@ -26,7 +26,7 @@ The three Netlify functions are `rtl-api`, `rtl-scheduler` and `rtl-worker-backg
 - The web app authenticates through the existing `store.mjs`. `rtlApi` revalidates the associated Rec Club profile. No browser writes are permitted to RTL’s game records.
 - Firestore stores isolated collections under `rtl/v1`. Active players and depth charts are bounded by the roster; reserve copies, training, reports, ledger, transfers, standings and packs have independent documents. The catalog is calculated on demand from identity IDs. The catalog digest is tested so an update cannot silently rename or rerate an identity.
 - Official kickoff times are Central time. Monday through Thursday at 8 p.m. are regular games. Saturday at noon is the first playoff round, including survival games. Saturday and Sunday at 8 p.m. are semifinals and championship. Equal playoff finish bands are resolved by regular season seed.
-- The server blocks official input edits once that franchise’s fixture is due, stores the simulation seed and input snapshot, then commits stats, money and game results together. Fixture state, input locks, a scheduler lease and reward outcome markers support safe retry. Match events are stored in bounded groups under `eventChunks`.
+- The server blocks official input edits once that franchise’s fixture is due, stores the simulation seed and input snapshot, then commits stats, money and game results together. The Firestore adapter checks the version of every read document in the atomic commit and retries conflicts. Fixture state, input locks, a scheduler lease and reward outcome markers support safe retry. Match events are stored in bounded groups under `eventChunks`.
 - Regular-season tiebreakers are win percentage, considered among equal records. Head-to-head is the tied teams’ win totals against each other if they all met. If the tie group is incomplete, head-to-head is omitted. Next comes average opponent win percentage, point differential limited to ±21 per game and franchise ID ascending.
 - Market fees round up to the nearest whole dollar. Founding players can be sold after three completed sessions. Players in training or listed on the market cannot take the field. If depth does not cover a role, the simulator rates available out-of-position players, then uses replacement-level emergency participants.
 
@@ -42,7 +42,7 @@ node rtl/tests/spark-budget.mjs
 npx --yes firebase-tools@15.37.0 emulators:exec --only firestore,auth --project demo-rtl 'node rtl/tests/emulator.mjs'
 ```
 
-The Firebase emulator checks token-derived identity, the existing profile requirement, the dedicated worker’s rules, compressed Firestore records, REST transactions, and the scheduler-to-worker authorization. Production verification still needs a Netlify production deploy and the live Spark rules and indexes.
+The Firebase emulator checks token-derived identity, the existing profile requirement, the dedicated worker’s rules, compressed Firestore records, conflicting commits, concurrent challenge creation, and the scheduler-to-worker authorization. After deploying, check that the production worker persists the launch week and initial NPC franchises in the Spark project.
 
 ## Files
 
