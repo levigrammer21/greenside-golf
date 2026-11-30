@@ -71,7 +71,10 @@ export const MUTATIONS={
   biolume:{name:'Lanternlit',color:'#97f6ab',value:7.5,chance:.019,exotic:true},
   eclipse:{name:'Eclipse',color:'#9c8de0',value:10.2,chance:.011,exotic:true},
   titan:{name:'Titan',color:'#ffcb75',value:12.5,chance:.006,exotic:true},
-  cosmos:{name:'Cosmic',color:'#c9b3ff',value:17,chance:.003,exotic:true}
+  cosmos:{name:'Cosmic',color:'#c9b3ff',value:17,chance:.003,exotic:true},
+  snowbound:{name:'Snowbound',color:'#d9f3f8',value:4.4,chance:0,seasonal:true},
+  candyglaze:{name:'Candy Glaze',color:'#f698ac',value:8.5,chance:0,seasonal:true},
+  santagift:{name:'Santa’s Gift',color:'#ffcf6b',value:28,chance:0,seasonal:true}
 };
 
 export const WEATHER=[

@@ -473,6 +473,28 @@ button.bb-weather {
 .bb-stock-locked { background:#eee4c8; color:#674d23; }
 .bb-sale-footer { flex-wrap:wrap; }
 .bb-sale-footer [data-stock-store] { margin-left:auto; }
+.bb-tin-tools { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:end; gap:8px; }
+.bb-tin-tools .bb-tin-star-filter { display:flex; align-items:center; gap:5px; min-height:42px; white-space:nowrap; }
+.bb-tin-star-filter input { width:17px; height:17px; accent-color:#4d704f; }
+.bb-tin-compare-bar { position:sticky; top:0; z-index:2; padding:4px 0; background:var(--bb-cream); }
+.bb-tin-row-actions .bb-button { padding-inline:7px; }
+.bb-tin-row-actions .bb-seed-star { min-width:36px; font-size:17px; color:#7b5a2b; }
+.bb-seed-star[aria-pressed="true"],.bb-seed-star-tag { background:#f6e5b4; color:#654914; }
+[data-tin-seed] > .bb-row { grid-template-columns:auto minmax(0,1fr); }
+[data-tin-seed] .bb-tin-row-actions { grid-column:2; }
+[data-seed-crop][hidden],[data-tin-seed][hidden],[data-no-seed-matches][hidden] { display:none; }
+.bb-seed-compare { width:100%; table-layout:fixed; border-collapse:collapse; white-space:normal; font-size:12px; }
+.bb-seed-compare th,.bb-seed-compare td { padding:6px 5px; text-align:left; border:1px solid #dfdfc9; overflow-wrap:anywhere; }
+.bb-seed-compare thead th,.bb-seed-compare tbody th { background:#f0eedb; }
+.bb-seed-compare th:first-child { width:25%; }
+.bb-seed-compare thead b,.bb-seed-compare thead small { display:block; }
+.bb-seed-compare thead small { color:var(--bb-muted); }
+.bb-seed-compare-actions { display:grid; gap:4px; }
+.bb-seed-compare .bb-button { width:100%; min-width:0; padding-inline:4px; white-space:normal; }
+.bb-seed-compare .bb-trait-higher { background:#e3ebd5; color:#305238; font-weight:800; }
+.bb-button.bb-winter-active { background:#466770; border-color:#d9ecdf; }
+.bb-button.bb-winter-active.bb-winter-candy { background:#8b4d63; }
+.bb-button.bb-winter-active.bb-winter-santa { background:#8d493f; color:#ffebaa; border-color:#f4ce77; }
 @media (min-width:601px),(orientation:landscape) {
   .bb-pane-has-back:not(.bb-tools-open) .bb-tool-head { display:flex; padding:5px 8px 0; }
   .bb-pane-has-back:not(.bb-tools-open) .bb-tool-head .bb-tool-close,

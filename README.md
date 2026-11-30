@@ -1,6 +1,6 @@
 # The Rec Club
 
-[Play The Rec Club](https://levigrammer21.github.io/therecclub/). The club includes Greenside Golf 1.2.0 and Backyard Bounty 4.4.0. Golf includes exhibition, a property workshop, 32-event professional seasons, and asynchronous careers and leagues.
+[Play The Rec Club](https://levigrammer21.github.io/therecclub/). The club includes Greenside Golf 1.2.0 and Backyard Bounty 4.5.0. Golf includes exhibition, a property workshop, 32-event professional seasons, and asynchronous careers and leagues.
 
 ## Backyard Bounty
 
@@ -25,6 +25,8 @@ The **County Fair** runs in four-week seasons with crop, livestock, and fishing 
 Open **Garden Designer** to place newly unlocked beds and move beds, paths, and decorations on the grid. You can also store decorations and paths for reuse. Put harvested specimens in **Showcase Beds** to preserve their size, coloring, and mutations for visitors. The **Tackle Shop** sells bait and stronger rods. Difficult fish need multiple timed pulls, and order progress appears as you gather matching items.
 
 The Pet Lodge has three incubator slots. The first is included, and the second and third are coin upgrades. **Christmas in the Creek** runs through December 30, 2026, Central time. Earn Jingle Bells from daily errands and redeem them for seasonal seeds, decorations, or Snowglobe Eggs. Redeemed items stay in your inventory after the market closes.
+
+Use **Find a crop**, **Starred only**, or the **Compare** buttons in the Seed Tin to manage seed lines. Sell directly after splicing or from a seed comparison. During the Christmas event, snow, candy squalls, and rare Santa flyovers can give planted crops holiday mutations while you play.
 
 Browse Rec Club accounts in **Friends**. Open the weekly **Club Order** from Friends or the Farm Stand. Each contributor can claim a reward once the shared order is filled. The **Player Shop** buys and sells seeds and pets with coins, with a 10% fee on player sales. The **Crop Records** screen ranks the best single harvest value per crop. The current season starts at `/greenside/platform/gardenSeasons/long-haul-2026`. The first season's progress remains in its original documents.
 

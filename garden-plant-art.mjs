@@ -195,6 +195,22 @@ export function cropArt(ctx,{id,crop,weight,genes,mutations,progress=1,t=0},spec
     }
   }
   if(mutations.includes('biolume'))glow(ctx,0,-8,26,'#9fffc76b');
+  if(mutations.includes('snowbound'))for(let i=0;i<11;i++){
+    const x=(i*17)%29-14,y=(i*13)%24-19;
+    oval(ctx,x,y,1.4+i%3*.32,1.1,'#f8fff7de',-.3);
+  }
+  if(mutations.includes('candyglaze'))for(let i=0;i<4;i++){
+    const x=-11+i*6,y=-13+i%2*4;
+    path(ctx,[[x-3,y+3],[x,y],[x+4,y-2]],i%2?'#fff1e3d9':'#d95e79d9',1.55);
+  }
+  if(mutations.includes('santagift')){
+    glow(ctx,0,-11,36,'#ffd0806e');
+    path(ctx,[[-15,-14],[-5,-18],[6,-14],[15,-19]],'#ffe38f',1.4);
+    for(let i=0;i<5;i++){
+      const x=-15+i*7.5,y=-15+(i%2?4:0);
+      poly(ctx,[[x-1.7,y-2.3],[x+1.7,y-2.3],[x+3,y+1.4],[x-3,y+1.4]],'#f9d473','#aa723a');
+    }
+  }
   if(special.length){
     for(let i=0;i<Math.min(12,special.length*3+2);i++){
       const a=i*2.4+(t||0)/1400, rx=13+i%4*3, x=Math.cos(a)*rx,y=-12+Math.sin(a)*rx*.63;

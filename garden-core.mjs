@@ -1,16 +1,16 @@
-import {INCUBATOR_PRICES,incubatorCount,incubatorNests,firstFreeIncubator,setIncubatorNest} from './garden-incubators.mjs?v=4.4.0';
-import {HOLIDAY_DECOR,noteWinterAction,winterAction} from './garden-holiday.mjs?v=4.4.0';
-import {STALKS,tradeStalks} from './garden-stalks.mjs?v=4.4.0';
-import {stockItems,stockSelection,requireUnlocked,addHarvest,manageStock} from './garden-inventory.mjs?v=4.4.0';
-import {PLOTS,BED_SITES,EXHIBITS,PATH_SPOTS,PATH_STYLES,DECOR_SPOTS,bedSite,setBedSite,siteOccupant,specimens,placementConflict,pieceAt,stashKey,removePiece} from './garden-landscape.mjs?v=4.4.0';
+import {INCUBATOR_PRICES,incubatorCount,incubatorNests,firstFreeIncubator,setIncubatorNest} from './garden-incubators.mjs?v=4.5.0';
+import {CHRISTMAS_END,HOLIDAY_DECOR,WINTER_SKIES,christmasOpen,noteWinterAction,winterAction} from './garden-holiday.mjs?v=4.5.0';
+import {STALKS,tradeStalks} from './garden-stalks.mjs?v=4.5.0';
+import {stockItems,stockSelection,requireUnlocked,addHarvest,manageStock} from './garden-inventory.mjs?v=4.5.0';
+import {PLOTS,BED_SITES,EXHIBITS,PATH_SPOTS,PATH_STYLES,DECOR_SPOTS,bedSite,setBedSite,siteOccupant,specimens,placementConflict,pieceAt,stashKey,removePiece} from './garden-landscape.mjs?v=4.5.0';
 export {PLOTS,DECOR_SPOTS};
-import {applyEndgame,trophyScene} from './garden-endgame.mjs?v=4.4.0';
-import {applyCrew,compareSeeds,handActive} from './garden-crew.mjs?v=4.4.0';
-import {HOMESTEAD_ACTIONS,applyHomestead,farmScene,lineScene} from './garden-homestead.mjs?v=4.4.0';
-import {CROPS,FERTILIZERS,MUTATIONS,WEATHER,WEATHER_ODDS,EGGS,PETS,EXPANSIONS,MILESTONES, BREEDING_LESSONS, BREEDING_CONTRACTS, CLUB_TRACKS, CLUB_PRIZE, SHINY_CHANCE} from './garden-catalog.mjs?v=4.4.0';
+import {applyEndgame,trophyScene} from './garden-endgame.mjs?v=4.5.0';
+import {applyCrew,compareSeeds,handActive} from './garden-crew.mjs?v=4.5.0';
+import {HOMESTEAD_ACTIONS,applyHomestead,farmScene,lineScene} from './garden-homestead.mjs?v=4.5.0';
+import {CROPS,FERTILIZERS,MUTATIONS,WEATHER,WEATHER_ODDS,EGGS,PETS,EXPANSIONS,MILESTONES, BREEDING_LESSONS, BREEDING_CONTRACTS, CLUB_TRACKS, CLUB_PRIZE, SHINY_CHANCE} from './garden-catalog.mjs?v=4.5.0';
 export {CROPS,FERTILIZERS,MUTATIONS,WEATHER,EGGS,PETS,EXPANSIONS,MILESTONES, BREEDING_LESSONS, BREEDING_CONTRACTS, CLUB_TRACKS, CLUB_PRIZE, SHINY_CHANCE};
 export const SEASON='long-haul-2026';
-export const GARDEN_VERSION='4.4.0';
+export const GARDEN_VERSION='4.5.0';
 export const YARD_LIMIT=6;
 export const PET_CAPACITY=64;
 export const MARKET_LIMIT=12;
@@ -78,22 +78,53 @@ export function weatherAt(slot) {
   return WEATHER.at(-1);
 }
 export const isShiny=pet=>pet?.variant==='shiny';
-export const pendingWeather=(garden,now)=>weatherAt(cycle(now)).mutation!==null&&
-  garden.slots.some(plant=>plant && (plant.seenWeather??-1)<cycle(now));
+export function winterWeather(now){
+  if(!christmasOpen(now))return null;
+  const slot=cycle(now);
+  let ticket=random('winter-skies-v1:'+slot)();
+  for(const [id,event] of Object.entries(WINTER_SKIES)){
+    ticket-=event.frequency;
+    if(ticket<0)return {...event,id,slot,end:Math.min(CHRISTMAS_END,(slot+1)*WINDOW)};
+  }
+  return null;
+}
+const canGetGift=plant=>plant&&!plant.weatherHits?.includes('santagift');
+export function pendingWeather(garden,now){
+  const slot=cycle(now), winter=winterWeather(now);
+  if(winter?.id==='santa'&&garden.lastSanta!==slot&&garden.slots.some(canGetGift))return true;
+  if(winter?.chance&&garden.slots.some(plant=>plant&&(plant.seenWinter??-1)<slot))return true;
+  return weatherAt(slot).mutation!==null&&garden.slots.some(plant=>plant&&(plant.seenWeather??-1)<slot);
+}
 export const mutationKeys=item=>item?.mutations??(item?.mutation?[item.mutation]:[]);
 export const inheritedKeys=item=>item?.inherited??(item?.heritable?mutationKeys(item):[]);
 function pulse(g,now) {
   const slot=cycle(now), event=weatherAt(slot);
-  if(!event.mutation)return [];
-  const changed=[];
+  const winter=winterWeather(now), changed=[];
+  const grant=(plot,plant,mutation)=>{
+    (plant.weatherHits??=[]).push(mutation);
+    changed.push({plot,mutation});
+  };
+  if(winter?.id==='santa'&&g.lastSanta!==slot){
+    const eligible=g.slots.flatMap((plant,plot)=>canGetGift(plant)?[plot]:[]);
+    if(eligible.length){
+      const plot=pick(eligible,random('santa-bed:'+g.owner+':'+slot));
+      g.lastSanta=slot;
+      grant(plot,g.slots[plot],winter.mutation);
+    }
+  }
   for(const [plot,plant] of g.slots.entries()){
+    if(plant&&winter?.chance&&(plant.seenWinter??-1)<slot){
+      plant.seenWinter=slot;
+      if(!plant.weatherHits?.includes(winter.mutation)&&random('winter-presence:'+plant.id+':'+plant.n+':'+slot)()<
+        winter.chance*(1+perk(g,'mutation'))*fertilizerBoost(plant))grant(plot,plant,winter.mutation);
+    }
+    if(!event.mutation)continue;
     if(!plant||(plant.seenWeather??-1)>=slot)continue;
     plant.seenWeather=slot;
     const hits=plant.weatherHits??=[];
     const rolled=random('presence:'+plant.id+':'+plant.n+':'+slot)();
     if(!hits.includes(event.mutation)&&rolled<event.online*(1+perk(g,'mutation'))*fertilizerBoost(plant)){
-      hits.push(event.mutation);
-      changed.push({plot,mutation:event.mutation});
+      grant(plot,plant,event.mutation);
     }
   }
   return changed;
@@ -229,7 +260,7 @@ export const ordinarySeed=seed=>!CROPS[seed.crop].rare&&seed.generation===1&&!un
 export function spareSeedIds(seeds) {
   const kept=new Map(), spares=new Set();
   for(const seed of seeds){
-    if(seed.locked||!ordinarySeed(seed))continue;
+    if(seed.locked||seed.starred||!ordinarySeed(seed))continue;
     const best=kept.get(seed.crop);
     if(!best){
       kept.set(seed.crop,seed);
@@ -267,7 +298,7 @@ const get = (list,id,what) => {
 const remove = (list,id) => list.splice(list.findIndex(x=>x.id===id),1)[0];
 export const plotCount = g => EXPANSIONS[g.expansion].count;
 export const standoutCrop=p=>CROPS[p.crop].rare||p.weight>=CROPS[p.crop].weight*2.7||
-  mutationKeys(p).length>=3||mutationKeys(p).some(key=>MUTATIONS[key]?.exotic||['crystal','rainbow','aurora','giant'].includes(key));
+  mutationKeys(p).length>=3||mutationKeys(p).some(key=>MUTATIONS[key]?.exotic||MUTATIONS[key]?.seasonal||['crystal','rainbow','aurora','giant'].includes(key));
 export const canFair = (crop, kind) => kind === 'weight' || (kind==='bloom' ? CROPS[crop.crop].family==='bloom' : !!crop.mutation);
 
 const exoticMutations=Object.entries(MUTATIONS).filter(([,m])=>m.exotic).reverse();
@@ -297,7 +328,7 @@ export function phenotype(plant, g) {
   }
   const mutations=[...hits].sort((a,b)=>MUTATIONS[b].value-MUTATIONS[a].value);
   const mutation=mutations[0]??null;
-  const weight=Math.round(crop.weight*weightFactor(genes.size)*(.73+roll()*.65)*(hits.has('titan')?5:hits.has('giant')?2.8:1));
+  const weight=Math.round(crop.weight*weightFactor(genes.size)*(.73+roll()*.65)*(hits.has('santagift')?7:hits.has('titan')?5:hits.has('giant')?2.8:1));
   const count=1+(roll()<doubleChance(genes.yield)?1:0);
   const inherited=mutations.filter(key=>inheritedSeed.includes(key)||roll()<(key==='aurora'||key==='crystal'?.20:.37)+perk(g,'breed')*.38);
   const boost=mutation?MUTATIONS[mutation].value+mutations.slice(1).reduce((sum,key)=>sum+(MUTATIONS[key].value-1)*.45,0):1;
@@ -435,7 +466,13 @@ export function action(garden, op) {
   const roll = random(id);
   let message='', payload=null;
   const weatherChanges=type!=='crewPulse'&&(op.online||type==='weatherPulse')?pulse(g,at):[];
-  if(type==='moveStock'||type==='lockStock'){
+  if(type==='starSeed'){
+    if(typeof op.starred!=='boolean')throw Error('Choose whether to star this seed.');
+    const seed=get(g.seeds,op.seed,'That seed');
+    if(op.starred)seed.starred=true;
+    else delete seed.starred;
+    message=op.starred?'Seed starred.':'Seed star removed.';
+  } else if(type==='moveStock'||type==='lockStock'){
     message=manageStock(g,op);
   } else if(HOMESTEAD_ACTIONS.has(type)){
     ({message,payload}=applyHomestead(g,op,roll,op.cast?random(op.cast.id):roll));
@@ -836,7 +873,7 @@ export function action(garden, op) {
   if(handActive(g,'sorter',at))g.seeds.sort(compareSeeds);
   g.updated=Math.max(at,g.updated);
   g.rev++;
-  return {garden:g,message,payload};
+  return {garden:g,message,payload,...(type!=='weatherPulse'&&weatherChanges.length?{weatherChanges}: {})};
 }
 
 export function gardenSnapshot(g, owner, name) {
@@ -845,7 +882,7 @@ export function gardenSnapshot(g, owner, name) {
   const {storage,...decor}=g.decor;
   const slots=g.slots.map(plant=>{
     if(!plant)return plant;
-    const {seenWeather,...visible}=plant;
+    const {seenWeather,seenWinter,...visible}=plant;
     return visible;
   });
   return {owner,name,level:level(g),expansion:g.expansion,slots,decor,

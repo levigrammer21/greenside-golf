@@ -1,5 +1,12 @@
 // Add new releases at the top. Keep prices and event dates as they were at release.
 export const GARDEN_PATCH_NOTES=[
+  {version:'4.5.0',date:'2026-11-29',title:'Seed Comparisons & Christmas Skies',notes:[
+    'Find a crop in the Seed Tin, mark individual seeds with a star, and use Starred only to see the lines you’re working on. Automatic common-seed shortcuts skip starred seeds.',
+    'Pick any two seeds to compare their four genes, mutations, growth time, and predicted harvests. Sell a seed directly from the comparison or from the new-seed results.',
+    'Christmas Snow can give crops Snowbound, and Candy Cane Squall can give them Candy Glaze while you’re playing.',
+    'During a very rare Santa Flyover, Santa’s Gift lands on one planted bed per garden. The crop grows much heavier and earns a large value boost.',
+    'Snowglobe Eggs now cost 52 Jingle Bells.'
+  ]},
   {version:'4.4.0',date:'2026-11-29',title:'Storage, Seed Splicing & Back Buttons',notes:[
     'Added Back buttons to garden menus. Back returns to the previous screen and restores expanded lists and form selections.',
     'Seed splicing compares Size, Yield, Color, Vigor, generation, and mutations for both parents. Browse every compatible harvest before choosing, and see the new seeds’ full genetics after splicing.',

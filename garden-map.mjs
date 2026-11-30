@@ -1,13 +1,13 @@
-import {christmasOpen} from './garden-holiday.mjs?v=4.4.0';
-import {incubatorNests} from './garden-incubators.mjs?v=4.4.0';
-import {cropArt} from './garden-plant-art.mjs?v=4.4.0';
-import {detailedPet} from './garden-pet-art.mjs?v=4.4.0';
-import {layoutBeds,BED_SITES,EXHIBITS,PATH_SPOTS,PATH_STYLES,gardenPaths,specimens,bedSite,BUILD_GRID,GRID_STEP,gridHit,gridPieces,unplacedBeds,freeBedSquares} from './garden-landscape.mjs?v=4.4.0';
-import {awardColors,trophyScene} from './garden-endgame.mjs?v=4.4.0';
-import {lineScene} from './garden-homestead.mjs?v=4.4.0';
-import {CROPS, MUTATIONS, PETS, DECOR_SPOTS, START, random, phenotype, plotCount, weather, yardIds, mutationKeys, isShiny} from './garden-core.mjs?v=4.4.0';
+import {christmasOpen} from './garden-holiday.mjs?v=4.5.0';
+import {incubatorNests} from './garden-incubators.mjs?v=4.5.0';
+import {cropArt} from './garden-plant-art.mjs?v=4.5.0';
+import {detailedPet} from './garden-pet-art.mjs?v=4.5.0';
+import {layoutBeds,BED_SITES,EXHIBITS,PATH_SPOTS,PATH_STYLES,gardenPaths,specimens,bedSite,BUILD_GRID,GRID_STEP,gridHit,gridPieces,unplacedBeds,freeBedSquares} from './garden-landscape.mjs?v=4.5.0';
+import {awardColors,trophyScene} from './garden-endgame.mjs?v=4.5.0';
+import {lineScene} from './garden-homestead.mjs?v=4.5.0';
+import {CROPS, MUTATIONS, PETS, DECOR_SPOTS, START, random, phenotype, plotCount, weather, winterWeather, yardIds, mutationKeys, isShiny} from './garden-core.mjs?v=4.5.0';
 
-import {FARM_MARKERS, farmTerrain, farmForeground, farmFigures, penAt} from './garden-farm-map.mjs?v=4.4.0';
+import {FARM_MARKERS, farmTerrain, farmForeground, farmFigures, penAt} from './garden-farm-map.mjs?v=4.5.0';
 
 const W=1120, H=1110;
 const minmax=(n,min,max)=>Math.max(min,Math.min(max,n));
@@ -497,6 +497,37 @@ function winterLights(ctx,x,y,t){
     oval(ctx,px,py,1.7,2,color);
   }
 }
+function santaSleigh(ctx,x,y,t){
+  ctx.save();ctx.translate(x,y);
+  for(let i=0;i<14;i++){
+    const d=43+i*8, drift=Math.sin(t/360+i*.7)*7;
+    const color=i%3?'#ffdf99aa':'#fff3d2cb';
+    oval(ctx,-d,7+drift,Math.max(.7,2.6-i*.13),1.15,color);
+  }
+  path(ctx,[[5,-1],[89,-6]],'#edbd75',.85);
+  for(const [lead,offset] of [[42,0],[74,-8]]){
+    const leap=Math.sin(t/145+lead)*2.5;
+    oval(ctx,lead,offset+leap,9,3.4,'#9b6445',-.16);
+    path(ctx,[[lead+5,offset+leap],[lead+9,offset-7+leap]],'#9b6445',4.3);
+    oval(ctx,lead+12,offset-7+leap,4.2,2.7,'#bc8a55');
+    path(ctx,[[lead+10,offset-8+leap],[lead+7,offset-14+leap],[lead+10,offset-12+leap]],'#edc493',1.4);
+    const stride=Math.sin(t/100+lead)*2.4;
+    path(ctx,[[lead-5,offset+leap],[lead-10+stride,offset+6],[lead-13+stride,offset+5]],'#865435',1.7);
+    path(ctx,[[lead+3,offset+leap],[lead+9-stride,offset+5],[lead+12-stride,offset+4]],'#865435',1.7);
+    if(lead===74)oval(ctx,lead+16,offset-7+leap,1.6,1.45,'#ffa08e');
+  }
+  oval(ctx,-5,-10,5,8,'#bd494b',.14);
+  oval(ctx,-2,-17,4.1,4.5,'#f5d9ba');
+  oval(ctx,1,-15,3.6,3.1,'#fff0d9');
+  poly(ctx,[[-7,-20],[-5,-27],[1,-23],[4,-20]],'#c65256');
+  path(ctx,[[-7,-20],[3,-20]],'#fff1da',1.8);
+  oval(ctx,-5,-26,1.8,1.8,'#fff1da');
+  oval(ctx,-19,-5,7,7,'#b38152');
+  poly(ctx,[[-31,-4],[-22,4],[0,5],[11,-2],[14,0],[5,10],[-25,10]],'#ad4648','#704749');
+  path(ctx,[[-28,11],[-24,14],[8,14],[15,9]],'#ffdb80',2);
+  path(ctx,[[-28,3],[-21,6],[3,6],[10,1]],'#f5b974',1.1);
+  ctx.restore();
+}
 function sign(ctx,x,y,title,compact=false) {
   ctx.font=(compact?'600 10px':'700 10px')+' system-ui';
   ctx.textAlign='center';ctx.textBaseline='middle';
@@ -799,12 +830,13 @@ export function mountMap(canvas, get, select, open, decorate) {
       center.x+=(cx-center.x)*speed;center.y+=(cy-center.y)*speed;clamp();
     }
   }
+  let sleighSlot, sleighStart=0;
   function render(t) {
     const state=get(), elapsed=t-tick;
     if(document.hidden||elapsed<(state.overlay?48:23)){frame=requestAnimationFrame(render);return;}
     const dt=Math.min(elapsed,65);tick=t;
     move(dt);
-    const now=Date.now(), g=state.garden, v=state.view || g;
+    const now=Date.now(), g=state.garden, v=state.view || g, sky=winterWeather(now);
     const pet=state.view?v.pet:g.pets.find(p=>p.id===g.pet);
     const signature=state.view?state.view.owner+':'+v.updated:String(g.rev);
     if(yardRef!==v||yardSignature!==signature){
@@ -928,9 +960,11 @@ export function mountMap(canvas, get, select, open, decorate) {
     const trophies=state.view?v.trophies??[]:trophyScene(g);
     const line=state.view?v.featuredLine:lineScene(g.homestead);
     if(trophies.length||line)awardsOnMap(ctx,614,609,trophies,line);
-    if(christmas&&!reduced.matches)for(let i=0;i<35;i++){
-      const x=(i*173+100+Math.sin(tm/1200+i)*16)%W,y=(i*139+tm*.036)%H;
-      oval(ctx,x,y,1.1+i%3*.47,1.0+i%3*.43,'#fbf2dbbf');
+    if(christmas&&!reduced.matches)for(let i=0;i<(sky?.id==='snow'?115:sky?.id==='candy'?71:35);i++){
+      const heavy=sky?.id==='snow', candy=sky?.id==='candy';
+      const x=(i*173+100+Math.sin(tm/(candy?620:1200)+i)*(candy?42:16))%W,y=(i*139+tm*(heavy?.088:.036))%H;
+      const color=candy?(i%3?'#fff4e7e5':'#fba0aece'):heavy?'#fff9e8df':'#fbf2dbbf';
+      oval(ctx,x,y,1.1+i%3*(heavy?.74:.47),1.0+i%3*.43,color);
     }
     if(!reduced.matches)for(let i=0;i<13;i++){
       const drift=(tm*.00038+i*.075)%1,x=1018-drift*103,y=420+drift*213;
@@ -975,6 +1009,16 @@ export function mountMap(canvas, get, select, open, decorate) {
         oval(ctx,e.x+Math.cos(a)*r,e.y+Math.sin(a)*r,2.3,2.3,j%2?'#fff1a7':'#ffd1ac');
       }
       ctx.globalAlpha=1;
+    }
+    if(sky?.id==='santa'){
+      if(sleighSlot!==sky.slot){sleighSlot=sky.slot;sleighStart=t;}
+      const phase=(t-sleighStart)%23000/4600;
+      if(reduced.matches||phase<=1){
+        const x=reduced.matches?w*.48:-100+(w+158)*phase;
+        ctx.save();ctx.setTransform(dpr,0,0,dpr,0,0);
+        santaSleigh(ctx,x,Math.max(83,Math.min(124,h*.21))+Math.sin(tm/450)*4,tm);
+        ctx.restore();
+      }
     }
     frame=requestAnimationFrame(render);
   }

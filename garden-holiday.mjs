@@ -4,6 +4,14 @@ const DAY=86_400_000;
 export const christmasOpen=now=>now>=CHRISTMAS_START&&now<CHRISTMAS_END;
 export const christmasDay=now=>Math.floor((now-CHRISTMAS_START)/DAY);
 export const christmasReset=now=>CHRISTMAS_START+(christmasDay(now)+1)*DAY;
+export const WINTER_SKIES={
+  santa:{name:'Santa Flyover',icon:'🛷',mutation:'santagift',frequency:.0035,
+    note:'Santa leaves his gift on one random planted bed per garden during each flyover.'},
+  candy:{name:'Candy Cane Squall',icon:'🍬',mutation:'candyglaze',frequency:.04,chance:.20,
+    note:'Mint-colored flakes can glaze growing or ripe crops.'},
+  snow:{name:'Christmas Snow',icon:'❄',mutation:'snowbound',frequency:.12,chance:.32,
+    note:'Heavy snowfall can coat growing or ripe crops with bright white crystals.'}
+};
 export const HOLIDAY_DECOR={
   wreath:{name:'Holly Wreath',icon:'🎀',color:'#a65554'},
   bells:{name:'Jingle Bell Arch',icon:'🔔',color:'#c69748'},
@@ -15,7 +23,7 @@ export const WINTER_MARKET={
   cranberry:{kind:'seed',asset:'cranberry',price:13,count:2},
   frostpear:{kind:'seed',asset:'frostpear',price:28,count:1},
   sugarplum:{kind:'seed',asset:'sugarplum',price:48,count:1},
-  winterEgg:{kind:'egg',asset:'winter',price:62,count:1},
+  winterEgg:{kind:'egg',asset:'winter',price:52,count:1},
   wreath:{kind:'decor',asset:'wreath',price:16,count:1},
   bells:{kind:'decor',asset:'bells',price:33,count:1},
   snowglobe:{kind:'decor',asset:'snowglobe',price:48,count:1},

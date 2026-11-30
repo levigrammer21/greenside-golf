@@ -48,7 +48,7 @@ function chrome(){
     (ready&&!immersive&&!hub?'<div class="top-nav">'+menu.slice(1).map(([label,key])=>'<button data-go="'+key+'">'+esc(label)+'</button>').join('')+'</div>':'')+
     '<div class="top-right">'+(ready&&!immersive?'<button class="top-icon" aria-label="Notifications" id="alert-button" data-go="notifications">'+icon('bell')+(unread?'<span class="dot"></span>':'')+'</button>'+
       '<button class="top-icon" aria-label="Settings" data-go="settings">'+icon('settings')+'</button>':
-      '<span class="label-tab">v'+(football?'1.2.1':garden?'4.4.0':VERSION)+'</span>')+'</div></div>';
+      '<span class="label-tab">v'+(football?'1.2.1':garden?'4.5.0':VERSION)+'</span>')+'</div></div>';
   bottom.innerHTML=ready&&!hub&&!immersive?menu.map(x=>routeButton(...x)).join(''):'';
   [...top.querySelectorAll('[data-go]'),...bottom.querySelectorAll('[data-go]')].forEach(el=>{
     if(navCurrent(el.dataset.go))el.setAttribute('aria-current','page');
@@ -76,7 +76,7 @@ async function go(route){
     if(route==='auth'){drawAuth();return;}
     if(route==='profile'){drawProfile();return;}
     if(route==='garden'){
-      const {mountGarden}=await import('./garden.mjs?v=4.4.0');
+      const {mountGarden}=await import('./garden.mjs?v=4.5.0');
       if(stamp!==t)return;
       const unmount=await mountGarden(host,{store,active:()=>stamp===t,go});
       if(stamp===t)cleanup=unmount;

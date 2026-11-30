@@ -1,4 +1,4 @@
-import {CHRISTMAS_START, CHRISTMAS_END, christmasOpen, christmasDay, winterState} from "./garden-holiday.mjs";
+import {CHRISTMAS_START, CHRISTMAS_END, christmasOpen, christmasDay, winterState, WINTER_MARKET} from "./garden-holiday.mjs";
 import {incubatorNests, INCUBATOR_PRICES} from "./garden-incubators.mjs";
 import {BUILD_GRID, bedSite, layoutBeds, unplacedBeds, freeBedSquares, gridPieces, placementConflict} from "./garden-landscape.mjs";
 import {encounter} from "./garden-tackle.mjs";
@@ -14,7 +14,7 @@ import {GardenStore} from './garden-store.mjs';
 import {STORAGE_LIMIT,stockItems} from './garden-inventory.mjs';
 import {
   action, compatible, cycle, random, MUTATIONS, FERTILIZERS, seedBuyback, ordinarySeed, spareSeedIds, uniqueSeedReason, CROPS, EGGS, PETS, EXPANSIONS, fairEnd, fairWeek, gardenSnapshot, level, market,
-  newGarden, petOf, phenotype, plotCount, weather, seedGroups, previewSeed, seedInheritance, yardIds, YARD_LIMIT, pendingWeather, orders, ordersEnd, marketPayout, seedBonusChance, breedingLesson, awayReport, clubMatch, isShiny
+  newGarden, petOf, phenotype, plotCount, weather, winterWeather, seedGroups, previewSeed, seedInheritance, yardIds, YARD_LIMIT, pendingWeather, orders, ordersEnd, marketPayout, seedBonusChance, breedingLesson, awayReport, clubMatch, isShiny
 } from './garden-core.mjs';
 
 const start=Date.UTC(2026,10,28,14);
@@ -29,6 +29,55 @@ function play(owner='gardener', at=start) {
     }
   };
 }
+
+test('A seed star skips quick common selection and remains independent of the sale lock',()=>{
+  const p=play('starred-test'), seed=p.garden.seeds[0];
+  assert.throws(()=>p.do('starSeed',{seed:seed.id,starred:'yes'}),/Choose whether/);
+  p.do('starSeed',{seed:seed.id,starred:true});
+  assert.equal(p.garden.seeds.find(s=>s.id===seed.id).starred,true);
+  assert.equal(spareSeedIds(p.garden.seeds).has(seed.id),false);
+  p.do('moveStock',{kind:'seed',stored:false,items:[seed.id]});
+  p.do('moveStock',{kind:'seed',stored:true,items:[seed.id]});
+  assert.equal(p.garden.seeds.find(s=>s.id===seed.id).starred,true);
+  p.do('sellSeeds',{seeds:[seed.id]});
+  assert.equal(p.garden.seeds.some(s=>s.id===seed.id),false);
+});
+
+test('Holiday skies grant exclusive mutations only during the season, with one gift per Santa flyover',()=>{
+  const windows=[];
+  for(let at=CHRISTMAS_START;at<CHRISTMAS_END;at+=12*60_000)windows.push([at,winterWeather(at)]);
+  const santaWindows=windows.filter(([,sky])=>sky?.id==='santa');
+  assert.ok(santaWindows.length>0&&santaWindows.length<24);
+  assert.equal(winterWeather(CHRISTMAS_START-1),null);
+  assert.equal(winterWeather(CHRISTMAS_END),null);
+  assert.equal(WINTER_MARKET.winterEgg.price,52);
+  const [at,santa]=santaWindows[0], p=play('santa-test',at);
+  p.garden.coins=500;
+  p.do('expand');
+  p.do('placeBed',{plot:1,site:freeBedSquares(p.garden,plotCount(p.garden))[0].i});
+  p.do('plant',{plot:0,seed:p.garden.seeds[0].id});
+  p.do('plant',{plot:1,seed:p.garden.seeds[0].id});
+  assert.ok(pendingWeather(p.garden,at));
+  const grants=p.do('weatherPulse').filter(hit=>hit.mutation===santa.mutation);
+  assert.equal(grants.length,1);
+  assert.equal(p.do('weatherPulse',{},at+1).filter(hit=>hit.mutation===santa.mutation).length,0);
+  assert.equal(pendingWeather(p.garden,at+1),false);
+  const plant=p.garden.slots[grants[0].plot];
+  const plain=phenotype({...plant,weatherHits:[]},p.garden), gift=phenotype(plant,p.garden);
+  assert.ok(gift.weight>plain.weight*2);
+  assert.ok(gift.value>plain.value*12);
+  for(const id of ['snow','candy']){
+    const [time,sky]=windows.find(([,event])=>event?.id===id);
+    const q=play('weather-'+id,time);
+    q.do('plant',{plot:0,seed:q.garden.seeds[0].id});
+    const crop=q.garden.slots[0];
+    while(random('winter-presence:'+crop.id+':'+crop.n+':'+sky.slot)()>=sky.chance)crop.id+='x';
+    assert.ok(q.do('weatherPulse').some(hit=>hit.mutation===sky.mutation));
+    assert.equal(q.garden.slots[0].seenWinter,sky.slot);
+    assert.equal(gardenSnapshot(q.garden,'weather-'+id,'Garden').slots[0].seenWinter,undefined);
+    assert.ok(!q.do('weatherPulse',{},time+1).some(hit=>hit.mutation===sky.mutation));
+  }
+});
 
 test('Cloud saves only publish when the garden visit changes',()=>{
   const store=new GardenStore({identity:{uid:'gardener'},user:{name:'The Garden'},doc:path=>path});

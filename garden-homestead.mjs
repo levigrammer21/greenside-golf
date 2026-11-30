@@ -1,4 +1,4 @@
-import {BAIT,RODS,FISH,standardFish,tackle,encounter,gearMatches} from './garden-tackle.mjs?v=4.4.0';
+import {BAIT,RODS,FISH,standardFish,tackle,encounter,gearMatches} from './garden-tackle.mjs?v=4.5.0';
 export {FISH};
 const MINUTE=60000;
 const DAY=1440*MINUTE;
