@@ -6,6 +6,41 @@ export const gameClock=clock=>Math.floor(clock/60)+':'+String(clock%60).padStart
 export const gamePeriod=q=>q<=4?'Q'+q:q===5?'OT':'OT'+(q-4);
 export const fieldPosition=(spot,offense,defense)=>spot===50?'Midfield':spot<50?offense+' '+spot:defense+' '+(100-spot);
 
+export function replayPlays(events=[]){
+  const score=[0,0];
+  return events.map((play,i)=>{
+    if(play.points)score[play.side]+=play.points;
+    const side=play.possessing??play.side;
+    const point=yard=>Math.min(100,Math.max(0,side===0?yard:100-yard));
+    const next=events[i+1];
+    let start=play.spot??50, end=start, via=null, flight=false;
+    if(['run','scramble','sack','kneel','pass'].includes(play.kind)){
+      end=start+(play.yards||0);
+      flight=play.kind==='pass';
+      if(play.interception||play.lost){via=end;end-=play.returnYards||0;}
+    }else if(play.kind==='penalty'){
+      end=start+(play.side===side?-play.yards:play.yards);
+    }else if(play.kind==='punt'){
+      via=start+play.distance;end=play.touchback?80:via-(play.yards||0);flight=true;
+    }else if(play.kind==='kickoff'||play.kind==='onside'){
+      start=35;flight=true;
+      const same=next&&(next.possessing??next.side)===side;
+      end=play.kind==='kickoff'?100-(play.touchback?25:play.yards):next&&next.drive!==play.drive?(same?next.spot:100-next.spot):50;
+      if(play.kind==='kickoff'&&!play.touchback)via=100;
+    }else if(play.kind==='field goal'||play.kind==='extra-point'){
+      if(play.kind==='extra-point')start=85;
+      end=100;flight=true;
+    }else if(play.kind==='touchdown'||play.kind==='two-point'||play.kind==='overtime try'){
+      start=play.kind==='touchdown'?100:98;end=play.kind==='touchdown'||play.made?100:98;
+    }
+    const firstDown=play.offense&&play.need?point(play.spot+play.need):null;
+    const signal=play.kind==='touchdown'?'Touchdown':play.kind==='safety'?'Safety':play.points===3?'Field goal':
+      play.interception?'Interception':play.lost?'Fumble lost':play.kind==='downs'?'Turnover on downs':
+      play.kind==='penalty'?'Penalty':play.kind==='pass'&&!play.complete?'Incomplete':firstDown!==null&&play.yards>=play.need?'First down':'';
+    return {play,side,start:point(start),end:point(end),via:via===null?null:point(via),firstDown,flight,signal,score:[...score]};
+  });
+}
+
 export function matchupNotes(matches=[]){
   const totals={pass:0,run:0,blitz:0,defensivePlays:0};
   for(const game of matches)for(const key of Object.keys(totals))totals[key]+=game[key]||0;

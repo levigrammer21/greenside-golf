@@ -2,11 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {amounts,attributes,catalogSize,copyRating,identity,initialRoster,overall,packOdds,packSize} from '../catalog.mjs';
-import {available, depthUnits, gameInput, packages, recommended, roles, simulateGame, starterConflict, summarize} from '../engine.mjs';
+import {available, DEFAULT_PLAN, passMix, depthUnits, gameInput, packages, recommended, roles, simulateGame, starterConflict, summarize} from '../engine.mjs';
 import {centralDay,centralTime,dayOffset,weekKey,weekSlots,npcTeam,regularSchedule,standings} from '../league.mjs';
 import {MemoryRepository} from '../repository.mjs';
 import {LeagueService} from '../service.mjs';
-import {gameStakes,gameTimeline,roleFits} from '../gameday.mjs';
+import {gameStakes,gameTimeline,replayPlays,roleFits} from '../gameday.mjs';
 import {createDraft,draftRounds,draftTurn,packPrices} from '../draft.mjs';
 const clock=()=>({value:centralTime('2026-11-29',13)});
 const salt='road-to-the-league-local-test-salt';
@@ -64,6 +64,70 @@ test('Founding roster is balanced, unique, repeatable and limited to 53 active c
   assert(v.team.ratings.overall>=53&&v.team.ratings.overall<=57);
   assert.deepEqual(await api.manage('one','create',profile(),'one-create'),{id:'one'});
   await assert.rejects(api.manage('one','create',profile(),'repeat'),/already/);
+});
+test('Automatic lineups save natural starters before ranking available crossover fits',()=>{
+  const roster=initialRoster('primary-test','club');
+  const star=roster.find(p=>identity(p.player).position==='WR');
+  star.skills=Object.fromEntries(attributes.map(a=>[a,99]));
+  const tests=[false,true].map(scheme=>recommended(roster,scheme,0));
+  for(const depth of tests){
+    assert.equal(depth.WR1[0],star.id);
+    assert.equal(identity(roster.find(p=>p.id===depth.QB[0]).player).position,'QB');
+    assert.equal(depth.QB[1],star.id);
+    assert(!starterConflict(Object.fromEntries(Object.entries(depth).map(([p,[id]])=>[p,id])),'WR1',star.id));
+  }
+  star.training={end:60000};
+  assert.notEqual(recommended(roster,true,0).WR1[0],star.id);
+  assert.equal(recommended(roster,true,60000).WR1[0],star.id);
+});
+test('Quick lineup moves are atomic and official and exhibition charts are independent',async()=>{
+  const {api,repo}=await setup();
+  const team=await api.team('one'), [wr1]=team.depth.WR1,[wr2]=team.depth.WR2;
+  await api.manage('one','assignRole',{id:wr1,role:'WR2',move:true,exhibition:true});
+  let current=await api.team('one');
+  assert.equal(current.depth.WR1[0],wr1);
+  assert.equal(current.exhibitionDepth.WR2[0],wr1);
+  assert.equal(current.exhibitionDepth.WR1[0],wr2);
+  const recruit=await addCopy(repo,'one','rookie',24995);
+  await api.manage('one','activate',{id:recruit.id,role:'WR2',move:true,swap:wr2});
+  current=await api.team('one');
+  assert.equal(current.active.length,53);
+  assert.equal(current.depth.WR2[0],recruit.id);
+  assert.equal((await repo.get('players/'+wr2)).active,false);
+  assert(!Object.values(current.exhibitionDepth).flat().includes(wr2));
+});
+test('Passing sliders preserve the moved value and always produce a complete mix',async()=>{
+  assert.deepEqual(passMix({short:100,medium:100,deep:100}),{short:34,medium:33,deep:33});
+  assert.deepEqual(passMix({short:50,medium:0,deep:80},'deep'),{short:20,medium:0,deep:80});
+  assert.deepEqual(passMix({short:0,medium:0,deep:0}),{short:48,medium:34,deep:18});
+  const {api}=await setup();
+  await api.manage('one','plan',{plan:{...DEFAULT_PLAN,short:100,medium:100,deep:100}});
+  const {plan}=await api.team('one');
+  assert.equal(plan.short+plan.medium+plan.deep,100);
+});
+test('The collection log counts a sold identity once and distinguishes it from owned copies',async()=>{
+  const {api,repo}=await setup();
+  await repo.transaction(async tx=>tx.set('ledger/older-sale',{id:'older-sale',owner:'one',at:1,kind:'Market sale',detail:identity(24998).name}));
+  const card=await addCopy(repo,'one','discovery',24999);
+  const before=await api.collection('one');
+  assert(before.owned.includes(card.player)&&before.found.includes(card.player));
+  assert(before.found.includes(24998)&&!before.owned.includes(24998));
+  assert.equal((await repo.get('collectionLogs/one')).imported,true);
+  await api.manage('one','sell',{id:card.id,confirm:true});
+  const after=await api.collection('one');
+  assert(!after.owned.includes(card.player));
+  assert.equal(after.found.filter(p=>p===card.player).length,1);
+});
+test('Replay shows each recorded score in sequence and mirrors field position for away possessions',()=>{
+  const frames=replayPlays([
+    {kind:'run',side:0,q:1,clock:890,drive:1,spot:32,down:1,need:10,yards:15,offense:['back']},
+    {kind:'pass',side:1,q:1,clock:122,drive:2,spot:36,down:2,need:5,yards:18,complete:true,offense:['receiver']},
+    {kind:'touchdown',side:1,q:1,clock:110,drive:2,spot:99,points:6},
+    {kind:'extra-point',side:1,q:1,clock:110,drive:2,spot:99,points:1}
+  ]);
+  assert.deepEqual(frames.map(({start,end})=>[start,end]),[[32,47],[64,46],[0,0],[15,0]]);
+  assert.deepEqual(frames.map(({score})=>score),[[0,0],[0,0],[0,6],[0,7]]);
+  assert.equal(frames[0].firstDown,42);
 });
 test('Grouped player stats preserve prior seasons, practice totals and exact copy history across a transfer',async()=>{
   const {api,repo,time}=await setup(['old-club','new-club']);

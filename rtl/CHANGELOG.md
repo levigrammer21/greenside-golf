@@ -1,4 +1,11 @@
-# Road to the League 1.2.1
+# Road to the League 1.2.2
+
+- Watch games play by play on an animated field, with down markers, recorded scores, adjustable speed, and a next-drive button.
+- Change starters from a searchable depth chart. Auto-fill places natural-position starters first, then uses role ratings to fill vacancies and rank backups.
+- Read the odds and eligible player counts for each league pack, and track discovered identities in the Collection Log.
+- Set a clear run/pass balance and passing-depth shares that always add up to 100%. Each coaching control explains the plays or situations it affects.
+
+## 1.2.1
 
 - Stores player stats in smaller groups of writes. Career, season and exhibition records still follow each individual player, including after a trade.
 - Searches nearby team ratings for exhibitions and skips completed rounds when checking the league schedule.

@@ -1,6 +1,6 @@
 import {createHmac, randomUUID} from 'node:crypto';
-import {attributes, identity, combinedStats, copyRating, values, random, fromTier, rollPlayer, clamp, rosterCounts} from './catalog.mjs';
-import {available, DEFAULT_PLAN, roles, roleLabels, starterConflict, recommended, repairDepth, roleRating, unitRatings, gameInput, simulateGame} from './engine.mjs';
+import {attributes, identity, identityName, catalogSize, combinedStats, copyRating, values, random, fromTier, rollPlayer, clamp, rosterCounts} from './catalog.mjs';
+import {available, DEFAULT_PLAN, ENGINE_VERSION, passMix, roles, roleLabels, starterConflict, recommended, repairDepth, roleRating, unitRatings, gameInput, simulateGame} from './engine.mjs';
 import {centralDay, centralTime, dayOffset, weekKey, weekSlots, leagues, regularSchedule, standings, nextBracket, placements,
   npcTeam, makeFranchise, trainingTerms, duration, upgradeCost, npcPlan, payouts} from './league.mjs';
 import {gameStakes,kickoffAbsences,matchupNotes} from './gameday.mjs';
@@ -17,6 +17,7 @@ const FRANCHISE_PAGE=150;
 const teamPath=id=>'franchises/'+id;
 const reservePath=id=>'players/'+id;
 const schedulePath=id=>'fixtures/'+id;
+const collectionPath=id=>'collectionLogs/'+id;
 const rivalPath=(team,opponent)=>'rivalries/'+idFor(team,opponent);
 const draftPath=id=>'drafts/'+id;
 const recruitingGroups=[['QB','RB','WR','TE'],['OT','OG','C'],['DE','DT','LB'],['CB','FS','SS']];
@@ -30,10 +31,13 @@ const cleanProfile=p=>{
     Number.isInteger(p?.logo)&&p.logo>=0&&p.logo<24&&p?.colors?.length===2&&p.colors.every(c=>typeof c==='string'&&/^#[0-9a-f]{6}$/i.test(c)),'Enter a team name, city, abbreviation, logo and two colors.','invalid-argument');
   return {name:p.name.trim(),city:p.city.trim(),abbreviation:p.abbreviation,logo:p.logo,colors:[...p.colors]};
 };
-const cleanPlan=p=>Object.fromEntries(Object.keys(DEFAULT_PLAN).map(k=>{
-  requireGame(Number.isInteger(p?.[k])&&p[k]>=0&&p[k]<=100,'A coaching preference is out of range.','invalid-argument');
-  return [k,p[k]];
-}));
+function cleanPlan(p){
+  const plan=Object.fromEntries(Object.keys(DEFAULT_PLAN).map(k=>{
+    requireGame(Number.isInteger(p?.[k])&&p[k]>=0&&p[k]<=100,'A coaching preference is out of range.','invalid-argument');
+    return [k,p[k]];
+  }));
+  return {...plan,...passMix(plan)};
+}
 const starterMap=chart=>Object.fromEntries(Object.entries(chart).map(([role,[starter]])=>[role,starter]));
 const roleConflictMessage=(role,other)=>(roleLabels[role]||role)+' and '+(roleLabels[other]||other)+' can share the field. Choose a different starter for one of those roles.';
 function cleanDepth(t,depth) {
@@ -51,12 +55,25 @@ function cleanDepth(t,depth) {
   }
   return chart;
 }
-function assignStarter(team,copy,role){
+function assignStarter(team,copy,role,{exhibition=false,move=false,at=Date.now()}={}){
   requireGame(Object.hasOwn(roles,role),'Choose a valid role.','invalid-argument');
-  requireGame(!copy.training,'Finish training before assigning this player.');
-  const chart=team.depth, other=starterConflict(starterMap(chart),role,copy.id);
-  requireGame(!other,other?roleConflictMessage(role,other):'');
+  requireGame(available({...copy,active:true},at),'Finish training before assigning this player.');
+  const key=exhibition?'exhibitionDepth':'depth', chart=repairDepth(team[key]||team.depth,team.active);
+  const previous=chart[role]?.[0], starters=starterMap(chart);
+  const conflicts=[];
+  for(let other=starterConflict(starters,role,copy.id);other;other=starterConflict(starters,role,copy.id)){
+    requireGame(move,roleConflictMessage(role,other));
+    starters[other]=null;
+    conflicts.push(other);
+  }
+  starters[role]=copy.id;
+  for(const other of conflicts){
+    const swap=previous&&!starterConflict(starters,other,previous)?previous:null;
+    starters[other]=swap;
+    chart[other]=[swap,...chart[other].slice(1).filter(id=>id&&id!==swap)].slice(0,9);
+  }
   chart[role]=[copy.id,...(chart[role]||[]).filter(id=>id&&id!==copy.id)].slice(0,9);
+  team[key]=chart;
 }
 function replaceActive(team,copy) {
   team.active=team.active.map(p=>p.id===copy.id?copy:p);
@@ -71,6 +88,15 @@ function transactionEntry(tx,team,delta,kind,key,at,detail=''){
   tx.set('ledger/'+id,{id,owner:team.id,at,delta,kind,detail,balance:team.balance});
 }
 function playerView(p){return {...p,...(p.training&&p.training.end<=Date.now()?{ready:true}:{})};}
+function departedPlayers(saved,added=[]){
+  const bytes=Buffer.alloc(Math.ceil(catalogSize/8));
+  if(saved?.departed)Buffer.from(saved.departed,'base64').copy(bytes);
+  for(const player of added)bytes[player>>3]|=1<<(player%8);
+  return {
+    bits:bytes.toString('base64'),
+    has:player=>Boolean(bytes[player>>3]&(1<<(player%8)))
+  };
+}
 function awardReserve(tx,owner,id,player,at,source){
   tx.set(reservePath(id),{id,player,owner,active:false,skills:{},trained:0,training:null,acquiredAt:at,source});
 }
@@ -275,15 +301,14 @@ export class LeagueService {
         requireGame(Object.hasOwn(team.presets,p.name),'Preset not found.');
         delete team.presets[p.name];
       } else if(mode==='depth'){
-        team[p.exhibition?'exhibitionDepth':'depth']=p.auto?recommended(team.active,p.auto==='scheme'):cleanDepth(team,p.depth);
+        team[p.exhibition?'exhibitionDepth':'depth']=p.auto?recommended(team.active,p.auto==='scheme',at):cleanDepth(team,p.depth);
       } else if(mode==='recruitingNeeds'){
         requireGame(Array.isArray(p.roles)&&p.roles.length<=3&&new Set(p.roles).size===p.roles.length&&p.roles.every(role=>Object.hasOwn(roles,role)),'Choose up to three different recruiting roles.','invalid-argument');
         team.recruitingNeeds=p.roles;
       } else if(mode==='assignRole'){
         const copy=team.active.find(c=>c.id===p.id);
         requireGame(copy,'Activate this player before assigning a role.');
-        team.depth=repairDepth(team.depth,team.active);
-        assignStarter(team,copy,p.role);
+        assignStarter(team,copy,p.role,{exhibition:p.exhibition===true,move:p.move===true,at});
       } else if(mode==='retireNumber'){
         const copy=await this.obtain(tx,team,p.id), number=p.number;
         requireGame(Number.isInteger(number)&&number>=0&&number<=99,'Choose a number from 0 to 99.');
@@ -327,7 +352,7 @@ export class LeagueService {
         }
         team.depth=repairDepth(team.depth,team.active);
         if(team.exhibitionDepth)team.exhibitionDepth=repairDepth(team.exhibitionDepth,team.active);
-        if(mode==='activate'&&p.role)assignStarter(team,copy,p.role);
+        if(mode==='activate'&&p.role)assignStarter(team,copy,p.role,{exhibition:p.exhibition===true,move:p.move===true,at});
         updateRatings(team);
       } else if(mode==='train'){
         const copy=await this.obtain(tx,team,p.id);
@@ -357,6 +382,7 @@ export class LeagueService {
           const identityData=identity(copy.player);
           if(mode==='sell'){
             requireGame((identityData.tier<3&&copy.trained<3)||p.confirm===true,'Confirm sale of this valuable player.');
+            await this.rememberSale(tx,team,copy.player);
             transactionEntry(tx,team,values[identityData.tier],'Guaranteed sale',nonce,at,identityData.name);
             tx.delete(reservePath(copy.id));
           }else{
@@ -441,6 +467,7 @@ export class LeagueService {
     requireGame(listing.seller!==buyer.id,'You already own this player.');
     const seller=await tx.get(teamPath(listing.seller)), copy=await tx.get(reservePath(listing.copy));
     requireGame(seller&&copy?.owner===seller.id&&copy.listing===id&&!copy.active&&!copy.training,'The player is no longer available.');
+    await this.rememberSale(tx,seller,copy.player);
     const fee=Math.ceil(listing.price*.05);
     transactionEntry(tx,buyer,-listing.price,'Market purchase',key,at,listing.name);
     transactionEntry(tx,seller,listing.price-fee,'Market sale','sale_'+id,at,listing.name);
@@ -623,7 +650,7 @@ export class LeagueService {
       const input=[gameInput(home,at),gameInput(away,at)];
       if(home.npc)input[0].plan=npcPlan(home,away.recentTendencies);
       if(away.npc)input[1].plan=npcPlan(away,home.recentTendencies);
-      const snapshot={id:fixture.id,input,seed:this.seed(fixture.id),engine:'rtl-engine-1',lockedAt:at};
+      const snapshot={id:fixture.id,input,seed:this.seed(fixture.id),engine:ENGINE_VERSION,lockedAt:at};
       tx.set('snapshots/'+fixture.id,snapshot);
       return snapshot;
     });
@@ -1058,7 +1085,7 @@ export class LeagueService {
       }
       await this.gate(tx,opponent.id,at);
       const input=[gameInput(player,at,true),gameInput(opponent,at,true)];
-      old={id:key,seed:this.seed(key),input,engine:'rtl-engine-1',lockedAt:at,owner:uid,paid:mode==='paid',type:'exhibition',status:'pending'};
+      old={id:key,seed:this.seed(key),input,engine:ENGINE_VERSION,lockedAt:at,owner:uid,paid:mode==='paid',type:'exhibition',status:'pending'};
       tx.set('snapshots/'+key,old);
       return old;
     });
@@ -1135,6 +1162,46 @@ export class LeagueService {
       for(const [period,stats] of Object.entries(players[copyId]||{}))totals[period]=addStats(totals[period],stats);
     }
     return {copy,stats:Object.entries(totals).sort(([a],[b])=>b.localeCompare(a)).map(([period,stats])=>({period,stats})),training,history};
+  }
+  async rememberSale(tx,team,player){
+    if(team.npc)return;
+    const path=collectionPath(team.id), log=await tx.get(path);
+    if(departedPlayers(log).has(player))return;
+    tx.set(path,{...log,departed:departedPlayers(log,[player]).bits});
+  }
+  async collection(uid){
+    const [team,log]=await Promise.all([this.team(uid),this.repo.get(collectionPath(uid))]);
+    requireGame(team&&!team.npc,'Create a franchise first.');
+    const owned=new Set(team.active.map(copy=>copy.player));
+    const collect=async (collection,field,direction,visit)=>{
+      for(let after=null;;){
+        const rows=await this.repo.query(collection,[['owner','==',uid]],[[field,direction]],100,after);
+        for(const row of rows)visit(row);
+        if(rows.length<100)return;
+        after=[rows.at(-1)[field]];
+      }
+    };
+    const backfill=async()=>{
+      if(log?.imported)return log;
+      const names=new Set();
+      await collect('ledger','at','desc',event=>{
+        if(['Guaranteed sale','Market sale'].includes(event.kind))names.add(event.detail);
+      });
+      const added=[];
+      if(names.size)for(let id=0;id<catalogSize;id++)if(names.has(identityName(id)))added.push(id);
+      return this.repo.transaction(async tx=>{
+        const path=collectionPath(uid), current=await tx.get(path);
+        if(current?.imported)return current;
+        const recovered={departed:departedPlayers(current,added).bits,imported:true};
+        tx.set(path,recovered);
+        return recovered;
+      });
+    };
+    const [,history]=await Promise.all([collect('players','id','asc',copy=>owned.add(copy.player)),backfill()]);
+    const found=new Set(owned);
+    const departed=departedPlayers(history);
+    for(let id=0;id<catalogSize;id++)if(departed.has(id))found.add(id);
+    return {owned:[...owned],found:[...found]};
   }
   async history(uid){
     const [results,ledger,headToHead]=await Promise.all([

@@ -1,6 +1,6 @@
 import {clamp, combinedStats, identity, overall, pick, random, weights} from './catalog.mjs';
 
-export const ENGINE_VERSION = 'rtl-engine-1';
+export const ENGINE_VERSION = 'rtl-engine-2';
 export const DEFAULT_PLAN = {
   pass:50, outside:45, short:48, medium:34, deep:18, tempo:50, scramble:30, action:25, screen:12,
   spread:50, targets:64, workload:62, thirdPass:52, fourth:42, redRun:55, clock:60, lead:65, comeback:70,
@@ -8,6 +8,19 @@ export const DEFAULT_PLAN = {
   interior:54, thirdBlitz:26, redDefense:46, protect:65, prevent:50,
   rbRotation:35, wrRotation:25, lineRotation:12, frontRotation:32, backRotation:20
 };
+export const passDepths=['short','medium','deep'];
+export function passMix(plan, moved=null){
+  const total=moved?100-plan[moved]:100;
+  const keys=passDepths.filter(key=>key!==moved);
+  const weights=keys.some(key=>plan[key]>0)?plan:DEFAULT_PLAN;
+  const sum=keys.reduce((n,key)=>n+weights[key],0);
+  const shares=keys.map(key=>({key,value:total*weights[key]/sum}));
+  const result=Object.fromEntries(shares.map(({key,value})=>[key,Math.floor(value)]));
+  const remaining=total-Object.values(result).reduce((a,b)=>a+b,0);
+  for(const {key} of shares.sort((a,b)=>(b.value%1)-(a.value%1)).slice(0,remaining))result[key]++;
+  if(moved)result[moved]=plan[moved];
+  return result;
+}
 export const PLAN_GROUPS = {
   'Offensive identity': {pass:'Pass preference',outside:'Outside rushing',short:'Short routes',medium:'Medium routes',deep:'Deep routes',tempo:'Tempo',scramble:'QB scramble',action:'Play action',screen:'Screens',spread:'Spread personnel',targets:'Feature best receiver',workload:'Lead back workload'},
   'Offensive situations': {thirdPass:'Third-down passing',fourth:'Fourth-down aggression',redRun:'Red-zone rushing',clock:'Clock management',lead:'Protect a lead',comeback:'Comeback aggression'},
@@ -78,20 +91,28 @@ export function matchRoster(team, time) {
     energy:copy.energy ? clamp(copy.energy.value + (time-copy.energy.at)/3600000*3.1,30,100) : 100
   }));
 }
-const withStats=roster=>roster.map(c=>({id:c.id,stats:c.stats||combinedStats(c)}));
-function rankRole(players,role){
-  return players.map(c=>[c.id,roleRating(c.stats,role)]).sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0])).map(([id])=>id);
+const withStats=roster=>roster.map(c=>({id:c.id,position:c.position??(Number.isInteger(c.player)?identity(c.player).position:null),stats:c.stats||combinedStats(c)}));
+function rankRole(players,role,preferredPosition){
+  return players.map(c=>({id:c.id,rating:roleRating(c.stats,role),natural:c.position===preferredPosition}))
+    .sort((a,b)=>b.rating-a.rating||Number(b.natural)-Number(a.natural)||a.id.localeCompare(b.id)).map(c=>c.id);
 }
 const depthSlots=(starter,backups)=>starter||backups.length?[starter??null,...backups.slice(0,8)]:[];
-export function recommended(roster, scheme = false) {
-  const players=withStats(roster),result={},starters={};
-  for(const role of depthOrder){
-    const ranked=rankRole(players,scheme?role:roles[role]);
-    const starter=ranked.find(id=>!starterConflict(starters,role,id));
-    if(starter)starters[role]=starter;
-    result[role]=depthSlots(starter,ranked.filter(id=>id!==starter));
+const primaryRoles=depthOrder.filter(role=>!Object.hasOwn(roleLabels,role));
+export function recommended(roster, scheme = false, at=Date.now()) {
+  const players=withStats(roster), eligible=players.filter(({id},i)=>available(roster[i],at));
+  const starters={};
+  function pickStarter(role,candidates,rating){
+    const next=rankRole(candidates,rating,roles[role]).find(id=>!starterConflict(starters,role,id));
+    if(next)starters[role]=next;
   }
-  return result;
+  // Protect every available natural-position starter before assigning any crossover roles.
+  for(const role of primaryRoles)pickStarter(role,eligible.filter(c=>c.position===roles[role]),roles[role]);
+  for(const role of primaryRoles)if(!starters[role])pickStarter(role,eligible,roles[role]);
+  for(const role of depthOrder)if(!primaryRoles.includes(role))pickStarter(role,eligible,scheme?role:roles[role]);
+  return Object.fromEntries(depthOrder.map(role=>{
+    const starter=starters[role], ranked=rankRole(players,roles[role]);
+    return [role,depthSlots(starter,ranked.filter(id=>id!==starter))];
+  }));
 }
 export function repairDepth(depth,roster){
   const owned=new Set(roster.map(copy=>copy.id)),result={...depth},starters={},conflicts=[];
@@ -131,7 +152,7 @@ export function gameInput(team,at,exhibition=false) {
   return {id:team.id,name:team.name,abbreviation:team.abbreviation,city:team.city,colors:team.colors,logo:team.logo,
     plan:exhibition?(team.exhibitionPlan || team.plan):team.plan,
     depth:repairDepth(exhibition?(team.exhibitionDepth||team.depth):team.depth,team.active),
-    roster:exhibition?roster.map(c=>({...c,energy:100})):roster};
+    protectStarters:true,roster:exhibition?roster.map(c=>({...c,energy:100})):roster};
 }
 const keyed = (set,keys) => set.filter(p=>keys.includes(p.role));
 const defCodes=role=>roles[role]==='CB'||roles[role]==='FS'||roles[role]==='SS';
@@ -150,7 +171,8 @@ function buildSide(team) {
       ...backups.map(c=>({...c,fit:25,priority:0}))
     ].map(c=>({id:c.id,stats:c.stats,fit:c.fit,priority:c.priority,role}));
   }
-  return {plan:{...DEFAULT_PLAN,...team.plan},roster,depth,energy:new Map(roster.map(c=>[c.id,c.energy ?? 100])),snaps:new Map()};
+  const starters=team.protectStarters?Object.fromEntries(Object.entries(team.depth||{}).filter(([,slots])=>byId.has(slots[0])).map(([role,slots])=>[role,slots[0]])):null;
+  return {plan:{...DEFAULT_PLAN,...team.plan},roster,depth,starters,energy:new Map(roster.map(c=>[c.id,c.energy ?? 100])),snaps:new Map()};
 }
 const keyRole=role=>roles[role] || role;
 function field(side, packageRoles, rng) {
@@ -165,7 +187,7 @@ function field(side, packageRoles, rng) {
     const candidates=side.depth[role];
     for(let i=0;i<candidates.length;i++){
       const candidate=candidates[i];
-      if(taken.has(candidate.id)) continue;
+      if(taken.has(candidate.id)||side.starters&&packageRoles.some(other=>other!==role&&side.starters[other]===candidate.id))continue;
       const energy=side.energy.get(candidate.id) ?? 100;
       const score=candidate.fit+candidate.priority*(energy>=72?1:energy/90) -(100-energy)*.52 + rng()*rotate*.34;
       if(score>bestValue){best=candidate;bestValue=score;}
@@ -495,7 +517,7 @@ export function simulateGame(home,away,seed,{weather=0,compact=false}={}) {
   }
   const summary=summarize(log);
   const participation=sides.map(s=>Object.fromEntries([...s.energy].map(([id,energy])=>[id,{energy:Math.round(energy),snaps:s.snaps.get(id)||0}])));
-  return {version:ENGINE_VERSION,seed,teams:teams.map(({id,name,abbreviation,city,colors,logo})=>({id,name,abbreviation,city,colors,logo})),score,
+  return {version:home.protectStarters||away.protectStarters?ENGINE_VERSION:'rtl-engine-1',seed,teams:teams.map(({id,name,abbreviation,city,colors,logo})=>({id,name,abbreviation,city,colors,logo})),score,
     winner:score[0]>score[1]?0:1,participation,...summary,...(compact?{}:{events:log})};
 }
 const counters = 'snaps passAttempts completions passYards passTD interceptionsThrown sacksTaken rushAttempts rushYards rushTD targets receptions receiveYards receiveTD yac contact broken fumbles lost blocks pressuresAllowed tackles assists tfl sacks pressures hits interceptions passesDefended coverageTargets completionsAllowed coverageYards forcedFumbles recoveries defenseTD fgAttempts fieldGoals longestFG extraPoints puntCount puntYards kickReturns puntReturns returnYards returnTD'.split(' ');
