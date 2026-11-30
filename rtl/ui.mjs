@@ -1,9 +1,9 @@
 import {RTL_API} from './backend-config.mjs';
-import {VERSION,rarities,positions,groups,attributes,identity,combinedStats,attributeName,copyRating,values,packOdds} from './catalog.mjs?v=1.2.1';
-import {depthUnits,roles,roleLabels,roleRating,starterConflict,PLAN_GROUPS,DEFAULT_PLAN,counters,available} from './engine.mjs?v=1.0.3';
+import {VERSION,rarities,amounts,catalogSize,positions,groups,attributes,identity,identityName,combinedStats,attributeName,copyRating,values,packOdds} from './catalog.mjs?v=1.2.2';
+import {depthUnits,roles,roleLabels,roleRating,starterConflict,PLAN_GROUPS,DEFAULT_PLAN,passDepths,passMix,counters,available} from './engine.mjs?v=1.2.2';
 import {leagues,roundName,trainingTerms,upgradeCost,ZONE} from './league.mjs';
 import {emblem,logoNames,portrait} from './art.mjs';
-import {fieldPosition,gameClock,gamePeriod,gameTimeline,roleFits} from './gameday.mjs?v=1.2.0';
+import {fieldPosition,gameClock,gamePeriod,gameTimeline,replayPlays,roleFits} from './gameday.mjs?v=1.2.2';
 import {packPrices,draftRounds,draftQueueLimit} from './draft.mjs?v=1.2.0';
 
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -33,7 +33,26 @@ const statName=k=>statLabel[k]||attributeName(k);
 const packTitle=p=>p.kind==='welcome'?'Welcome pack':p.kind==='daily'?'Daily recruit':
   leagues[p.level]+(p.kind==='purchase'?' pack':' reward pack');
 const trainingPageSize=8;
-const modes=[['home','Office','home'],['roster','Roster','person'],['league','League','cup'],['exhibition','Play','flag'],['depth','Depth chart','list'],['plan','Game plan','book'],['market','Market','market'],['training','Training','bolt'],['packs','Packs','layers'],['draft','Draft room','layers'],['scouting','Scouting','eye'],['games','Game center','flag'],['statistics','Statistics','stats'],['history','Trophy room','cup'],['settings','Settings','settings']];
+const modes=[['home','Office','home'],['roster','Roster','person'],['league','League','cup'],['exhibition','Play','flag'],['depth','Depth chart','list'],['plan','Game plan','book'],['market','Market','market'],['training','Training','bolt'],['packs','Packs','layers'],['collection','Collection log','book'],['draft','Draft room','layers'],['scouting','Scouting','eye'],['games','Game center','flag'],['statistics','Statistics','stats'],['history','Trophy room','cup'],['settings','Settings','settings']];
+const seasonNumber=n=>Number(n).toLocaleString('en-US');
+const planTips={
+  outside:'More sweeps and outside zone. Lower settings send more runs between the tackles.',tempo:'Higher tempo uses less clock between plays and tires your players faster.',
+  scramble:'Lets mobile quarterbacks escape pressure and keep the ball more often.',action:'Fake a handoff on more non-screen passes to test defenders’ play recognition.',
+  screen:'Quick throws behind the line help against pressure and rely on yards after the catch.',spread:'More wide-receiver sets open space. Lower settings favor heavier sets.',
+  targets:'Give your best receiving options more looks. Lower settings spread targets around.',workload:'Keep your lead back involved on more snaps instead of rotating often.',
+  thirdPass:'Raise the pass lean on third downs. Down and distance also influence the call.',fourth:'Go for it more often when a punt or field goal is also an option.',
+  redRun:'Lean on runs inside the opponent’s 20-yard line.',clock:'Manage the late-game clock more actively, including timeouts and spikes.',
+  lead:'With a late lead, run more often and use more clock.',comeback:'When trailing late, pass more often and play faster.',
+  runDefense:'Commit more resources against the run. That opens space for passes.',man:'Choose more man coverage. A setting of zero uses zone on every call.',
+  blitz:'Send extra rushers for pressure, leaving fewer defenders in coverage.',aggression:'Play for more pressure and turnovers, with more exposure to big plays.',
+  deepDefense:'Protect over the top and give receivers more room underneath.',subDefense:'Use nickel and dime more often to defend passing situations.',
+  contain:'Hold the edges to keep scrambling quarterbacks in the pocket.',interior:'Focus more of the front on runs between the tackles.',
+  thirdBlitz:'Adjust pressure calls on third down. The base blitz setting still matters.',redDefense:'Commit more to stopping the run inside your own 20.',
+  protect:'When ahead late, prioritize stopping big plays.',prevent:'Concede shorter completions to protect against deep passes in late lead situations.',
+  rbRotation:'Higher settings give rested backs more opportunities.',wrRotation:'Higher settings cycle receivers and tight ends more often.',
+  lineRotation:'Give rested linemen more snaps. Lower settings favor continuity.',frontRotation:'Rotate defensive linemen and linebackers to keep them fresh.',
+  backRotation:'Rotate defensive backs more as fatigue builds.'
+};
 const icons={
   home:'M3 10 12 3l9 7v10h-6v-6H9v6H3z',person:'M17 8a5 5 0 1 1-10 0 5 5 0 0 1 10 0ZM4 21v-2a8 5 0 0 1 16 0v2Z',
   cup:'M8 3h8v7a4 4 0 0 1-8 0Zm0 2H4v3a4 4 0 0 0 4 4m8-7h4v3a4 4 0 0 1-4 4m-4 2v6m-5 1h10',
@@ -98,7 +117,9 @@ export async function mountRTL(host,{store,active,go,call:override}){
   let detail=null,clubs=[],catalogVisible=18,pack=null,compare=null,trainingId='',trainingAttribute='stamina',lastAction=null;
   const trainingFilter={name:'',position:'',group:''};
   let trainingLimit=trainingPageSize;
-  let timeline=null, replayIndex=-1, replayTimer=null, seenGames=new Set(), seenOwner='', lastKickoffRefresh=0;
+  let timeline=null, plays=[], replayIndex=-1, replayTimer=null, replaySpeed=1, seenGames=new Set(), seenOwner='', lastKickoffRefresh=0;
+  let lineupRole='',lineupQuery='',lineupPool='active',lineupScroll=0,oddsLevel=null;
+  let collectionData=null,collectionChoice=null,collectionLimit=24,collectionFilter={status:'found',tier:'',name:''};
   let draftPosition='',draftLimit=18,draftProspect=null,lastDraftRefresh=0;
   host.classList.add('rtl');
   function status(){
@@ -148,6 +169,7 @@ export async function mountRTL(host,{store,active,go,call:override}){
   function goPage(next){
     pauseReplay();
     page=next;
+    lineupRole='';
     detail=null;error='';compare=null;
   }
   const manage=(mode,data,nonce)=>call('manage',{mode,data},nonce);
@@ -167,7 +189,7 @@ export async function mountRTL(host,{store,active,go,call:override}){
     const waiting=packs.filter(p=>!p.claimed).length, busy=team.trainingIds?.length||0;
     const welcome=packs.find(p=>p.kind==='welcome'&&!p.claimed);
     const unwatched=recent.find(resultIsHidden);
-    const notice=unwatched?panel(tile('Your game is ready','Watch drive by drive with the score hidden until you start.',btn('Watch game','watch',unwatched.id,'primary')),'rtl-game-ready'):
+    const notice=unwatched?panel(tile('Your game is ready','Watch play by play with the score hidden until you start.',btn('Watch game','watch',unwatched.id,'primary')),'rtl-game-ready'):
       team.preferences?.notifications!==false&&waiting&&!welcome?panel(tile('You have unopened packs','',btn('Open packs','nav','packs','primary')),'rtl-notify'):'';
     const nextDate=next?.scheduled||week.nextSeason;
     const kickoff=nextDate?date(nextDate):'';
@@ -213,50 +235,89 @@ export async function mountRTL(host,{store,active,go,call:override}){
       `<div class="rtl-segment">${chip('Active · '+t.active.length+'/53','roster-mode','active',rosterMode)}${chip('Reserve','roster-mode','reserve',rosterMode)}</div>`+
       panel(`<form data-form="roster-filter" class="rtl-filter">${field('Player name',input('name','search',filter.name,'placeholder="Search roster"'))}${field('Position',select('position',[['','All positions'],...positions,'UTIL'],filter.position))}${field('Rarity',select('rarity',[['','All rarities'],...rarities.map((r,i)=>[i,r])],filter.rarity))}${field('Sort by',select('sort',[['overall','Overall'],['name','Name'],...attributes.map(a=>[a,attributeName(a)])],cmp))}${submit('Apply filters')}</form>`)+
       (!list.length?empty('No matching players',rosterMode==='reserve'?'Weekly packs, purchases and demoted players appear here.':'Adjust the roster filters.'):
-       t.preferences?.compact?panel(list.slice(0,catalogVisible).map(c=>tile(esc(identity(c.player).name),identity(c.player).position+' · '+copyRating(c)+' OVR',btn('Profile','player',c.id))).join('')):
-       `<div class="rtl-card-grid">${list.slice(0,catalogVisible).map(c=>card(c,t.colors,'player',!c.active&&activeIds.has(c.player)?'Duplicate':'')).join('')}</div>`)+
+       t.preferences?.compact?panel(list.slice(0,catalogVisible).map(c=>tile(esc(identity(c.player).name),identity(c.player).position+' · '+copyRating(c)+' OVR · '+trainingRole(c),btn('Profile','player',c.id))).join('')):
+       `<div class="rtl-card-grid">${list.slice(0,catalogVisible).map(c=>card(c,t.colors,'player',!c.active&&activeIds.has(c.player)?'Duplicate':c.active?trainingRole(c):'')).join('')}</div>`)+
       (list.length>catalogVisible?btn('Show more players','roster-expand'):'')+(rosterMode==='reserve'&&data.reserveNext?btn('Load more reserves','reserve-next'):'');
   }
   const currentDepth=()=>depthMode==='exhibition'?data.team.exhibitionDepth||data.team.depth:data.team.depth;
-  function refreshDepthStarters(form){
-    const chart=currentDepth();
-    const starters=Object.fromEntries(Object.keys(roles).map(role=>[role,form.elements[role+'-0']?.value??chart[role]?.[0]]));
-    for(const select of form.querySelectorAll('[data-depth-starter]')){
-      const role=select.dataset.depthStarter, starter=own(select.value);
-      form.querySelector(`[data-depth-summary="${role}"]`).textContent=rname(role)+' · '+(starter?identity(starter.player).name:'Automatic');
-      for(const option of select.options){
-        option.dataset.choiceLabel??=option.textContent;
-        const other=starterConflict(starters,role,option.value);
-        option.disabled=!!other;
-        option.textContent=option.dataset.choiceLabel+(other?' · Conflicts with '+rname(other):'');
-      }
-    }
+  function lineupChoices(){
+    const role=lineupRole, chart=currentDepth(), people=lineupPool==='active'?data.team.active:data.reserve;
+    const starters=Object.fromEntries(Object.entries(chart).map(([key,slots])=>[key,slots[0]]));
+    const query=lineupQuery.trim().toLowerCase(), current=own(chart[role]?.[0]);
+    const choices=people.filter(c=>!query||(identity(c.player).name+' '+identity(c.player).position).toLowerCase().includes(query))
+      .map(copy=>({copy,base:identity(copy.player),fit:roleRating(combinedStats(copy),role)}))
+      .sort((a,b)=>Number(b.base.position===roles[role])-Number(a.base.position===roles[role])||b.fit-a.fit||a.base.name.localeCompare(b.base.name));
+    const list=choices.map(({copy,base,fit})=>{
+      const conflicts=Object.keys(starters).filter(other=>starterConflict({[other]:starters[other]},role,copy.id));
+      const outgoing=lineupSwap(copy), currentChoice=current?.id===copy.id;
+      const unavailable=!available({...copy,active:true},getNow())||copy.listing;
+      const reason=currentChoice?'Current starter':copy.listing?'Listed':unavailable?'In training':outgoing?'Sends '+esc(identity(outgoing.player).name)+' to reserve':
+        conflicts.length?'Moves from '+conflicts.map(other=>esc(rname(other))).join(', '):!copy.active&&data.team.active.length>=53?'Open profile to choose a roster swap':'';
+      const locked=unavailable||currentChoice;
+      const needsSwap=!copy.active&&data.team.active.length>=53&&!outgoing;
+      return `<div class="rtl-lineup-choice" ${currentChoice?'data-current="true"':''}><span class="rtl-training-ovr"><b>${fit}</b><small>FIT</small></span>
+        <span><strong>${esc(base.name)}</strong><small>${base.position} · ${copyRating(copy)} OVR · ${trainingRole(copy)}</small>${reason?`<small>${reason}</small>`:''}</span>
+        ${needsSwap&&!locked?btn('Profile','player',copy.id):btn(currentChoice?'Starter':outgoing?'Swap':conflicts.length?'Move':'Start','lineup-select',copy.id,currentChoice?'ghost':'',locked)}</div>`;
+    }).join('');
+    return (list||'<p class="rtl-muted">No players match. Try a name or position abbreviation.</p>')+
+      (lineupPool==='reserve'&&data.reserveNext?btn('Load more reserves','reserve-next'):'');
+  }
+  function lineupSwap(copy){
+    if(copy.active)return null;
+    const roster=data.team.active;
+    return roster.find(c=>c.player===copy.player)||
+      (roster.length>=53?roster.find(c=>c.id===currentDepth()[lineupRole]?.[0]):null);
   }
   function depth(){
     const chart=currentDepth();
-    const unit=depthTab==='specialists'?Object.keys(roleLabels):depthUnits[depthTab];
+    if(lineupRole){
+      return head('Choose '+rname(lineupRole)+' starter',depthMode==='official'?'Official lineup':'Exhibition lineup',btn('Back to depth chart','lineup-close'))+
+        panel(`<div class="rtl-segment">${chip('Active roster','lineup-pool','active',lineupPool)}${chip('Reserves','lineup-pool','reserve',lineupPool)}</div>
+          ${field('Find a player',input('lineup-query','search',lineupQuery,'autocomplete="off" placeholder="Name or position"'))}
+          <p class="rtl-muted">Natural matches appear first. Fit is the player’s rating for this role.</p>
+          <div class="rtl-lineup-list" data-lineup-choices>${lineupChoices()}</div>`);
+    }
+    const unit=depthTab==='specialists'?Object.keys(roleLabels):depthUnits[depthTab].filter(role=>!Object.hasOwn(roleLabels,role));
     const roster=data.team.active.map(c=>({...c,stats:combinedStats(c)}));
     const players=role=>[['','Automatic'],...roster.map(c=>({c,fit:roleRating(c.stats,role)}))
       .sort((a,b)=>b.fit-a.fit||a.c.id.localeCompare(b.c.id))
       .map(({c,fit})=>[c.id,identity(c.player).name+' · '+fit+(c.training?' · Training':'')])];
-    return head('Depth chart','Build starters, backups and specialist roles.')+
+    return head('Depth chart','Tap Change to pick a starter. Open Backups to edit the order.')+
       `<div class="rtl-segment">${chip('Official lineup','depth-mode','official',depthMode)}${chip('Exhibition lineup','depth-mode','exhibition',depthMode)}</div>`+
-      `<div class="rtl-segment">${['offense','defense','special','specialists'].map(v=>chip(v[0].toUpperCase()+v.slice(1),'depth-tab',v,depthTab)).join('')}</div>`+
-      `<div class="rtl-row">${btn('Best overall','auto-depth','overall')}${btn('Scheme recommended','auto-depth','scheme')}</div>`+
-      panel(`<form data-form="depth" class="rtl-form"><p class="rtl-muted">A player can cover multiple roles when those roles never share the field. Conflicting assignments are marked in the starter list.</p>
+      `<div class="rtl-segment">${[['offense','Offense'],['defense','Defense'],['special','Special teams'],['specialists','Specialists']].map(([v,label])=>chip(label,'depth-tab',v,depthTab)).join('')}</div>`+
+      panel(`<div class="rtl-row">${btn('Auto-fill lineup','auto-depth','overall','primary')}${btn('Auto-fill specialist fits','auto-depth','scheme')}</div>
+        <p class="rtl-muted">Both fill natural starters first and rank backups by position rating. Specialist fits favor skills for situational roles.</p>`)+
+      panel(`<form data-form="depth" class="rtl-form">
       ${unit.map(r=>{
-        const choices=players(r);
-        return `<details><summary data-depth-summary="${r}"></summary><div class="rtl-grid three">${[0,1,2].map(i=>
-          field(i?'Backup '+i:'Starter',select(r+'-'+i,choices,chart[r]?.[i]??'',i?'':`data-depth-starter="${r}"`))).join('')}</div></details>`;
-      }).join('')}<div>${submit('Save depth chart')}</div></form>`);
+        const current=own(chart[r]?.[0]), choices=players(r);
+        const starter=current?esc(identity(current.player).name):'Automatic';
+        const fit=current?roleRating(combinedStats(current),r)+' FIT'+(current.training?' · In training':''):'Best available at kickoff';
+        return `<div class="rtl-lineup-slot"><div class="rtl-lineup-row"><div><small>${rname(r)}</small><strong>${starter}</strong><small>${fit}</small></div>
+          ${btn('Change','lineup-open',r,'',false)}</div>
+          ${input(r+'-0','hidden',chart[r]?.[0]??'')}<details><summary>Backups</summary><div class="rtl-grid">${[1,2].map(i=>
+            field('Backup '+i,select(r+'-'+i,choices,chart[r]?.[i]??''))).join('')}</div></details></div>`;
+      }).join('')}<div>${submit('Save backup order')}</div></form>`);
   }
   function plan(){
-    const t=data.team, config=detail?.preset|| (planMode==='exhibition'?t.exhibitionPlan:t.plan)||t.plan||DEFAULT_PLAN;
+    const t=data.team, saved={...DEFAULT_PLAN,...(detail?.preset||(planMode==='exhibition'?t.exhibitionPlan:t.plan)||t.plan)};
+    const config={...saved,...passMix(saved)};
+    const labels={short:'Short',medium:'Medium',deep:'Deep'};
+    const slider=(k,title,help=planTips[k],percent=false)=>`<label class="rtl-plan-setting"><strong>${title}</strong><span class="rtl-range-row">
+      <input type="range" min="0" max="100" name="${k}" value="${config[k]}" aria-describedby="rtl-plan-${k}"><output>${config[k]}${percent?'%':''}</output></span>
+      <small id="rtl-plan-${k}">${help}</small></label>`;
     return head('Game plan','Tune your offense, defense and personnel for the matchup.')+
       `<div class="rtl-segment">${chip('Official plan','plan-mode','official',planMode)}${chip('Exhibition plan','plan-mode','exhibition',planMode)}</div>`+
       (Object.keys(t.presets).length?panel('<h3>Saved presets</h3>'+Object.keys(t.presets).map(k=>tile(esc(k),'Coaching preset',`<div class="rtl-row">${btn('Load','load-preset',k)}${btn('Delete','delete-preset',k,'danger')}</div>`)).join('')):'')+
-      panel(`<form data-form="plan" class="rtl-form"><p class="rtl-muted">Official plans lock at kickoff. Scouting reveals tendencies from completed games.</p>
-      ${Object.entries(PLAN_GROUPS).map(([group,options],i)=>`<details ${i===0?'open':''}><summary>${group}</summary><div class="rtl-grid">${Object.entries(options).map(([k,title])=>`<label>${title}<span class="rtl-range-row"><input type="range" min="0" max="100" name="${k}" value="${config[k]}"><output>${config[k]}</output></span></label>`).join('')}</div></details>`).join('')}
+      panel(`<form data-form="plan" class="rtl-form"><p class="rtl-muted">Official plans lock at kickoff. Preferences guide the play calls as down, distance and score change.</p>
+        <section class="rtl-plan-mixes">
+          ${slider('pass','Run / pass balance','Your base play call mix. Move right for more passes. Situational settings can change the actual mix.',true)}
+          <div class="rtl-mix" data-run-mix><span data-run>Run ${100-config.pass}%</span><span data-pass>Pass ${config.pass}%</span></div>
+          <h3>Passing depth</h3><p class="rtl-muted">Shares of non-screen passes. Moving one slider redistributes the other two to keep the total at 100%.</p>
+          <div class="rtl-grid three">${Object.entries(labels).map(([key,label])=>slider(key,label+' passes',({short:'Safer throws underneath.',medium:'Work intermediate windows.',deep:'Go for bigger gains with more risk.'})[key],true)).join('')}</div>
+          <div class="rtl-mix" data-depth-mix>${Object.entries(labels).map(([key,label])=>`<span data-mix="${key}">${label} ${config[key]}%</span>`).join('')}</div>
+        </section>
+      ${Object.entries(PLAN_GROUPS).map(([group,options])=>`<details><summary>${group}</summary><div class="rtl-grid">${Object.entries(options)
+        .filter(([k])=>k!=='pass'&&!passDepths.includes(k)).map(([k,title])=>slider(k,title)).join('')}</div></details>`).join('')}
       ${field('Preset name (optional)',input('preset','text','','maxlength="22" placeholder="Friday night game plan"'))}<div>${submit('Save game plan')}</div></form>`);
   }
   function trainingRole(copy){
@@ -429,6 +490,44 @@ export async function mountRTL(host,{store,active,go,call:override}){
       tile('Daily recruit',claimed?'Claimed today · Resets at midnight Central':'One free player each day',
         claimed?btn('View recruit','view-daily'):btn('Claim player','claim-daily','','primary'))}</div>`;
   }
+  function packOddsTable(odds){
+    const pool=amounts.reduce((n,amount,i)=>n+(odds[i]?amount:0),0);
+    return `<p class="rtl-muted">${seasonNumber(pool)} distinct players in the pool. Each card rolls independently. Duplicates are possible.</p>
+      <div class="rtl-odds">${table(['Rarity','Chance per card','Players in pool'],odds.map((n,i)=>[
+        `<strong class="rtl-tier-ink" data-tier="${i}">${rarities[i]}</strong>`,n/1000+'%',seasonNumber(n?amounts[i]:0)
+      ]))}</div>`;
+  }
+  function collectionLog(){
+    const {found,owned}=detail, foundSet=new Set(found), ownedSet=new Set(owned);
+    const collected=amounts.map((_,i)=>found.filter(id=>collectionTier(id)===i).length);
+    const title=head('Collection log',seasonNumber(found.length)+' of '+seasonNumber(catalogSize)+' discovered',
+      `<div class="rtl-row">${btn('Refresh','collection-refresh')}${btn('Packs','nav','packs')}</div>`);
+    if(collectionChoice!==null){
+      const p=identity(collectionChoice);
+      const status=ownedSet.has(p.id)?'In your collection':foundSet.has(p.id)?'Previously owned':'Undiscovered';
+      return title+panel(head(esc(p.name),status,btn('Back to collection','collection-back'))+
+        `<div class="rtl-card-profile">${card({id:p.id,player:p.id,skills:{}},data.team.colors,'')}</div>`+
+        kpi(p.position,'Natural position')+kpi(p.overall,'Base OVR'));
+    }
+    const {name,tier,status}=collectionFilter, query=name.trim().toLowerCase();
+    const source=status==='owned'?owned:status==='found'?found:Array.from({length:catalogSize},(_,i)=>i);
+    const matching=source.filter(id=>(tier===''||collectionTier(id)===Number(tier))&&(!query||identityName(id).toLowerCase().includes(query)));
+    const list=(status==='all'?matching:matching.sort((a,b)=>b-a)).slice(0,collectionLimit);
+    return title+panel(`<div class="rtl-collection-progress">${collected.map((n,i)=>`<div>
+      <strong class="rtl-tier-ink" data-tier="${i}">${rarities[i]}</strong><small>${seasonNumber(n)} / ${seasonNumber(amounts[i])}</small>
+      <progress class="rtl-replay-progress" aria-label="${rarities[i]} discovered" value="${n}" max="${amounts[i]}"></progress></div>`).join('')}</div>`)+
+      panel(`<form data-form="collection-filter" class="rtl-filter">${field('Name',input('name','search',name,'placeholder="Find a player"'))}
+      ${field('Rarity',select('tier',[['','All rarities'],...rarities.map((r,i)=>[i,r])],tier))}
+      ${field('Show',select('status',[['found','Discovered'],['owned','Currently owned'],['all','Full catalog']],status))}
+      ${submit('Apply filters')}</form>`)+
+      (list.length?`<div class="rtl-card-grid">${list.map(id=>card({id,player:id,skills:{}},data.team.colors,'collection-player',
+        ownedSet.has(id)?'Owned':foundSet.has(id)?'Previously owned':'Undiscovered')).join('')}</div>`:empty('No matching players','Try another name or rarity.'))+
+      (matching.length>list.length?btn('Show more players','collection-more'):'');
+  }
+  function collectionTier(id){
+    let cutoff=0;
+    return amounts.findIndex(amount=>id<(cutoff+=amount));
+  }
   function packs(){
     const t=data.team;
     if(pack){
@@ -437,7 +536,10 @@ export async function mountRTL(host,{store,active,go,call:override}){
       const description=welcome?'One Uncommon and four Common players. Revealed players join your reserves.':
         daily?'Claimed '+esc(pack.day)+' · Added to your reserves':purchased?'Purchased '+date(pack.purchasedAt):
           'Week of '+esc(pack.season)+' · Finish #'+pack.place;
+      const odds=welcome?'<p class="rtl-muted">Guaranteed four Common and one Uncommon across five recruiting roles. The pool is limited by position and rating.</p>':
+        packOddsTable(daily?[95000,5000,0,0,0,0]:packOdds[pack.level]);
       return head(packTitle(pack),description,btn('All packs','pack-back'))+
+        panel(`<details><summary>Pack odds and player pool</summary>${odds}</details>`)+
         `<div class="rtl-row">${!pack.claimed?btn('Reveal all','reveal','all','primary'):''}${daily?'':`<span class="rtl-muted">${seen.size}/${pack.size} cards revealed</span>`}</div>
         <div class="rtl-card-grid">${Array.from({length:pack.size},(_,i)=>{
           if(!seen.has(i))return `<button type="button" class="rtl-pack cardback" data-level="${pack.level}" data-kind="${welcome?'welcome':'league'}" data-action="reveal" data-value="${i}">${emblem(8)}<strong>Reveal card</strong><small>Card ${i+1}</small></button>`;
@@ -447,12 +549,13 @@ export async function mountRTL(host,{store,active,go,call:override}){
         }).join('')}</div>`;
     }
     const ordered=[...data.packs].sort((a,b)=>Number(a.claimed)-Number(b.claimed)||Number(b.kind==='welcome')-Number(a.kind==='welcome'));
-    return head('Player packs',money(t.balance)+' available in your franchise',btn('Draft room','nav','draft'))+
+    const viewing=oddsLevel??t.level;
+    return head('Player packs',money(t.balance)+' available in your franchise',btn('Collection log','nav','collection'))+
       panel(head('Pack shop','Each pack contains three players. Promotion unlocks packs from higher leagues.')+
         leagues.map((league,level)=>tile(league+' pack',t.level<level?'Unlocks in '+league:'3 players · '+money(packPrices[level]),
-          btn(t.level<level?'Locked':'Buy · '+money(packPrices[level]),'buy-pack',level,t.level===level?'primary':'',level>t.level||t.balance<packPrices[level]))).join('')+
-        `<details><summary>Rarity odds per player</summary>${packOdds.map((odds,i)=>`<p><strong>${leagues[i]}</strong> ·
-          ${odds.map((chance,r)=>rarities[r]+' '+chance/1000+'%').join(' · ')}</p>`).join('')}</details>`)+
+          `<div class="rtl-row">${btn('Odds','pack-odds',level,viewing===level?'selected':'ghost')}${
+          btn(t.level<level?'Locked':'Buy · '+money(packPrices[level]),'buy-pack',level,t.level===level?'primary':'',level>t.level||t.balance<packPrices[level])}</div>`)).join(''))+
+      panel(head(leagues[viewing]+' pack odds','Three players per pack',btn('Draft room','nav','draft'))+packOddsTable(packOdds[viewing]),'rtl-pack-odds-panel')+
       (data.dailyRecruit?panel(dailyRecruitRow()):'')+
       head('Your packs')+
       (ordered.length?`<div class="rtl-card-grid">${ordered.map(p=>{
@@ -500,7 +603,8 @@ export async function mountRTL(host,{store,active,go,call:override}){
       `<div class="rtl-row">${availableOnClock?btn('Draft '+esc(identity(prospect).name),'draft-pick',prospect,'primary'):''}
       ${btn(queue.includes(prospect)?'Remove from queue':'Add to queue',queue.includes(prospect)?'draft-remove':'draft-add',prospect,'',queue.length>=draftQueueLimit&&!queue.includes(prospect))}</div>`+
       roleFitPanel({id:prospect,player:prospect,skills:{}},team)):null;
-    const prospects=preview||panel(head('Prospect pool',open.length+' players available')+
+    const prospects=preview||panel(head('Prospect pool',open.length+' of '+(open.length+picks.length)+' prospects available')+
+      `<p class="rtl-muted">${rarities.map((r,i)=>r+' '+open.filter(id=>collectionTier(id)===i).length).join(' · ')}</p>`+
       `<form class="rtl-filter" data-form="draft-filter">${field('Position',select('position',[['','All positions'],...positions,'UTIL'],draftPosition))}<div>${submit('Filter prospects')}</div></form>`+
       (choices.length?`<div class="rtl-card-grid">${choices.slice(0,draftLimit).map(player=>card({id:player,player,skills:{}},team.colors,'draft-prospect',queue.includes(player)?'On your queue':'')).join('')}</div>`:
         '<p class="rtl-muted">No prospects match that position.</p>')+
@@ -523,42 +627,74 @@ export async function mountRTL(host,{store,active,go,call:override}){
       btn('Exhibition results','nav','exhibition');
   }
   function replayBoard(){
-    const g=detail, frames=timeline.frames, frame=frames[replayIndex];
-    const finished=replayIndex>=frames.length-1;
-    const snap=frame?.events.findLast(event=>event.offense)||frame?.events.at(-1);
-    const possession=snap?.possessing??snap?.side;
-    const spot=snap&&fieldPosition(snap.spot,g.teams[possession].abbreviation,g.teams[1-possession].abbreviation);
-    const note=frame?gamePeriod(frame.q)+' · '+gameClock(frame.events.at(-1).clock)+' left':'Q1 · 15:00';
+    const g=detail, frame=plays[replayIndex], event=frame?.play;
+    const finished=replayIndex>=plays.length-1&&replayIndex>=0, score=frame?.score||[0,0];
+    const side=frame?.side??0, offense=g.teams[side], defense=g.teams[1-side];
+    const note=event?gamePeriod(event.q)+' · '+gameClock(event.clock):'Q1 · 15:00';
+    const yard=pos=>7+pos*.86;
+    const spot=event&&fieldPosition(event.spot,offense.abbreviation,defense.abbreviation);
+    const playType=event?.kind==='pass'?'Pass':event?.kind==='run'?'Run':event?.kind==='kickoff'?'Kickoff':attributeName(event?.kind||'kickoff');
+    const duration=(replaySpeed===1?1150:replaySpeed===2?650:410)+'ms';
+    const motion=frame?`style="--snap:${yard(frame.start)}%;--end:${yard(frame.end)}%;--via:${yard(frame.via??frame.end)}%;--motion:${duration}"`:'';
+    const line=frame?.firstDown===null||!frame?'':`<i class="rtl-live-chain" style="left:${yard(frame.firstDown)}%"></i>`;
+    const past=plays.slice(0,replayIndex+1).slice(-6).reverse();
+    const direction=side===0?'→':'←';
     return head('Watch game',date(g.at),btn('Game center','nav','games'))+
-      panel(`<div class="rtl-replay-score" aria-live="polite">${matchup(...g.teams,frame?.score||[0,0])}<p>${note}</p></div>`+
-      `<div class="rtl-replay-field" aria-hidden="true">${snap?`<span style="left:${Number(snap.spot)}%"></span>`:''}</div>`+
-      (snap?`<p class="rtl-muted">${esc(g.teams[possession].abbreviation)} · Last snap at ${esc(spot)}</p>`:'')+
-      `<div class="rtl-row">${btn(replayIndex<0?'Start game':'Next drive','replay-next','','primary',finished)}
-      ${btn(replayTimer?'Pause':'Auto-play','replay-toggle','','',finished&&!replayTimer)}
-      ${btn(finished?'Match report':'Skip to final','replay-finish')}</div>
-      <progress class="rtl-replay-progress" aria-label="Game replay progress" value="${replayIndex+1}" max="${Math.max(1,frames.length)}"></progress>`,'rtl-watch')+
-      (frame?panel(head(finished?'Final drive':frame.drive?'Drive '+frame.drive:'Opening kickoff',finished?'Final whistle':gamePeriod(frame.q))+
-        frame.events.map(e=>`<div class="rtl-report-event"><small>${gameClock(e.clock)}</small><div>${eventDescription(e,g.names)}${e.offense?`<br><small>${e.down} &amp; ${e.need} · ${esc(fieldPosition(e.spot,g.teams[e.side].abbreviation,g.teams[1-e.side].abbreviation))}</small>`:''}</div></div>`).join('')):
-        empty('Ready for kickoff','Step through the drives at your pace or turn on auto-play.'));
+      panel(`<div class="rtl-live-bar"><span>${finished?'Final':replayTimer?'Playing replay':'Game replay'}</span><b>${note}</b>
+        <span>${event?.drive?'Drive '+event.drive:'Kickoff'}</span></div>
+        <div class="rtl-live-score">${g.teams.map((team,i)=>`<div class="rtl-live-team ${event&&i===side?'possession':''}">${emblem(team.logo,team.colors)}
+          <span><strong>${esc(team.abbreviation)}</strong><small>${esc(team.name)}</small></span><b>${score[i]}</b></div>`).join('')}</div>
+        <div class="rtl-live-stadium" aria-hidden="true"><div class="rtl-live-turf" ${motion}>
+          <div class="rtl-live-end left" style="--team:${esc(g.teams[1].colors?.[0]||'#34506a')}">${esc(g.teams[1].abbreviation)}</div>
+          <div class="rtl-live-end right" style="--team:${esc(g.teams[0].colors?.[0]||'#34506a')}">${esc(g.teams[0].abbreviation)}</div>
+          <div class="rtl-live-yardlines"></div>
+          <div class="rtl-live-yards">${[10,20,30,40,50,40,30,20,10].map(y=>`<b>${y}</b>`).join('')}</div>
+          <div class="rtl-live-yards bottom">${[10,20,30,40,50,40,30,20,10].map(y=>`<b>${y}</b>`).join('')}</div>
+          ${frame?`<i class="rtl-live-snap"></i>${line}<i class="rtl-live-track" style="left:${yard(Math.min(frame.start,frame.end))}%;width:${Math.abs(frame.end-frame.start)*.86}%"></i>
+            <span class="rtl-live-marker ${frame.flight?'flight':''}`+(frame.via!==null?' return':'')+`"><i></i></span>
+            ${frame.signal?`<b class="rtl-live-call">${esc(frame.signal)}</b>`:''}`:`<span class="rtl-live-call pregame">Ready for kickoff</span>`}
+        </div></div>
+        <div class="rtl-live-play"><div class="rtl-live-situation"><span>${event?esc(offense.abbreviation)+' '+direction:'Kickoff'}</span>
+          <span>${event?.offense?event.down+' &amp; '+event.need+' · '+esc(spot):esc(playType)}</span></div>
+          <strong>${event?eventDescription(event,g.names):'Start the replay to follow every snap.'}</strong></div>
+        <div class="rtl-row rtl-live-controls">
+          ${btn(replayTimer?'Pause':replayIndex<0?'Play game':'Play','replay-toggle','','primary',finished)}
+          ${btn('Next play','replay-next','','',finished)}${btn('Next drive','replay-drive','','ghost',finished)}
+          ${btn(replaySpeed+'× speed','replay-speed','','ghost')}${btn(finished?'Match report':'Skip to final','replay-finish','','ghost')}
+        </div>
+        <progress class="rtl-replay-progress" aria-label="Replay progress" value="${replayIndex+1}" max="${Math.max(1,plays.length)}"></progress>`,'rtl-watch')+
+      (past.length?panel(head('Recent plays')+past.map(({play:e})=>`<div class="rtl-report-event"><small>${gamePeriod(e.q)} · ${gameClock(e.clock)}</small><div>${eventDescription(e,g.names)}</div></div>`).join('')):'');
   }
-  function replayNext(){
-    if(replayIndex<timeline.frames.length-1)replayIndex++;
-    if(replayIndex>=timeline.frames.length-1){
+  function replayNext(to=replayIndex+1){
+    replayIndex=Math.min(to,plays.length-1);
+    if(replayIndex>=plays.length-1){
       pauseReplay();
       revealResult(detail.id);
     }
   }
-  function replayToggle(){
-    if(replayTimer){pauseReplay();return;}
-    replayNext();
-    if(replayIndex>=timeline.frames.length-1)return;
+  function replayDrive(){
+    const active=plays[replayIndex]?.play;
+    const next=active?plays.findIndex(({play},i)=>i>replayIndex&&(play.drive!==active.drive||play.q!==active.q)):0;
+    if(next>=0)replayNext(next);
+    else replayNext(plays.length-1);
+  }
+  function runReplay(){
     replayTimer=setInterval(()=>{
       if(disposed||!active()||page!=='watch'){pauseReplay();return;}
+      if(document.visibilityState==='hidden')return;
       const focused=document.activeElement?.dataset.action;
-      replayNext();
-      render();
+      replayNext();render();
       if(focused?.startsWith('replay-'))host.querySelector(`[data-action="${focused}"]`)?.focus({preventScroll:true});
-    },2600);
+    },replaySpeed===1?1800:replaySpeed===2?1000:600);
+  }
+  function replayToggle(){
+    if(replayTimer){pauseReplay();return;}
+    if(replayIndex<0)replayNext();
+    if(replayIndex<plays.length-1)runReplay();
+  }
+  function cycleReplaySpeed(){
+    replaySpeed=replaySpeed===4?1:replaySpeed*2;
+    if(replayTimer){pauseReplay();runReplay();}
   }
   function replayFinish(){
     pauseReplay();
@@ -650,17 +786,15 @@ export async function mountRTL(host,{store,active,go,call:override}){
       html=hero('The Rec Club','Road to<br>the League','Build your team. Earn your place.')+
         panel(head('Found your franchise','Start in High School with a 53-player roster, a five-player welcome pack, and $1,000.')+teamForm(null,'create'));
     }else{
-      const content={home:office,roster,depth,plan,training,player,market,league,scouting,packs,draft:draftRoom,exhibition,games,watch:replayBoard,report,statistics:statisticsPage,history,
+      const content={home:office,roster,depth,plan,training,player,market,league,scouting,packs,collection:collectionLog,draft:draftRoom,exhibition,games,watch:replayBoard,report,statistics:statisticsPage,history,
         settings:()=>head('Franchise settings','Road to the League · Version '+VERSION)+panel(teamForm(data.team,'settings'))+btn('Return to The Rec Club','hub'),
         more:()=>head('Franchise menu')+`<div class="rtl-grid">${modes.map(([k,l,i])=>btn(ico(i)+' '+esc(l),'nav',k)).join('')}</div>`};
-      const needs=['player','league','exhibition','watch','report','statistics','history'];
+      const needs=['player','league','exhibition','watch','report','statistics','history','collection'];
       const view=needs.includes(page)&&!detail?empty(error?'Page unavailable':'Loading league data',error?esc(error):''):content[page]();
       html=`<div class="rtl-shell">${nav()}<div class="rtl-content">${view}</div></div>`;
     }
     host.classList.toggle('rtl-reduced',data?.team?.preferences?.motion===false);
     host.innerHTML=html+`<p class="rtl-error" role="alert">${esc(error)}</p><output class="rtl-status" role="status" aria-live="polite">${esc(info)}</output>`;
-    const chart=host.querySelector('[data-form="depth"]');
-    if(chart)refreshDepthStarters(chart);
     tickers();
     if(oldScroll>0)window.scrollTo(0,oldScroll);
   }
@@ -682,6 +816,9 @@ export async function mountRTL(host,{store,active,go,call:override}){
     }else if(next==='market'){
       const key=JSON.stringify(filter);
       if(marketKey!==key||!marketData){marketData=await call('markets');marketKey=key;}
+    }else if(next==='collection'){
+      collectionChoice=null;
+      detail=collectionData??=await call('collection');
     }else if(next==='draft')detail=await call('draft');
     else if(next==='scouting'&&value)detail=await call('scouting',{id:value});
     else if(next==='exhibition'){
@@ -691,6 +828,7 @@ export async function mountRTL(host,{store,active,go,call:override}){
     else if(next==='report'||next==='watch'){
       detail=await call('report',{id:value});
       timeline=gameTimeline(detail.events);
+      plays=replayPlays(detail.events);
       replayIndex=-1;
       if(next==='report')revealResult(value);
       reportTab='summary';reportQuarter='all';
@@ -712,6 +850,7 @@ export async function mountRTL(host,{store,active,go,call:override}){
     if(lastAction?.key!==token)lastAction={key:token,nonce:crypto.randomUUID()};
     const response=await manage(mode,payload,lastAction.nonce);
     lastAction=null;
+    if(['dailyRecruit','reveal','buy','sell'].includes(mode))collectionData=null;
     if(refresh)await update();
     if(label)tell(label);
     return response;
@@ -734,9 +873,22 @@ export async function mountRTL(host,{store,active,go,call:override}){
     },
     player:v=>navigation('player',v), scout:v=>navigation('scouting',v), report:v=>navigation('report',v),watch:v=>navigation('watch',v),
     'replay-start':()=>{page='watch';replayIndex=-1;window.scrollTo(0,0);},
-    'replay-next':replayNext,'replay-toggle':replayToggle,'replay-finish':replayFinish,
+    'replay-next':()=>{pauseReplay();replayNext();},'replay-drive':()=>{pauseReplay();replayDrive();},'replay-toggle':replayToggle,
+    'replay-speed':cycleReplaySpeed,'replay-finish':replayFinish,
     'depth-mode':async v=>{depthMode=v;},'depth-tab':async v=>{depthTab=v;},
     'auto-depth':v=>mutation('depth',{auto:v,exhibition:depthMode==='exhibition'},'Recommended lineup saved.'),
+    'lineup-open':role=>{
+      lineupRole=role;lineupQuery='';lineupPool='active';lineupScroll=window.scrollY;
+      window.scrollTo(0,0);
+    },
+    'lineup-close':closeLineup,
+    'lineup-pool':v=>{lineupPool=v;},
+    'lineup-select':async id=>{
+      const copy=own(id), swap=lineupSwap(copy);
+      const payload={id,role:lineupRole,exhibition:depthMode==='exhibition',move:true,swap:swap?.id};
+      await mutation(copy.active?'assignRole':'activate',payload,identity(copy.player).name+' starts at '+rname(lineupRole)+'.');
+      closeLineup();
+    },
     'plan-mode':async v=>{planMode=v;detail=null;},
     'load-preset':async v=>{detail={preset:data.team.presets[v]};},
     'delete-preset':async v=>{await mutation('deletePreset',{name:v},'Preset removed.');detail=null;},
@@ -781,6 +933,14 @@ export async function mountRTL(host,{store,active,go,call:override}){
     'report-tab':async v=>{reportTab=v;},'report-quarter':async v=>{reportQuarter=v;},
     'open-pack':async v=>showPack(data.packs.find(p=>p.id===v)),
     'pack-back':async()=>{pack=null;},
+    'pack-odds':v=>{
+      oddsLevel=Number(v);
+      requestAnimationFrame(()=>host.querySelector('.rtl-pack-odds-panel')?.scrollIntoView({block:'nearest'}));
+    },
+    'collection-player':v=>{collectionChoice=Number(v);window.scrollTo(0,0);},
+    'collection-back':()=>{collectionChoice=null;},
+    'collection-refresh':async()=>{detail=collectionData=await call('collection');},
+    'collection-more':()=>{collectionLimit+=24;},
     'buy-pack':async value=>{
       const level=Number(value);
       if(window.confirm('Buy a '+leagues[level]+' pack for '+money(packPrices[level])+'?'))
@@ -807,6 +967,7 @@ export async function mountRTL(host,{store,active,go,call:override}){
       const player=Number(v);
       if(!window.confirm('Use this pick on '+identity(player).name+'?'))return;
       detail=await call('draftPick',{board:detail.id,turn:detail.picks.length,player});
+      collectionData=null;
       draftProspect=null;
       await update();
       tell(identity(player).name+' joins your reserves.');
@@ -818,6 +979,14 @@ export async function mountRTL(host,{store,active,go,call:override}){
     accept:async v=>playExhibition('accept',v),
     decline:async v=>{await playExhibition('decline',v);await navigation('exhibition');}
   };
+  function closeLineup(){
+    const role=lineupRole;
+    lineupRole='';
+    requestAnimationFrame(()=>{
+      window.scrollTo(0,lineupScroll);
+      host.querySelector(`[data-action="lineup-open"][data-value="${role}"]`)?.focus({preventScroll:true});
+    });
+  }
   async function saveDraftQueue(players){
     detail=await call('draftQueue',{board:detail.id,players});
     tell('Draft queue saved.');
@@ -844,6 +1013,7 @@ export async function mountRTL(host,{store,active,go,call:override}){
     create:async f=>{await mutation('create',asProfile(f),'Your franchise is ready.');},
     settings:async f=>{await mutation('settings',asProfile(f),'Settings saved.');},
     'roster-filter':async f=>{filter=f;catalogVisible=18;},
+    'collection-filter':f=>{collectionFilter=f;collectionLimit=24;},
     'market-filter':async f=>{filter={...f,recruitRole:filter.recruitRole};marketData=await call('markets',marketPayload());marketKey=JSON.stringify(filter);compare=null;},
     'recruiting-needs':async f=>{await mutation('recruitingNeeds',{roles:[...new Set([f['need-0'],f['need-1'],f['need-2']].filter(Boolean))]},'Recruiting needs saved.');},
     'draft-filter':async f=>{draftPosition=f.position;draftLimit=18;},
@@ -902,9 +1072,7 @@ export async function mountRTL(host,{store,active,go,call:override}){
   }
   function changed(e){
     const {name,value}=e.target;
-    if(e.target.hasAttribute('data-depth-starter')){
-      refreshDepthStarters(e.target.form);
-    }else if(name==='training-position'||name==='training-group'){
+    if(name==='training-position'||name==='training-group'){
       trainingFilter[name==='training-position'?'position':'group']=value;
       refreshTrainingResults();
     }else if(name==='train-attribute'){
@@ -923,7 +1091,27 @@ export async function mountRTL(host,{store,active,go,call:override}){
       trainingFilter.name=e.target.value;
       refreshTrainingResults();
     }
-    if(e.target.type==='range')e.target.nextElementSibling.value=e.target.value;
+    if(e.target.name==='lineup-query'){
+      lineupQuery=e.target.value;
+      host.querySelector('[data-lineup-choices]').innerHTML=lineupChoices();
+    }
+    if(e.target.type==='range'){
+      const {name,value,form}=e.target;
+      e.target.nextElementSibling.value=value+(['pass',...passDepths].includes(name)?'%':'');
+      if(name==='pass'){
+        form.querySelector('[data-run]').textContent='Run '+(100-Number(value))+'%';
+        form.querySelector('[data-pass]').textContent='Pass '+value+'%';
+      }else if(passDepths.includes(name)){
+        const weights=Object.fromEntries(passDepths.map(key=>[key,Number(form.elements[key].value)]));
+        const mix=passMix(weights,name);
+        for(const [key,percent] of Object.entries(mix)){
+          const slider=form.elements[key], segment=form.querySelector(`[data-mix="${key}"]`);
+          slider.value=percent;
+          slider.nextElementSibling.value=percent+'%';
+          segment.textContent=attributeName(key)+' '+percent+'%';
+        }
+      }
+    }
     if(['primary','secondary'].includes(e.target.name)){
       const form=e.target.form, colors=[form.elements.primary.value,form.elements.secondary.value];
       form.querySelectorAll('[data-logo]').forEach(node=>{node.innerHTML=emblem(Number(node.dataset.logo),colors);});

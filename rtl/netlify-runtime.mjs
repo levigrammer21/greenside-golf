@@ -117,6 +117,7 @@ export function createBackend({email,password,workerUid,salt,projectId=project,k
         league:()=>league.league(payload.level,payload.week),
         report:()=>league.report(uid,payload.id),
         profile:()=>league.profile(uid,payload.id),
+        collection:()=>league.collection(uid),
         scouting:()=>league.scouting(payload.id),
         exhibitions:()=>league.exhibitions(uid),
         exhibition:()=>league.exhibition(uid,{...payload,nonce}),

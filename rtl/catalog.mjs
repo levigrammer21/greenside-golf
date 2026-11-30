@@ -1,4 +1,4 @@
-export const VERSION = '1.2.1';
+export const VERSION = '1.2.2';
 export const CATALOG_VERSION = 'rtl-catalog-1';
 export const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 export const hash = value => {
@@ -94,6 +94,10 @@ const specials = [
 const offsets = amounts.map((_, i) => amounts.slice(0,i).reduce((a,b)=>a+b,0));
 export const catalogSize = amounts.reduce((a,b)=>a+b,0);
 const curatedStart = catalogSize - specials.length;
+export function identityName(index) {
+  const combination=(index*41771+7837)%(first.length*last.length);
+  return specials[index-curatedStart]?.[0]||first[combination%first.length]+' '+last[Math.floor(combination/first.length)];
+}
 const cache = new Map();
 function naturalAttributes(rng, position, quality) {
   const primary = weights[position] || {};
@@ -132,11 +136,10 @@ export function identity(index) {
     stats.strength = Math.min(96,stats.strength);
   }
   if (!special) stats.hitPower = Math.min(98,stats.hitPower);
-  const combination = (index * 41771 + 7837) % (first.length * last.length);
   const [height, w] = physical[position];
   const visualSeed = hash('rtl-portrait-v1:' + index);
   const player = Object.freeze({
-    id:index, name:special?.[0] || first[combination % first.length] + ' ' + last[Math.floor(combination / first.length)],
+    id:index, name:identityName(index),
     position, tier, overall:overall(stats,position), stats:Object.freeze(stats),
     inches:height + Math.floor(rng()*7)-3, pounds:w+Math.floor(rng()*39)-19,
     archetype:special?.[2] || pick(rng,archetypes[position]), visualSeed,
