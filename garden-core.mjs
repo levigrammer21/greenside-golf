@@ -9,7 +9,7 @@ import {HOMESTEAD_ACTIONS,applyHomestead,farmScene,lineScene} from './garden-hom
 import {CROPS,FERTILIZERS,MUTATIONS,WEATHER,WEATHER_ODDS,EGGS,PETS,EXPANSIONS,MILESTONES, BREEDING_LESSONS, BREEDING_CONTRACTS, CLUB_TRACKS, CLUB_PRIZE, SHINY_CHANCE} from './garden-catalog.mjs?v=4.3.2';
 export {CROPS,FERTILIZERS,MUTATIONS,WEATHER,EGGS,PETS,EXPANSIONS,MILESTONES, BREEDING_LESSONS, BREEDING_CONTRACTS, CLUB_TRACKS, CLUB_PRIZE, SHINY_CHANCE};
 export const SEASON='long-haul-2026';
-export const GARDEN_VERSION='4.3.2';
+export const GARDEN_VERSION='4.3.3';
 export const YARD_LIMIT=6;
 export const PET_CAPACITY=64;
 export const MARKET_LIMIT=12;
@@ -828,7 +828,12 @@ export function gardenSnapshot(g, owner, name) {
   const describe=({id,species,coat,mark,name,variant})=>({id,species,coat,mark,name,variant:variant??null});
   const pet=petOf(g), outside=new Set(yardIds(g)), trophies=trophyScene(g), featuredLine=lineScene(g.homestead);
   const {storage,...decor}=g.decor;
-  return {owner,name,level:level(g),expansion:g.expansion,slots:g.slots,decor,
+  const slots=g.slots.map(plant=>{
+    if(!plant)return plant;
+    const {seenWeather,...visible}=plant;
+    return visible;
+  });
+  return {owner,name,level:level(g),expansion:g.expansion,slots,decor,
     display:g.display,fair:g.fair,pet:pet?describe(pet):null,
     roamingPets:g.pets.filter(p=>outside.has(p.id)&&p.id!==g.pet).map(describe),farmAnimals:farmScene(g.homestead),...(trophies.length?{trophies}:{}),...(featuredLine?{featuredLine}:{}),updated:g.updated};
 }

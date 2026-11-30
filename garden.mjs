@@ -1,5 +1,5 @@
 import {CHRISTMAS_END,christmasOpen,christmasReset,winterState,WINTER_ERRANDS,WINTER_MARKET} from './garden-holiday.mjs?v=4.3.2';
-import {GARDEN_PATCH_NOTES} from './garden-patch-notes.mjs?v=4.3.2';
+import {GARDEN_PATCH_NOTES} from './garden-patch-notes.mjs?v=4.3.3';
 import {STALKS,STALK_FEE,stalkTick,stalkClose,stalkHolding,stalkPrice,tradeQuote} from './garden-stalks.mjs?v=4.3.2';
 import {INCUBATOR_PRICES,incubatorCount,incubatorNests,firstFreeIncubator} from './garden-incubators.mjs?v=4.3.2';
 import {advancedTasks,progressText} from './garden-quest-progress.mjs?v=4.3.2';
@@ -13,11 +13,11 @@ import {
   weather, market, orders, ordersEnd, fairWeek, fairEnd, weightLabel, saleLabel, duration,
   level, levelTarget, plotCount, petOf, phenotype, compatible, canFair, seedGroups, previewSeed, seedInheritance, yardIds, YARD_LIMIT, mutationKeys, inheritedKeys, pendingWeather, random, standoutCrop, compostCost, crossCost, marketPayout, milestoneProgress,
   breedingLesson, breedingMatch, seedBonusChance, clubProject, clubTotal, clubComplete, clubMatch, awayReport, isShiny
-} from './garden-core.mjs?v=4.3.2';
+} from './garden-core.mjs?v=4.3.3';
 import {gardenAudio} from './garden-audio.mjs?v=4.3.2';
 import {gardenMusic} from './garden-music.mjs?v=4.3.2';
-import {GardenStore} from './garden-store.mjs?v=4.3.2';
-import {mountMap, cropPortrait, petPortrait, PET_COATS} from './garden-map.mjs?v=4.3.2';
+import {GardenStore} from './garden-store.mjs?v=4.3.3';
+import {mountMap, cropPortrait, petPortrait, PET_COATS} from './garden-map.mjs?v=4.3.3';
 import {FISH,LIVESTOCK,homestead,adult,animalPrice,animalTitle,animalWorth,animalSaleBlock,sexLabel,canFoundLine,penCapacity,penPrice,penOccupancy,productReady,productWorth,townEnds} from './garden-homestead.mjs?v=4.3.2';
 import {HANDS,handState,handActive,crewPen,crewDose,pendingCrew} from './garden-crew.mjs?v=4.3.2';
 import {homesteadUI,playFishing} from './garden-homestead-ui.mjs?v=4.3.2';
@@ -865,9 +865,11 @@ export async function mountGarden(host,{store,active,go}) {
     }
     if(document.visibilityState==='visible'){
       if(now-lastSeen>25_000)recordVisit(now);
-      if(tab==='club'&&!busy&&now>=nextClubRefresh)loadClub();
-      if(tab==='fairSeason'&&!busy&&now>=nextSeasonRefresh)loadSeason();
-      if(tab==='mill'&&service.mode==='cloud'&&!busy&&now>=nextMillRefresh)loadMill();
+      if(!busy&&(!phone.matches||toolsOpen)){
+        if(tab==='club'&&now>=nextClubRefresh)loadClub();
+        if(tab==='fairSeason'&&now>=nextSeasonRefresh)loadSeason();
+        if(tab==='mill'&&service.mode==='cloud'&&now>=nextMillRefresh)loadMill();
+      }
     }
     updateCrew(now);
     if(!crewBusy)updateWeather(now);
@@ -1042,7 +1044,7 @@ export async function mountGarden(host,{store,active,go}) {
   }
   async function loadSeason(){
     const request=++seasonLoad, season=viewSeason;
-    nextSeasonRefresh=clock()+45_000;
+    nextSeasonRefresh=clock()+60_000;
     if(seasonBoard?.season!==season)seasonBoard=null;
     if(tab==='fairSeason'&&!seasonBoard)render();
     try {
@@ -1055,7 +1057,7 @@ export async function mountGarden(host,{store,active,go}) {
   }
   async function loadMill(){
     const request=++millLoad;
-    nextMillRefresh=clock()+36_000;
+    nextMillRefresh=clock()+60_000;
     try{
       const totals=await service.mill();
       if(request===millLoad){millTotals=totals;millError='';}
@@ -1065,7 +1067,7 @@ export async function mountGarden(host,{store,active,go}) {
     if(alive&&tab==='mill'&&request===millLoad)render();
   }
   async function loadClub() {
-    nextClubRefresh=clock()+30_000;
+    nextClubRefresh=clock()+60_000;
     if(service.mode!=='cloud')return;
     const request=++clubRequest;
     try{

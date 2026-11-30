@@ -65,6 +65,56 @@ test('Founding roster is balanced, unique, repeatable and limited to 53 active c
   assert.deepEqual(await api.manage('one','create',profile(),'one-create'),{id:'one'});
   await assert.rejects(api.manage('one','create',profile(),'repeat'),/already/);
 });
+test('Grouped player stats preserve prior seasons, practice totals and exact copy history across a transfer',async()=>{
+  const {api,repo,time}=await setup(['old-club','new-club']);
+  const team=await api.team('old-club'), copy=team.active.find(c=>c.id.endsWith('-K-0'));
+  const legacy={career:{snaps:14,longestFG:49},'2026-11-23':{snaps:14,longestFG:49},exhibition:{snaps:5}};
+  await repo.transaction(async tx=>tx.set('playerStats/'+copy.id,{id:copy.id,player:copy.player,periods:legacy}));
+  const game=(id,season,stats)=>({
+    teams:[{id},{id:'opponent'}],team:[{points:6},{points:3}],participation:[{[copy.id]:{energy:100,snaps:stats.snaps}},{}],
+    players:{[copy.id]:stats},winner:0,id:'game-'+season,season,level:0,bracket:'regular'
+  });
+  await repo.transaction(tx=>api.matchStats(team.id,'official',game(team.id,'2026-11-30',{snaps:7,longestFG:42}),time.value,tx));
+  const buyer=await api.team('new-club'), seller=await api.team(team.id);
+  seller.active=seller.active.filter(c=>c.id!==copy.id);
+  buyer.active.push({...copy,owner:buyer.id});
+  await repo.transaction(async tx=>{
+    tx.set('franchises/'+buyer.id,buyer);
+    tx.set('franchises/'+seller.id,seller);
+  });
+  time.value=centralTime('2027-01-04',13);
+  await repo.transaction(tx=>api.matchStats(buyer.id,'official',game(buyer.id,'2027-01-04',{snaps:8,longestFG:53}),time.value,tx));
+  await repo.transaction(tx=>api.matchStats(buyer.id,'exhibition',game(buyer.id,'practice',{snaps:4}),time.value,tx));
+  const result=await api.profile(buyer.id,copy.id);
+  const periods=Object.fromEntries(result.stats.map(row=>[row.period,row.stats]));
+  assert.deepEqual(periods,{career:{snaps:29,longestFG:53},exhibition:{snaps:9},
+    '2026-11-23':{snaps:14,longestFG:49},'2026-11-30':{snaps:7,longestFG:42},'2027-01-04':{snaps:8,longestFG:53}});
+  assert.deepEqual((await repo.get('playerStats/'+copy.id)).periods,legacy);
+  assert.equal((await repo.query('statGroups')).length,2);
+  await assert.rejects(api.profile(seller.id,copy.id),/not in your collection/);
+});
+
+test('Exhibition matchmaking limits reads to nearby ratings and deepens its search for NPCs',async()=>{
+  const {api,repo}=await setup();
+  const team=await api.team('one'), rating=team.ratings.overall;
+  const population=Array.from({length:140},(_,i)=>({
+    id:'match-club-'+i,npc:i>=50,ratings:{overall:i<70?rating+Math.floor(i/10):rating-1-Math.floor((i-70)/10)}
+  }));
+  await repo.transaction(async tx=>{
+    for(const club of population)tx.set('franchises/'+club.id,club);
+  });
+  const query=repo.query.bind(repo), calls=[];
+  repo.query=(...args)=>{calls.push(args);return query(...args);};
+  const nearest=await api.exhibitionOpponents(team,false);
+  assert.equal(nearest.length,24);
+  assert.equal(calls.length,2);
+  assert(calls.every(([collection,filters,,limit])=>collection==='franchises'&&filters[0][0]==='ratings.overall'&&limit===25));
+  const practice=await api.exhibitionOpponents(team,true);
+  assert.equal(practice.length,24);
+  assert(practice.every(club=>club.npc));
+  const closestDistances=population.filter(club=>club.npc).map(club=>Math.abs(club.ratings.overall-rating)).sort((a,b)=>a-b);
+  assert.deepEqual(practice.map(club=>Math.abs(club.ratings.overall-rating)),closestDistances.slice(0,24));
+});
 test('The game-week briefing reports actual tendencies, stakes, and starters in training at kickoff',async()=>{
   const {api,repo,time}=await setup(['one','two']);
   const kickoff=time.value+3600000, team=await api.team('one'), other=await api.team('two');

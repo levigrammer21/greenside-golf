@@ -1,5 +1,5 @@
 import {createHmac, randomUUID} from 'node:crypto';
-import {attributes, identity, combinedStats, copyRating, values, random, fromTier, rollPlayer, clamp} from './catalog.mjs';
+import {attributes, identity, combinedStats, copyRating, values, random, fromTier, rollPlayer, clamp, rosterCounts} from './catalog.mjs';
 import {available, DEFAULT_PLAN, roles, roleLabels, starterConflict, recommended, repairDepth, roleRating, unitRatings, gameInput, simulateGame} from './engine.mjs';
 import {centralDay, centralTime, dayOffset, weekKey, weekSlots, leagues, regularSchedule, standings, nextBracket, placements,
   npcTeam, makeFranchise, trainingTerms, duration, upgradeCost, npcPlan, payouts} from './league.mjs';
@@ -79,6 +79,18 @@ function addStats(dest,source) {
   for(const [key,n] of Object.entries(source||{}))results[key]=key==='longestFG'?Math.max(results[key]||0,n):(results[key]||0)+n;
   return results;
 }
+function copyStatsGroup(copyId) {
+  const scout=/^(npc-\d+-\d+)_scout_(\d{4})-(\d\d)-\d\d$/.exec(copyId);
+  if(scout)return scout[1]+'_scout_'+scout[2]+'_q'+Math.ceil(Number(scout[3])/3);
+  // Founding copy IDs retain their original club and slot when the player moves.
+  const match=/^(.+)-([A-Z]+)-(\d+)$/.exec(copyId);
+  if(!match)return null;
+  const [,origin,position,slot]=match;
+  if(!Object.hasOwn(rosterCounts,position)||Number(slot)>=rosterCounts[position])return null;
+  const unit=['QB','RB','FB','WR','TE','OT','OG','C'].includes(position)?'offense':
+    ['DE','DT','LB','CB','FS','SS'].includes(position)?'defense':'special';
+  return origin+'_'+unit;
+}
 
 export class LeagueService {
   constructor(repo,{salt,now=Date.now}){
@@ -94,6 +106,27 @@ export class LeagueService {
       teams.push(...data);
       if(data.length<FRANCHISE_PAGE)return teams;
       after=[data[data.length-1].id];
+    }
+  }
+  async exhibitionOpponents(team,npcOnly){
+    const rating=team.ratings.overall, field='ratings.overall';
+    const capacity=24, distance=t=>Math.abs(t.ratings.overall-rating);
+    const bands=[
+      {op:'>=',direction:'asc',limit:capacity+1,rows:[]},
+      {op:'<',direction:'desc',limit:capacity+1,rows:[]}
+    ];
+    let pending=bands;
+    for(;;){
+      await Promise.all(pending.map(async band=>{
+        band.rows=await this.repo.query('franchises',[[field,band.op,rating]],[[field,band.direction]],band.limit);
+      }));
+      const closest=bands.flatMap(band=>band.rows).filter(t=>t.id!==team.id&&(!npcOnly||t.npc))
+        .sort((a,b)=>distance(a)-distance(b)||a.id.localeCompare(b.id)).slice(0,capacity);
+      const cutoff=closest.length===capacity?distance(closest.at(-1)):Infinity;
+      // Look deeper only if a rating band could still supply a closer eligible opponent.
+      pending=bands.filter(band=>band.rows.length===band.limit&&distance(band.rows.at(-1))<cutoff);
+      if(!pending.length)return closest;
+      for(const band of pending)band.limit*=2;
     }
   }
   async details(id){
@@ -504,7 +537,7 @@ export class LeagueService {
     }
     await this.repo.transaction(async tx=>{
       const current=await tx.get('control/season');
-      if(!current||current.complete&&current.week!==week)tx.set('control/season',{week,complete:false,number:(current?.number||0)+1});
+      if(!current||current.complete&&current.week!==week)tx.set('control/season',{week,complete:false,nextRound:0,number:(current?.number||0)+1});
     });
   }
   async putFixture(game){
@@ -538,19 +571,34 @@ export class LeagueService {
     for(const copy of backups)if(copy)active.set(copy.id,copy);
 
     const known=participants.filter(copyId=>active.has(copyId));
-    const playerPaths=known.map(copyId=>'playerStats/'+copyId);
+    const year=official?game.season.slice(0,4):new Date(at).getUTCFullYear();
+    const grouped=new Map();
+    for(const copyId of known){
+      const group=copyStatsGroup(copyId);
+      const path=group?'statGroups/'+group+'_'+year:'playerStats/'+copyId;
+      if(!grouped.has(path))grouped.set(path,{group,ids:[]});
+      grouped.get(path).ids.push(copyId);
+    }
     const periods=official?[
       {path:'leaderBoards/'+idFor(id,game.season),period:game.season},
       {path:'leaderBoards/'+idFor(id,'all-time_'+game.level+'_'+game.season.slice(0,4)),period:'all-time'}
     ]:[];
-    const previous=await tx.getMany([...playerPaths,...periods.map(p=>p.path)]);
-    const leagueStats=periods.map((s,i)=>previous[known.length+i]?.players||{});
-    for(const [i,copyId] of known.entries()){
-      const copy=active.get(copyId), stat=game.players[copyId];
-      const rows=previous[i]?.periods||{};
-      for(const period of official?['career',game.season]:['exhibition'])rows[period]=addStats(rows[period],stat);
-      tx.set(playerPaths[i],{id:copyId,player:copy.player,periods:rows});
-      for(const board of leagueStats)board[copyId]={player:copy.player,stats:addStats(board[copyId]?.stats,stat)};
+    const previous=await tx.getMany([...grouped.keys(),...periods.map(p=>p.path)]);
+    const leagueStats=periods.map((_,i)=>previous[grouped.size+i]?.players||{});
+    const statPeriods=official?['career',game.season]:['exhibition'];
+    let index=0;
+    for(const [path,{group,ids}] of grouped){
+      const stored=previous[index++];
+      const players=stored?.players||{};
+      for(const copyId of ids){
+        const copy=active.get(copyId), stat=game.players[copyId];
+        const rows=(group?players[copyId]:stored?.periods)||{};
+        for(const period of statPeriods)rows[period]=addStats(rows[period],stat);
+        if(group)players[copyId]=rows;
+        else tx.set(path,{id:copyId,player:copy.player,periods:rows});
+        for(const board of leagueStats)board[copyId]={player:copy.player,stats:addStats(board[copyId]?.stats,stat)};
+      }
+      if(group)tx.set(path,{group,year,players});
     }
     for(const [i,{path,period}] of periods.entries()){
       tx.set(path,{id:path.split('/')[1],owner:id,level:game.level,period,players:leagueStats[i]});
@@ -834,6 +882,26 @@ export class LeagueService {
     }
   }
   async tick(at=this.now(), deadline=at+390000){
+    const currentWeek=weekKey(at);
+    let control=await this.repo.get('control/season');
+    const leagueDue=!control||(control.complete?control.week<currentWeek:weekSlots(control.week)[control.nextRound??0]<=at);
+    if(!leagueDue){
+      const [drafts,training,pending,expired,barrier]=await Promise.all([
+        this.repo.get('control/activeDrafts'),
+        this.repo.query('training',[['end','<=',at]],[['end','asc']],1),
+        this.repo.query('snapshots',[['type','==','exhibition'],['status','==','pending']],[],1),
+        this.repo.query('listings',[['status','==','open'],['expires','<=',at]],[['expires','asc']],1),
+        control.complete?this.repo.get('control/barrier'):null
+      ]);
+      if(!training.length&&!pending.length&&!expired.length&&barrier?.done!==false){
+        const boards=await Promise.all((drafts?.ids||[]).map(id=>this.repo.get(draftPath(id))));
+        const draftDue=boards.some(board=>{
+          const club=board&&draftTurnFor(board);
+          return !club||club.npc||at>=board.turnUntil;
+        });
+        if(!draftDue)return {status:'complete',week:control.week};
+      }
+    }
     const token=randomUUID();
     const claimed=await this.repo.transaction(async tx=>{
       const hold=await tx.get('control/tick');
@@ -844,26 +912,30 @@ export class LeagueService {
     if(!claimed)return {status:'busy'};
     try{
       await this.advanceDrafts(at);
-      let control=await this.repo.get('control/season');
+      control=await this.repo.get('control/season');
       if(!control){
-        const currentWeek=weekKey(at);
         let launch=await this.repo.get('control/launch');
         if(!launch){
           launch={week:at<weekSlots(currentWeek)[0]?currentWeek:dayOffset(currentWeek,7)};
           await this.repo.transaction(async tx=>tx.set('control/launch',launch));
         }
-        if(launch.week<=currentWeek)await this.openSeason(at,launch.week);
+        if(launch.week<=currentWeek){
+          await this.openSeason(at,launch.week);
+          control=await this.repo.get('control/season');
+        }
         else {await this.bootstrapTeams(at);return {status:'waiting',week:launch.week};}
       }
-      else if(control.complete&&control.week<weekKey(at)&&(await this.repo.get('control/barrier'))?.done!==false)await this.openSeason(at,dayOffset(control.week,7));
-      control=await this.repo.get('control/season');
-      const week=control.week;
-      if(!control.complete&&week<=weekKey(at)){
-        for(let round=0;round<7&&weekSlots(week)[round]<=at;round++){
-          const kickoff=weekSlots(week)[round];
+      else if(control.complete&&control.week<currentWeek&&(await this.repo.get('control/barrier'))?.done!==false){
+        await this.openSeason(at,dayOffset(control.week,7));
+        control=await this.repo.get('control/season');
+      }
+      const week=control.week, slots=weekSlots(week);
+      if(!control.complete&&week<=currentWeek){
+        for(let round=control.nextRound??0;round<slots.length&&slots[round]<=at;round++){
+          const kickoff=slots[round];
           await this.finishDueTraining(kickoff);
           for(let level=0;level<5;level++){
-            let state=await this.repo.get('seasonLeagues/'+week+'_'+level);
+            const state=await this.repo.get('seasonLeagues/'+week+'_'+level);
             if(state.round>=round)continue;
             while(true){
               if(this.now()>deadline)return {status:'continuation'};
@@ -873,12 +945,19 @@ export class LeagueService {
             }
             await this.finishRound(state,round);
           }
-          if(round===6){
+          if(round<slots.length-1){
+            // A crash before this checkpoint is safe: completed leagues are skipped on retry.
+            await this.repo.transaction(async tx=>{
+              const state=await tx.get('control/season');
+              if(state?.week===week&&!state.complete&&(state.nextRound??0)<=round){
+                tx.set('control/season',{...state,nextRound:round+1});
+              }
+            });
+          }else{
             await this.repo.transaction(async tx=>tx.set('control/barrier',{until:this.now()+450000,done:false}));
-            const rollover=await this.repo.get('control/season');
-            if(!rollover.complete){await this.transition(week,kickoff);await this.advanceDrafts(at);}
-            await this.npcMarket(week,kickoff);
-            await this.repo.transaction(async tx=>tx.set('control/barrier',{until:0,done:true}));
+            await this.transition(week,kickoff);
+            await this.advanceDrafts(at);
+            control=await this.repo.get('control/season');
           }
         }
       }
@@ -939,7 +1018,7 @@ export class LeagueService {
     const at=this.now(),day=centralDay(at);
     const key=mode==='accept'?'x_challenge_'+challenge:'x_'+idFor(uid,nonce);
     requireGame(idValid(key),'Invalid game identifier.');
-    const teams=mode==='paid'||mode==='practice'?await this.allTeams():[];
+    let search, searchRating;
     const snapshot=await this.repo.transaction(async tx=>{
       let old=await tx.get('snapshots/'+key);
       if(old){
@@ -961,13 +1040,16 @@ export class LeagueService {
         opponent=await tx.get(teamPath(row.source));
         tx.set('challenges/'+challenge,{...row,status:'accepted',closed:at,game:key});
       }else{
-        const candidates=teams.filter(t=>t.id!==uid&&(mode!=='practice'||t.npc)).sort((a,b)=>Math.abs(a.ratings.overall-player.ratings.overall)-Math.abs(b.ratings.overall-player.ratings.overall)||a.id.localeCompare(b.id));
-        const local=candidates.slice(0,Math.min(24,candidates.length));
-        requireGame(local.length,'Matchmaking opens when the league is online.');
-        const saved=await tx.get('allowances/'+uid);
+        const saved=mode==='paid'?await tx.get('allowances/'+uid):null;
         const allowance=saved?.day===day?saved:{id:uid,day,used:0};
+        requireGame(mode!=='paid'||allowance.used<3,'All three paid exhibitions for today have been used.');
+        if(!search||searchRating!==player.ratings.overall){
+          searchRating=player.ratings.overall;
+          search=this.exhibitionOpponents(player,mode==='practice');
+        }
+        const local=await search;
+        requireGame(local.length,'Matchmaking opens when the league is online.');
         if(mode==='paid'){
-          requireGame(allowance.used<3,'All three paid exhibitions for today have been used.');
           const paidSeed=this.seed(day+':paid:'+uid+':'+allowance.used);
           opponent=await tx.get(teamPath(local[Math.floor(random(paidSeed)()*local.length)].id));
           allowance.used++;
@@ -1041,12 +1123,18 @@ export class LeagueService {
     const team=await this.team(uid);
     const copy=team?.active.find(c=>c.id===copyId)||await this.repo.get(reservePath(copyId));
     requireGame(copy?.owner===uid,'This player is not in your collection.','not-found');
-    const [stats,training,history]=await Promise.all([
+    const group=copyStatsGroup(copyId);
+    const [stats,years,training,history]=await Promise.all([
       this.repo.get('playerStats/'+copyId),
+      group?this.repo.query('statGroups',[['group','==',group]],[],300):[],
       this.repo.query('trainingHistory',[['player','==',copyId]],[['at','desc']],100),
       this.repo.query('transfers',[['copy','==',copyId]],[['at','desc']],100)
     ]);
-    return {copy,stats:Object.entries(stats?.periods||{}).sort(([a],[b])=>b.localeCompare(a)).map(([period,stats])=>({period,stats})),training,history};
+    const totals={...stats?.periods};
+    for(const {players} of years){
+      for(const [period,stats] of Object.entries(players[copyId]||{}))totals[period]=addStats(totals[period],stats);
+    }
+    return {copy,stats:Object.entries(totals).sort(([a],[b])=>b.localeCompare(a)).map(([period,stats])=>({period,stats})),training,history};
   }
   async history(uid){
     const [results,ledger,headToHead]=await Promise.all([
