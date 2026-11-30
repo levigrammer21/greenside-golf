@@ -1,13 +1,13 @@
-import {christmasOpen} from './garden-holiday.mjs?v=4.3.1';
-import {incubatorNests} from './garden-incubators.mjs?v=4.3.1';
-import {cropArt} from './garden-plant-art.mjs?v=4.3.1';
-import {detailedPet} from './garden-pet-art.mjs?v=4.3.1';
-import {layoutBeds,BED_SITES,EXHIBITS,PATH_SPOTS,PATH_STYLES,gardenPaths,specimens,bedSite,BUILD_GRID,GRID_STEP,gridHit,gridPieces,unplacedBeds,freeBedSquares} from './garden-landscape.mjs?v=4.3.1';
-import {awardColors,trophyScene} from './garden-endgame.mjs?v=4.3.1';
-import {lineScene} from './garden-homestead.mjs?v=4.3.1';
-import {CROPS, MUTATIONS, PETS, DECOR_SPOTS, START, random, phenotype, plotCount, weather, yardIds, mutationKeys, isShiny} from './garden-core.mjs?v=4.3.1';
+import {christmasOpen} from './garden-holiday.mjs?v=4.3.2';
+import {incubatorNests} from './garden-incubators.mjs?v=4.3.2';
+import {cropArt} from './garden-plant-art.mjs?v=4.3.2';
+import {detailedPet} from './garden-pet-art.mjs?v=4.3.2';
+import {layoutBeds,BED_SITES,EXHIBITS,PATH_SPOTS,PATH_STYLES,gardenPaths,specimens,bedSite,BUILD_GRID,GRID_STEP,gridHit,gridPieces,unplacedBeds,freeBedSquares} from './garden-landscape.mjs?v=4.3.2';
+import {awardColors,trophyScene} from './garden-endgame.mjs?v=4.3.2';
+import {lineScene} from './garden-homestead.mjs?v=4.3.2';
+import {CROPS, MUTATIONS, PETS, DECOR_SPOTS, START, random, phenotype, plotCount, weather, yardIds, mutationKeys, isShiny} from './garden-core.mjs?v=4.3.2';
 
-import {FARM_MARKERS, farmTerrain, farmForeground, farmFigures, penAt} from './garden-farm-map.mjs?v=4.3.1';
+import {FARM_MARKERS, farmTerrain, farmForeground, farmFigures, penAt} from './garden-farm-map.mjs?v=4.3.2';
 
 const W=1120, H=1110;
 const minmax=(n,min,max)=>Math.max(min,Math.min(max,n));

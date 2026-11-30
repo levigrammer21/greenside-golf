@@ -1,6 +1,6 @@
-import {specimens} from './garden-landscape.mjs?v=4.3.1';
-import {CROPS,MUTATIONS} from './garden-catalog.mjs?v=4.3.1';
-import {FISH,LIVESTOCK,homestead,adult} from './garden-homestead.mjs?v=4.3.1';
+import {specimens} from './garden-landscape.mjs?v=4.3.2';
+import {CROPS,MUTATIONS} from './garden-catalog.mjs?v=4.3.2';
+import {FISH,LIVESTOCK,homestead,adult} from './garden-homestead.mjs?v=4.3.2';
 
 const WEEK=604_800_000;
 export const FAIR_BEGINS=Date.UTC(2026,10,28);

@@ -1,25 +1,26 @@
-import {CHRISTMAS_END,christmasOpen,christmasReset,winterState,WINTER_ERRANDS,WINTER_MARKET} from './garden-holiday.mjs?v=4.3.1';
-import {GARDEN_PATCH_NOTES} from './garden-patch-notes.mjs?v=4.3.1';
-import {STALKS,STALK_FEE,stalkTick,stalkClose,stalkHolding,stalkPrice,tradeQuote} from './garden-stalks.mjs?v=4.3.1';
-import {INCUBATOR_PRICES,incubatorCount,incubatorNests,firstFreeIncubator} from './garden-incubators.mjs?v=4.3.1';
-import {advancedTasks,progressText} from './garden-quest-progress.mjs?v=4.3.1';
-import {BED_SITES,EXHIBITS,PATH_SPOTS,PATH_STYLES,siteOccupant,bedSite,unplacedBeds,freeBedSquares,specimens,gardenPaths,BUILD_GRID,gridPieces,pieceAt,storedDecor,stashKey,placementConflict} from './garden-landscape.mjs?v=4.3.1';
-import {tackle,encounter,specialFish,fishPortrait} from './garden-tackle.mjs?v=4.3.1';
-import {endgameUI} from './garden-endgame-ui.mjs?v=4.3.1';
-import {fairRound,fairSeason,millDone,MILL_TRACKS,awardColors} from './garden-endgame.mjs?v=4.3.1';
+import {CHRISTMAS_END,christmasOpen,christmasReset,winterState,WINTER_ERRANDS,WINTER_MARKET} from './garden-holiday.mjs?v=4.3.2';
+import {GARDEN_PATCH_NOTES} from './garden-patch-notes.mjs?v=4.3.2';
+import {STALKS,STALK_FEE,stalkTick,stalkClose,stalkHolding,stalkPrice,tradeQuote} from './garden-stalks.mjs?v=4.3.2';
+import {INCUBATOR_PRICES,incubatorCount,incubatorNests,firstFreeIncubator} from './garden-incubators.mjs?v=4.3.2';
+import {advancedTasks,progressText} from './garden-quest-progress.mjs?v=4.3.2';
+import {BED_SITES,EXHIBITS,PATH_SPOTS,PATH_STYLES,siteOccupant,bedSite,unplacedBeds,freeBedSquares,specimens,gardenPaths,BUILD_GRID,gridPieces,pieceAt,storedDecor,stashKey,placementConflict} from './garden-landscape.mjs?v=4.3.2';
+import {tackle,encounter,specialFish,fishPortrait} from './garden-tackle.mjs?v=4.3.2';
+import {endgameUI} from './garden-endgame-ui.mjs?v=4.3.2';
+import {fairRound,fairSeason,millDone,MILL_TRACKS,awardColors} from './garden-endgame.mjs?v=4.3.2';
 import {
   CROPS, MUTATIONS, EGGS, PETS, EXPANSIONS, DECOR, FAIR_CLASSES, GARDEN_VERSION, WEATHER, MILESTONES, FERTILIZERS, seedBuyback, ordinarySeed, spareSeedIds, uniqueSeedReason,
   BREEDING_LESSONS, BREEDING_CONTRACTS, CLUB_PRIZE, SHINY_CHANCE,
   weather, market, orders, ordersEnd, fairWeek, fairEnd, weightLabel, saleLabel, duration,
   level, levelTarget, plotCount, petOf, phenotype, compatible, canFair, seedGroups, previewSeed, seedInheritance, yardIds, YARD_LIMIT, mutationKeys, inheritedKeys, pendingWeather, random, standoutCrop, compostCost, crossCost, marketPayout, milestoneProgress,
   breedingLesson, breedingMatch, seedBonusChance, clubProject, clubTotal, clubComplete, clubMatch, awayReport, isShiny
-} from './garden-core.mjs?v=4.3.1';
-import {gardenAudio} from './garden-audio.mjs?v=4.3.1';
-import {GardenStore} from './garden-store.mjs?v=4.3.1';
-import {mountMap, cropPortrait, petPortrait, PET_COATS} from './garden-map.mjs?v=4.3.1';
-import {FISH,LIVESTOCK,homestead,adult,animalPrice,animalTitle,animalWorth,animalSaleBlock,sexLabel,canFoundLine,penCapacity,penPrice,penOccupancy,productReady,productWorth,townEnds} from './garden-homestead.mjs?v=4.3.1';
-import {HANDS,handState,handActive,crewPen,crewDose,pendingCrew} from './garden-crew.mjs?v=4.3.1';
-import {homesteadUI,playFishing} from './garden-homestead-ui.mjs?v=4.3.1';
+} from './garden-core.mjs?v=4.3.2';
+import {gardenAudio} from './garden-audio.mjs?v=4.3.2';
+import {gardenMusic} from './garden-music.mjs?v=4.3.2';
+import {GardenStore} from './garden-store.mjs?v=4.3.2';
+import {mountMap, cropPortrait, petPortrait, PET_COATS} from './garden-map.mjs?v=4.3.2';
+import {FISH,LIVESTOCK,homestead,adult,animalPrice,animalTitle,animalWorth,animalSaleBlock,sexLabel,canFoundLine,penCapacity,penPrice,penOccupancy,productReady,productWorth,townEnds} from './garden-homestead.mjs?v=4.3.2';
+import {HANDS,handState,handActive,crewPen,crewDose,pendingCrew} from './garden-crew.mjs?v=4.3.2';
+import {homesteadUI,playFishing} from './garden-homestead-ui.mjs?v=4.3.2';
 import {esc, icon, toast, modal} from './ui.mjs?v=1.2.0';
 
 const TABS=[
@@ -92,6 +93,7 @@ export async function mountGarden(host,{store,active,go}) {
   if(!active())return ()=>{};
   const soundEnabled=()=>store.user?.sound!==false;
   const audio=gardenAudio(soundEnabled);
+  const music=gardenMusic();
   let tab='garden',selection=null,seedId=service.garden.seeds[0]?.id??null,view=null,decorating=false,decorSlot=null;
   let garden=service.garden,busy=false,sheet=null,alive=true,people=null,mail=null,fairRows=null,friendError='',shelf='basket';
   let layoutMode='', editorSource=null, progressTimer;
@@ -146,6 +148,7 @@ export async function mountGarden(host,{store,active,go}) {
     btn('−','zoom','out','map','aria-label="Zoom out"')+btn('+','zoom','in','map','aria-label="Zoom in"')+
     btn('◎','zoom','reset','map','aria-label="Center garden"')+'</div>'+
     btn(icon('sound'),'sound','','map bb-sound','id="bb-sound" aria-label="Sound effects"')+
+    btn('<span aria-hidden="true">♫</span>','music','','map bb-music','id="bb-music" aria-label="Background music"')+
     '<div id="bb-winter-badge"></div><div class="bb-quest-alert" aria-live="polite" id="bb-quest-alert"></div><div class="bb-map-note" id="bb-map-note"></div></div><div class="bb-quick" id="bb-quick"></div><div class="bb-game-foot" id="bb-game-foot"></div></section>'+
     '<button type="button" class="bb-dimmer" data-bb="closeTools" tabindex="-1" aria-label="Close garden tools"></button>'+
     '<div class="bb-controls"><nav class="bb-nav" aria-label="Backyard Bounty">'+TABS.map(([key,title,img])=>
@@ -803,6 +806,9 @@ export async function mountGarden(host,{store,active,go}) {
     const soundButton=element('sound');
     soundButton.setAttribute('aria-pressed',String(soundEnabled()));
     soundButton.title=soundEnabled()?'Mute sound effects':'Turn on sound effects';
+    const musicButton=element('music');
+    musicButton.setAttribute('aria-pressed',String(music.enabled()));
+    musicButton.title=music.enabled()?'Mute background music':'Turn on background music';
     shell.classList.toggle('bb-tools-open',toolsOpen&&phone.matches);
     shell.querySelector('.bb-play').inert=toolsOpen&&phone.matches;
     element('tool-title').textContent=navName(tab);
@@ -1019,6 +1025,7 @@ export async function mountGarden(host,{store,active,go}) {
     try{localStorage.setItem(seenKey,String(now));}catch{}
   }
   function onVisibility() {
+    music.visibilityChanged();
     const now=clock();
     if(document.visibilityState!=='visible'){
       recordVisit(now);
@@ -1650,6 +1657,9 @@ export async function mountGarden(host,{store,active,go}) {
       }
       return updateSeedSale(form);
     }
+    if(event==='music'){
+      music.toggle();render();return;
+    }
     if(event==='sound'){
       const enabled=!soundEnabled();
       const change=store.changeProfile({sound:enabled});
@@ -1820,6 +1830,11 @@ export async function mountGarden(host,{store,active,go}) {
     pane.querySelector('[name="'+name+'"]').focus({preventScroll:true});
   };
   shell.addEventListener('change',onPaneChange);
+  const startMusic=event=>{
+    if(event.isTrusted&&!event.target.closest?.('[data-bb="music"]'))music.play();
+  };
+  document.addEventListener('click',startMusic,true);
+  document.addEventListener('keydown',startMusic,true);
   document.addEventListener('visibilitychange',onVisibility);
   const saveLeave=()=>recordVisit();
   window.addEventListener('pagehide',saveLeave);
@@ -1831,10 +1846,12 @@ export async function mountGarden(host,{store,active,go}) {
   return ()=>{
     recordVisit();
     alive=false;
-    stop();map.destroy();audio.dispose();clearTimeout(progressTimer);clearInterval(ticker);
+    stop();map.destroy();audio.dispose();music.dispose();clearTimeout(progressTimer);clearInterval(ticker);
     shell.removeEventListener('click',handle);
     shell.removeEventListener('submit',formSubmit);
     shell.removeEventListener('change',onPaneChange);
+    document.removeEventListener('click',startMusic,true);
+    document.removeEventListener('keydown',startMusic,true);
     document.removeEventListener('visibilitychange',onVisibility);
     window.removeEventListener('pagehide',saveLeave);
     window.removeEventListener('online',updateWeather);

@@ -1,12 +1,14 @@
 # The Rec Club
 
-[Play The Rec Club](https://levigrammer21.github.io/therecclub/). The club includes Greenside Golf 1.2.0 and Backyard Bounty 4.3.1. Golf includes exhibition, a property workshop, 32-event professional seasons, and asynchronous careers and leagues.
+[Play The Rec Club](https://levigrammer21.github.io/therecclub/). The club includes Greenside Golf 1.2.0 and Backyard Bounty 4.3.2. Golf includes exhibition, a property workshop, 32-event professional seasons, and asynchronous careers and leagues.
 
 ## Backyard Bounty
 
 Open **Garden → Patch Notes** to read each Backyard Bounty release from 4.0.0 onward.
 
 Tap an empty bed on the walkable map to choose a seed. Tap a ripe plant to see its size, mutations and value, then harvest it or lock it against bulk picking. The bed buttons open the same menus. Drag to pan and pinch to zoom. On a keyboard, focus the map and use arrow keys or WASD. The **Controls** button lists these shortcuts in game.
+
+**Light on the Creek** begins after your first interaction in the garden. The music note toggles the soundtrack separately from the speaker for sound effects.
 
 Each player starts with one bed and can buy the next bed individually. Sell produce, fill rotating farm stand orders, claim goals, or collect sales from the Player Shop. Buy seeds and eggs, improve a bed with compost, or decorate the garden. The Breeding Board in the Greenhouse has starter lessons and three weekly orders. Seed and breeding companions improve the chance of an extra seed. Pick a crop and use **Make Seed** in the Basket to turn one picked crop into two or three seeds.
 

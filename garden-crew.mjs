@@ -1,9 +1,9 @@
 import {
   LIVESTOCK,applyHomestead,breedingMales,breedingPrice,hasLivestockCollection,collectLivestock,homestead,
   penCapacity,penOccupancy
-} from './garden-homestead.mjs?v=4.3.1';
-import {EXPANSIONS,FERTILIZERS} from './garden-catalog.mjs?v=4.3.1';
-import {bedSite} from './garden-landscape.mjs?v=4.3.1';
+} from './garden-homestead.mjs?v=4.3.2';
+import {EXPANSIONS,FERTILIZERS} from './garden-catalog.mjs?v=4.3.2';
+import {bedSite} from './garden-landscape.mjs?v=4.3.2';
 
 const HOUR=3_600_000;
 export const HANDS={
