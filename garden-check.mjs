@@ -10,6 +10,7 @@ import {STALKS,stalkTick,stalkClose,stalkPrice,stalkHolding,tradeQuote} from "./
 import {FISH,LIVESTOCK,animalPrice,animalTitle,animalWorth,animalGenetics,applyHomestead,homestead,penOccupancy,productReady,townOrders} from './garden-homestead.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
+import {GardenStore} from './garden-store.mjs';
 import {
   action, compatible, cycle, random, MUTATIONS, FERTILIZERS, seedBuyback, ordinarySeed, spareSeedIds, uniqueSeedReason, CROPS, EGGS, PETS, EXPANSIONS, fairEnd, fairWeek, gardenSnapshot, level, market,
   newGarden, petOf, phenotype, plotCount, weather, seedGroups, previewSeed, seedInheritance, yardIds, YARD_LIMIT, pendingWeather, orders, ordersEnd, marketPayout, seedBonusChance, breedingLesson, awayReport, clubMatch, isShiny
@@ -27,6 +28,41 @@ function play(owner='gardener', at=start) {
     }
   };
 }
+
+test('Cloud saves only publish when the garden visit changes',()=>{
+  const store=new GardenStore({identity:{uid:'gardener'},user:{name:'The Garden'},doc:path=>path});
+  const saved=newGarden(start,'gardener'), p=play();
+  const writes=new Map(), tx={set:(path,data)=>writes.set(path,structuredClone(data))};
+  store.write(tx,saved,null);
+  assert.equal(writes.size,2);
+  const previous=writes.get(store.saveRef());
+  const privateUpdate={...previous,coins:previous.coins+25,updated:start+1000};
+  writes.clear();
+  store.write(tx,privateUpdate,previous);
+  assert.deepEqual([...writes.keys()],[store.saveRef()]);
+  assert.equal(writes.get(store.saveRef()).coins,privateUpdate.coins);
+
+  p.do('plant',{plot:0,seed:p.garden.seeds[0].id});
+  const planted={...p.garden,sceneName:store.name};
+  store.write(tx,planted,privateUpdate);
+  assert.equal(writes.get(store.sceneRef()).slots[0].seed.id,planted.slots[0].seed.id);
+  assert.equal(writes.get(store.sceneRef()).slots[0].seenWeather,undefined);
+
+  const weatherCheck=structuredClone(planted);
+  weatherCheck.slots[0].seenWeather=cycle(start);
+  writes.clear();
+  store.write(tx,weatherCheck,planted);
+  assert.deepEqual([...writes.keys()],[store.saveRef()]);
+  assert.equal(writes.get(store.saveRef()).slots[0].seenWeather,cycle(start));
+  const weatherHit=structuredClone(weatherCheck);
+  weatherHit.slots[0].weatherHits=['dewdrop'];
+  store.write(tx,weatherHit,weatherCheck);
+  assert.deepEqual(writes.get(store.sceneRef()).slots[0].weatherHits,['dewdrop']);
+
+  store.name='New Garden Name';
+  store.write(tx,structuredClone(weatherHit),weatherHit);
+  assert.equal(writes.get(store.sceneRef()).name,'New Garden Name');
+});
 
 test('Plants grow and are ready after time away, watering is single-use, and regrowth is bounded',()=>{
   const p=play();

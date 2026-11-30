@@ -1,4 +1,9 @@
-# Road to the League 1.2.0
+# Road to the League 1.2.1
+
+- Stores player stats in smaller groups of writes. Career, season and exhibition records still follow each individual player, including after a trade.
+- Searches nearby team ratings for exhibitions and skips completed rounds when checking the league schedule.
+
+## 1.2.0
 
 - Adds three-player packs purchased with franchise cash. Teams can buy packs through their current league.
 - Replaces weekly reward packs with a three-round, finish-order draft. NPCs remove prospects from the board, and managers can queue picks for missed turns.

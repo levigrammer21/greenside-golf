@@ -1,5 +1,9 @@
 // Add new releases at the top. Keep prices and event dates as they were at release.
 export const GARDEN_PATCH_NOTES=[
+  {version:'4.3.3',date:'2026-11-29',title:'Lighter Cloud Saves',notes:[
+    'Private changes such as spending coins or collecting livestock goods only update your own save. Friends still see changes to the garden, pets, and displays they visit.',
+    'Club orders, fair results, and the Creek Mill refresh once a minute while their screens are open. You can still refresh them manually.'
+  ]},
   {version:'4.3.2',date:'2026-11-29',title:'Light on the Creek',notes:[
     'Added an original ambient soundtrack with soft piano and warm sustained chords. Music starts after your first tap, click, or keypress in the garden.',
     'Use the music note beside the speaker to turn music on or off separately from sound effects. Your choice is saved on this device.'

@@ -116,6 +116,12 @@ const game=(await call('report',{id:first.id})).result;
 assert(game.events.length>100);
 assert.equal(game.team[0].points,game.score[0]);
 assert((await call('leaders',{level:0})).result.rows.length);
+const playerId=Object.keys(game.participation[game.teams.findIndex(team=>team.id===user.uid)])
+  .find(id=>id.startsWith(user.uid+'-'));
+const stats=(await call('profile',{id:playerId})).result.stats.find(row=>row.period===week).stats;
+assert.deepEqual(stats,game.players[playerId]);
+const savedGroups=await db.collection('rtl/v1/statGroups').get();
+assert(savedGroups.docs.length&&savedGroups.docs.every(doc=>Buffer.isBuffer(doc.data().packed)));
 assert.equal((await repo.get('snapshots/'+first.id)).seed,game.seed);
 const friendly=await svc.exhibition(user.uid,{mode:'paid',nonce:'emulator-friendly'});
 assert.equal((await svc.report(user.uid,friendly.id)).type,'exhibition');

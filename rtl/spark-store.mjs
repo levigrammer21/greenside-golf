@@ -4,7 +4,7 @@ import {identity} from './catalog.mjs';
 const compactFields = {
   snapshots:['input'], reports:['players','participation','scoring','drives'],
   eventChunks:['events'], franchises:['active','depth','exhibitionDepth','recentTendencies'],
-  playerStats:['periods'], leaderBoards:['players'], drafts:['order','pool','picks','queues']
+  playerStats:['periods'], statGroups:['players'], leaderBoards:['players'], drafts:['order','pool','picks','queues']
 };
 
 function compactInputs(teams){

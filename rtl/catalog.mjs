@@ -1,4 +1,4 @@
-export const VERSION = '1.2.0';
+export const VERSION = '1.2.1';
 export const CATALOG_VERSION = 'rtl-catalog-1';
 export const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 export const hash = value => {

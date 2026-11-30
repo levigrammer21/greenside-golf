@@ -45,7 +45,8 @@ const bytes=Object.fromEntries([...repo.values].map(([key,doc])=>[key,packDocume
 },new Map()));
 console.log(JSON.stringify({workload,steady,monday,saturday,bytes,weekGames:(await repo.query('fixtures',[['status','==','final']],[],1000)).length},null,2));
 
-assert(saturday.writes<9000);
-assert(saturday.reads<14000);
-assert(workload.every(x=>x.writes<10000));
+assert(saturday.writes<2000);
+assert(saturday.reads<2500);
+assert(workload.every(x=>x.writes<1500));
+assert.equal(steady.writes,0);
 assert(bytes.reports+bytes.eventChunks+bytes.snapshots<8*1024*1024);

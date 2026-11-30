@@ -1,5 +1,5 @@
 import {RTL_API} from './backend-config.mjs';
-import {VERSION,rarities,positions,groups,attributes,identity,combinedStats,attributeName,copyRating,values,packOdds} from './catalog.mjs?v=1.2.0';
+import {VERSION,rarities,positions,groups,attributes,identity,combinedStats,attributeName,copyRating,values,packOdds} from './catalog.mjs?v=1.2.1';
 import {depthUnits,roles,roleLabels,roleRating,starterConflict,PLAN_GROUPS,DEFAULT_PLAN,counters,available} from './engine.mjs?v=1.0.3';
 import {leagues,roundName,trainingTerms,upgradeCost,ZONE} from './league.mjs';
 import {emblem,logoNames,portrait} from './art.mjs';

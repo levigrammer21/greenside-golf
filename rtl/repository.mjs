@@ -41,10 +41,12 @@ export class FirestoreRepository {
 function readQuery(map,collection,filters,sort,limit,after) {
   const test=(x,op,y)=>op==='=='?x===y:op==='<='?x<=y:op==='>='?x>=y:op==='<'?x<y:op==='>'?x>y:op==='array-contains'?x?.includes(y):false;
   const compare=(a,b)=>a===b?0:a>b?1:-1;
+  const field=(data,path)=>path.split('.').reduce((value,key)=>value?.[key],data);
   return [...map].filter(([path])=>path.startsWith(collection+'/')).map(([,d])=>d)
-    .filter(d=>filters.every(([k,op,v])=>test(d[k],op,v)))
-    .sort((a,b)=>sort.reduce((n,[k,d])=>n||compare(a[k],b[k])*(d==='desc'?-1:1),0))
-    .filter(d=>after===null||sort.reduce((n,[k,dir],i)=>n||compare(d[k],after[i])*(dir==='desc'?-1:1),0)>0)
+    .filter(d=>filters.every(([k,op,v])=>test(field(d,k),op,v)))
+    .sort((a,b)=>sort.reduce((n,[k,d])=>n||compare(field(a,k),field(b,k))*(d==='desc'?-1:1),0)||
+      (sort.length?compare(a.id,b.id)*(sort.at(-1)[1]==='desc'?-1:1):0))
+    .filter(d=>after===null||sort.reduce((n,[k,dir],i)=>n||compare(field(d,k),after[i])*(dir==='desc'?-1:1),0)>0)
     .slice(0,limit).map(d=>structuredClone(d));
 }
 export class MemoryRepository {

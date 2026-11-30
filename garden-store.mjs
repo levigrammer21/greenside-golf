@@ -1,6 +1,6 @@
 import {fairRound,fairSeason,seasonRounds,fairEndgame,fairStandings,emptyMill,MILL_TRACKS} from './garden-endgame.mjs?v=4.3.2';
 import {pendingCrew} from './garden-crew.mjs?v=4.3.2';
-import {action, gardenSnapshot, newGarden, CROPS, SEASON, pendingWeather, fairWeek, clubProject, blankClubTotals, clubTotal, clubComplete} from './garden-core.mjs?v=4.3.2';
+import {action, gardenSnapshot, newGarden, CROPS, SEASON, pendingWeather, fairWeek, clubProject, blankClubTotals, clubTotal, clubComplete} from './garden-core.mjs?v=4.3.3';
 
 import {FISH,homestead} from './garden-homestead.mjs?v=4.3.2';
 
@@ -10,6 +10,8 @@ const withTimeout = (job, ms=5000) => {
     .finally(()=>clearTimeout(id));
 };
 const opFor = (type,detail={}) => ({...detail,type,at:Date.now(),id:crypto.randomUUID()});
+const savedGarden = saved => saved.exists()?saved.data():null;
+function sceneContent({updated,...content}) { return content; }
 
 export class GardenStore {
   constructor(club) {
@@ -68,9 +70,15 @@ export class GardenStore {
     this.assertSession();
     if (this.mode!=='cloud') throw Error('This feature needs a synced Rec Club garden.');
   }
-  write(tx,garden) {
+  write(tx,garden,previous) {
+    garden.sceneName=this.name;
     tx.set(this.saveRef(),garden);
-    tx.set(this.sceneRef(),gardenSnapshot(garden,this.uid,this.name));
+    const scene=gardenSnapshot(garden,this.uid,this.name);
+    // A visitor's snapshot only needs a new timestamp when its visible content changes.
+    if(previous?.sceneName!==this.name||
+      JSON.stringify(sceneContent(scene))!==JSON.stringify(sceneContent(gardenSnapshot(previous,this.uid,this.name)))){
+      tx.set(this.sceneRef(),scene);
+    }
   }
   records(tx,previous,garden) {
     for(const [crop,entry] of Object.entries(garden.journal)){
@@ -107,11 +115,11 @@ export class GardenStore {
       if (this.mode==='cloud') {
         const result=await this.f.runTransaction(this.db,async tx=>{
           const saved=await tx.get(this.saveRef());
-          const current=saved.exists()?saved.data():this.readLocal();
+          const previous=savedGarden(saved), current=previous??this.readLocal();
           if(type==='weatherPulse'&&!pendingWeather(current,op.at))return {garden:current,payload:[],message:''};
           if(type==='crewPulse'&&!pendingCrew(current,op.at))return {garden:current,payload:null,message:''};
           const outcome=action(current,op);
-          this.write(tx,outcome.garden);
+          this.write(tx,outcome.garden,previous);
           if(type==='harvest'||type==='harvestReady')this.records(tx,current,outcome.garden);
           if(type==='catchFish')this.fishRecord(tx,current,outcome.garden,outcome.payload.species);
           if(type==='fairSubmit'){
@@ -213,8 +221,9 @@ export class GardenStore {
         const remaining=MILL_TRACKS[track].target-totals[track];
         if(remaining<=0)throw Error('This part of the restoration is already complete.');
         const accepted=Math.min(amount,remaining);
-        const result=action(save.exists()?save.data():this.readLocal(),{...op,amount:accepted});
-        this.write(tx,result.garden);
+        const previous=savedGarden(save);
+        const result=action(previous??this.readLocal(),{...op,amount:accepted});
+        this.write(tx,result.garden,previous);
         tx.set(this.millRef(),{...totals,[track]:totals[track]+accepted});
         return result;
       });
@@ -247,8 +256,9 @@ export class GardenStore {
             const totals=totalsDoc.data()??blankClubTotals();
             observed=clubTotal(totals);
             if(totals[track]>=goal.target)throw Error('The club already filled this part of the order.');
-            const outcome=action(saved.exists()?saved.data():this.readLocal(),op);
-            this.write(tx,outcome.garden);
+            const previous=savedGarden(saved);
+            const outcome=action(previous??this.readLocal(),op);
+            this.write(tx,outcome.garden,previous);
             tx.set(totalsRef,increments,{merge:true});
             tx.set(memberRef,{donated:increments,claimed:false},{merge:true});
             return outcome;
@@ -276,8 +286,8 @@ export class GardenStore {
         const member=memberDoc.data();
         if(!member||!clubTotal(member.donated)||member.claimed||!clubComplete(totalsDoc.data()))
           throw Error('No reward is ready to claim for that order.');
-        const outcome=action(saved.data(),op);
-        this.write(tx,outcome.garden);tx.update(memberRef,{claimed:true});
+        const previous=saved.data(), outcome=action(previous,op);
+        this.write(tx,outcome.garden,previous);tx.update(memberRef,{claimed:true});
         return outcome;
       });
       return this.synced(result);
@@ -300,8 +310,9 @@ export class GardenStore {
     return this.sequential(async()=>{
       const result=await this.f.runTransaction(this.db,async tx=>{
         const save=await tx.get(this.saveRef());
-        const outcome=action(save.exists()?save.data():this.readLocal(),op);
-        this.write(tx,outcome.garden);
+        const previous=savedGarden(save);
+        const outcome=action(previous??this.readLocal(),op);
+        this.write(tx,outcome.garden,previous);
         tx.set(this.listingRef(op.id),{seller:this.uid,name:this.name,kind,price,
           asset:outcome.payload,status:'open',buyer:null,at:op.at});
         return outcome;
@@ -322,9 +333,10 @@ export class GardenStore {
         const valid=move==='marketBuy'?!mine&&row.status==='open':
           mine&&((move==='marketReturn'&&row.status==='open')||(move==='marketClaim'&&row.status==='sold'));
         if(!valid)throw Error('This listing is no longer available for that action.');
-        const outcome=action(saved.exists()?saved.data():this.readLocal(),{...op,
+        const previous=savedGarden(saved);
+        const outcome=action(previous??this.readLocal(),{...op,
           kind:row.kind,price:row.price,asset:row.asset});
-        this.write(tx,outcome.garden);
+        this.write(tx,outcome.garden,previous);
         if(move==='marketBuy')tx.update(ref,{status:'sold',buyer:this.uid});
         else tx.delete(ref);
         return outcome;
@@ -352,8 +364,9 @@ export class GardenStore {
     return this.sequential(async()=>{
       const result=await this.f.runTransaction(this.db,async tx=>{
         const saved=await tx.get(this.saveRef());
-        const outcome=action(saved.exists()?saved.data():this.readLocal(),op);
-        this.write(tx,outcome.garden);
+        const previous=savedGarden(saved);
+        const outcome=action(previous??this.readLocal(),op);
+        this.write(tx,outcome.garden,previous);
         tx.set(this.exchangeRef(op.id),{
           from:this.uid,to,fromName:this.name,seed:outcome.payload,want:want||null,
           status:'open',payment:null,updated:op.at
@@ -372,7 +385,8 @@ export class GardenStore {
         const [transfer,saved]=await Promise.all([tx.get(ref),tx.get(this.saveRef())]);
         const exchange=transfer.data();
         if (!exchange) throw Error('That delivery is unavailable.');
-        let g=saved.exists()?saved.data():this.readLocal();
+        const previous=savedGarden(saved), current=previous??this.readLocal();
+        let g=current;
         let status, payment=exchange.payment, message;
         if (move==='accept' && exchange.to===this.uid && exchange.status==='open') {
           if (exchange.want) {
@@ -393,7 +407,7 @@ export class GardenStore {
           status='closed';
           message='Seed added to your tin.';
         } else throw Error('This delivery has already been handled.');
-        this.write(tx,g);
+        if(g!==current)this.write(tx,g,previous);
         tx.update(ref,{status,payment,updated:op.at});
         return {garden:g,message};
       });
