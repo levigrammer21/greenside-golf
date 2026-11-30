@@ -1,6 +1,6 @@
-import {specimens} from './garden-landscape.mjs?v=4.3.2';
-import {CROPS,MUTATIONS} from './garden-catalog.mjs?v=4.3.2';
-import {FISH,LIVESTOCK,homestead,adult} from './garden-homestead.mjs?v=4.3.2';
+import {specimens} from './garden-landscape.mjs?v=4.4.0';
+import {CROPS,MUTATIONS} from './garden-catalog.mjs?v=4.4.0';
+import {FISH,LIVESTOCK,homestead,adult} from './garden-homestead.mjs?v=4.4.0';
 
 const WEEK=604_800_000;
 export const FAIR_BEGINS=Date.UTC(2026,10,28);
@@ -157,7 +157,7 @@ export function applyEndgame(g,op){
     h.fish=h.fish.filter(f=>!donated.has(f.id));
   }else{
     const crop=g.produce.find(p=>p.id===op.item);
-    if(!crop||!mutations(crop).length||op.amount!==1)throw Error('Choose a mutated crop from your basket.');
+    if(!crop||crop.locked||!mutations(crop).length||op.amount!==1)throw Error('Choose an unlocked mutated crop from your basket.');
     if(crop.count>1){crop.count--;crop.value-=crop.unit;}
     else g.produce=g.produce.filter(p=>p!==crop);
   }
@@ -177,5 +177,5 @@ export function millAvailable(g,key){
   if(key==='coins')return g.coins;
   if(key==='fish')return homestead(g).fish.length;
   if(key==='fleece')return [0,1,2].reduce((n,grade)=>n+(homestead(g).stock['sheep:'+grade]??0),0);
-  return g.produce.filter(p=>mutations(p).length).reduce((n,p)=>n+p.count,0);
+  return g.produce.filter(p=>!p.locked&&mutations(p).length).reduce((n,p)=>n+p.count,0);
 }

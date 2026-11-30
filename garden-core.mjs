@@ -1,15 +1,16 @@
-import {INCUBATOR_PRICES,incubatorCount,incubatorNests,firstFreeIncubator,setIncubatorNest} from './garden-incubators.mjs?v=4.3.2';
-import {HOLIDAY_DECOR,noteWinterAction,winterAction} from './garden-holiday.mjs?v=4.3.2';
-import {STALKS,tradeStalks} from './garden-stalks.mjs?v=4.3.2';
-import {PLOTS,BED_SITES,EXHIBITS,PATH_SPOTS,PATH_STYLES,DECOR_SPOTS,bedSite,setBedSite,siteOccupant,specimens,placementConflict,pieceAt,stashKey,removePiece} from './garden-landscape.mjs?v=4.3.2';
+import {INCUBATOR_PRICES,incubatorCount,incubatorNests,firstFreeIncubator,setIncubatorNest} from './garden-incubators.mjs?v=4.4.0';
+import {HOLIDAY_DECOR,noteWinterAction,winterAction} from './garden-holiday.mjs?v=4.4.0';
+import {STALKS,tradeStalks} from './garden-stalks.mjs?v=4.4.0';
+import {stockItems,stockSelection,requireUnlocked,addHarvest,manageStock} from './garden-inventory.mjs?v=4.4.0';
+import {PLOTS,BED_SITES,EXHIBITS,PATH_SPOTS,PATH_STYLES,DECOR_SPOTS,bedSite,setBedSite,siteOccupant,specimens,placementConflict,pieceAt,stashKey,removePiece} from './garden-landscape.mjs?v=4.4.0';
 export {PLOTS,DECOR_SPOTS};
-import {applyEndgame,trophyScene} from './garden-endgame.mjs?v=4.3.2';
-import {applyCrew,compareSeeds,handActive} from './garden-crew.mjs?v=4.3.2';
-import {HOMESTEAD_ACTIONS,applyHomestead,farmScene,lineScene} from './garden-homestead.mjs?v=4.3.2';
-import {CROPS,FERTILIZERS,MUTATIONS,WEATHER,WEATHER_ODDS,EGGS,PETS,EXPANSIONS,MILESTONES, BREEDING_LESSONS, BREEDING_CONTRACTS, CLUB_TRACKS, CLUB_PRIZE, SHINY_CHANCE} from './garden-catalog.mjs?v=4.3.2';
+import {applyEndgame,trophyScene} from './garden-endgame.mjs?v=4.4.0';
+import {applyCrew,compareSeeds,handActive} from './garden-crew.mjs?v=4.4.0';
+import {HOMESTEAD_ACTIONS,applyHomestead,farmScene,lineScene} from './garden-homestead.mjs?v=4.4.0';
+import {CROPS,FERTILIZERS,MUTATIONS,WEATHER,WEATHER_ODDS,EGGS,PETS,EXPANSIONS,MILESTONES, BREEDING_LESSONS, BREEDING_CONTRACTS, CLUB_TRACKS, CLUB_PRIZE, SHINY_CHANCE} from './garden-catalog.mjs?v=4.4.0';
 export {CROPS,FERTILIZERS,MUTATIONS,WEATHER,EGGS,PETS,EXPANSIONS,MILESTONES, BREEDING_LESSONS, BREEDING_CONTRACTS, CLUB_TRACKS, CLUB_PRIZE, SHINY_CHANCE};
 export const SEASON='long-haul-2026';
-export const GARDEN_VERSION='4.3.3';
+export const GARDEN_VERSION='4.4.0';
 export const YARD_LIMIT=6;
 export const PET_CAPACITY=64;
 export const MARKET_LIMIT=12;
@@ -228,7 +229,7 @@ export const ordinarySeed=seed=>!CROPS[seed.crop].rare&&seed.generation===1&&!un
 export function spareSeedIds(seeds) {
   const kept=new Map(), spares=new Set();
   for(const seed of seeds){
-    if(!ordinarySeed(seed))continue;
+    if(seed.locked||!ordinarySeed(seed))continue;
     const best=kept.get(seed.crop);
     if(!best){
       kept.set(seed.crop,seed);
@@ -386,14 +387,19 @@ export function seedInheritance(a,b,garden) {
   return {mutations,chance:mutations.length?Math.min(.92,.54+perk(garden,'breed')):0};
 }
 export function listingAsset(g,kind,id) {
-  if(kind==='seed')return get(g.seeds,id,'That seed');
+  if(kind==='seed'){
+    const seed=get(g.seeds,id,'That seed');
+    requireUnlocked([seed]);
+    return seed;
+  }
   if(kind==='pet')return get(g.pets,id,'That pet');
   throw Error('Choose a seed or pet.');
 }
 function putAsset(g,kind,item) {
   const seed=kind==='seed', list=seed?g.seeds:g.pets;
   if(list.length>=(seed?115:PET_CAPACITY))throw Error(seed?'Your Seed Tin is full.':'Your pet storage is full.');
-  if(!(seed?CROPS[item?.crop]:PETS[item?.species])||list.some(x=>x.id===item.id))throw Error('This item is unavailable.');
+  if(!(seed?CROPS[item?.crop]:PETS[item?.species])||list.some(x=>x.id===item.id)||
+    (seed&&stockItems(g,'seed',true).some(x=>x.id===item.id)))throw Error('This item is unavailable.');
   list.push(item);
 }
 function takeProduce(g,item) {
@@ -429,7 +435,9 @@ export function action(garden, op) {
   const roll = random(id);
   let message='', payload=null;
   const weatherChanges=type!=='crewPulse'&&(op.online||type==='weatherPulse')?pulse(g,at):[];
-  if(HOMESTEAD_ACTIONS.has(type)){
+  if(type==='moveStock'||type==='lockStock'){
+    message=manageStock(g,op);
+  } else if(HOMESTEAD_ACTIONS.has(type)){
     ({message,payload}=applyHomestead(g,op,roll,op.cast?random(op.cast.id):roll));
   } else if(['fairSubmit','fairClaim','fairDisplay','millDonate'].includes(type)){
     ({message,payload=null}=applyEndgame(g,op));
@@ -516,12 +524,7 @@ export function action(garden, op) {
     }else{
       const item=specimens(g)[op.site];
       if(!item)throw Error('This showcase bed is empty.');
-      const stack=g.produce.find(p=>p.id===item.id);
-      if(stack){stack.count++;stack.value+=item.unit;}
-      else{
-        if(g.produce.length>=145)throw Error('Make room in your basket first.');
-        g.produce.unshift(item);
-      }
+      addHarvest(g.produce,item,145,'Make room in your basket first.');
       delete showcase[op.site];
       message='Specimen returned to your basket.';
     }
@@ -530,6 +533,7 @@ export function action(garden, op) {
     const ids=new Set(op.seeds);
     if(ids.size!==op.seeds.length)throw Error('Each seed can be sold once.');
     const seeds=[...ids].map(id=>get(g.seeds,id,'That seed'));
+    requireUnlocked(seeds);
     const value=seeds.reduce((sum,seed)=>sum+seedBuyback(seed),0);
     g.seeds=g.seeds.filter(seed=>!ids.has(seed.id));
     earn(g,value);
@@ -547,6 +551,7 @@ export function action(garden, op) {
     } else if (type==='plant') {
       if (plant) throw Error('This bed already has a plant.');
       const seed=get(g.seeds,op.seed,'That seed');
+      requireUnlocked([seed]);
       remove(g.seeds,seed.id);
       g.slots[i]={id,seed,started:at,ready:at+plantTime(seed,false,g.compost[i]),watered:false,n:0,exotics:true,seenWeather:-1,weatherHits:[]};
       message='Planted '+CROPS[seed.crop].name+'.';
@@ -587,24 +592,30 @@ export function action(garden, op) {
     if (!results.length) throw Error('Your basket is full.');
     payload=results;
     message='Harvested '+results.length+' '+(results.length===1?'bed.':'beds.');
-  } else if (type==='sell'||type==='sellAll') {
-    const items=type==='sellAll' ? g.produce.filter(p=>!p.mutation&&!CROPS[p.crop].rare&&!standoutCrop(p)) : [get(g.produce,op.crop,'That harvest')];
+  } else if (type==='sell'||type==='sellAll'||type==='sellCrops') {
+    const stored=type==='sellCrops'&&op.stored===true;
+    const source=stockItems(g,'crop',stored);
+    const items=type==='sellAll'?source.filter(p=>!p.locked&&!p.mutation&&!CROPS[p.crop].rare&&!standoutCrop(p)):
+      type==='sellCrops'?stockSelection(source,op.items):[get(source,op.crop,'That harvest')];
     if (!items.length) throw Error('There’s no ordinary produce to sell.');
+    requireUnlocked(items);
     const value=items.reduce((sum,p)=>sum+p.value,0);
     const ids=new Set(items.map(p=>p.id));
-    g.produce=g.produce.filter(p=>!ids.has(p.id));
+    const remaining=source.filter(p=>!ids.has(p.id));
+    if(stored)g.inventoryStorage.produce=remaining;
+    else g.produce=remaining;
     earn(g,value);
     message='Sold produce for '+saleLabel(value)+' coins.';
   } else if (type==='discardSeed') {
-    get(g.seeds,op.seed,'That seed');
+    requireUnlocked([get(g.seeds,op.seed,'That seed')]);
     remove(g.seeds,op.seed);
     message='Seed removed from your tin.';
   } else if (type==='display'||type==='undisplay') {
     const from=type==='display'?g.produce:g.display;
     const to=type==='display'?g.display:g.produce;
-    if (to.length>=(type==='display'?16:145)) throw Error('There’s no room to move this harvest.');
-    get(from,op.crop,'That harvest');
-    to.unshift(remove(from,op.crop));
+    const item=get(from,op.crop,'That harvest');
+    addHarvest(to,item,type==='display'?16:145,'There’s no room to move this harvest.');
+    remove(from,op.crop);
     message=type==='display'?'Added to your display.':'Moved back to your basket.';
   } else if (type==='saveSeed'||type==='cross') {
     const fruits=type==='cross'?2:1;
@@ -616,6 +627,7 @@ export function action(garden, op) {
     const count=Math.min(available,minimum+bonuses);
     const a=get(g.produce,op.a,'Your first harvest');
     const b=type==='cross'?get(g.produce,op.b,'Your second harvest'):null;
+    requireUnlocked([a,b]);
     if (b&&!compatible(a,b)) throw Error('Choose two plants from the same crop family and different original seeds.');
     if (b&&level(g)<2) throw Error('Crossbreeding unlocks at Garden Level 2.');
     if(b)coins(g,crossCost(a,b));
@@ -649,6 +661,7 @@ export function action(garden, op) {
     if(lesson&&!breedingLesson(g,entry.id))throw Error('Finish the steps on the card first.');
     if(!lesson){
       const item=get(g.produce,op.crop,'That harvest');
+      requireUnlocked([item]);
       if(!breedingMatch(item,entry.id))throw Error('This crop does not match the order.');
       takeProduce(g,item);
     }
@@ -657,6 +670,7 @@ export function action(garden, op) {
     message='Reward collected for '+entry.name+'!';
   } else if(type==='clubDonate'){
     const item=get(g.produce,op.crop,'That harvest');
+    requireUnlocked([item]);
     if(!clubMatch(item,op.track))throw Error('That crop does not match this contribution.');
     takeProduce(g,item);
     message='One crop contributed to the club order.';
@@ -666,7 +680,7 @@ export function action(garden, op) {
   } else if (type==='order') {
     const order=orders(g,at).find(o=>o.id===op.order);
     if (!order || order.done || order.lock) throw Error('That order is unavailable.');
-    const items=g.produce.filter(p=>p.crop===order.crop&&Boolean(p.mutation)===order.mutation).sort((a,b)=>a.value/a.count-b.value/b.count);
+    const items=g.produce.filter(p=>!p.locked&&p.crop===order.crop&&Boolean(p.mutation)===order.mutation).sort((a,b)=>a.value/a.count-b.value/b.count);
     if (items.reduce((n,p)=>n+p.count,0)<order.qty) throw Error('The farm stand needs '+order.qty+(order.mutation?' mutated ':' ordinary ')+CROPS[order.crop].name+'.');
     let needed=order.qty;
     for (const item of items) {
@@ -807,13 +821,14 @@ export function action(garden, op) {
     message=type==='marketReturn'?'Listing canceled and item returned.':'Collected '+saleLabel(marketPayout(op.price))+' coins from your sale.';
   } else if (type==='sendSeed') {
     const seed=get(g.seeds,op.seed,'That seed');
+    requireUnlocked([seed]);
     remove(g.seeds,seed.id);
     payload=seed;
     message=op.want?'Seed offered for trade.':'Seed gift sent.';
   } else if (type==='receiveSeed') {
     if (g.seeds.length>=115) throw Error('Your seed tin is full.');
     const seed=op.seed;
-    if (!CROPS[seed?.crop]||g.seeds.some(s=>s.id===seed.id)) throw Error('That seed can’t be added.');
+    if (!CROPS[seed?.crop]||g.seeds.some(s=>s.id===seed.id)||stockItems(g,'seed',true).some(s=>s.id===seed.id)) throw Error('That seed can’t be added.');
     g.seeds.push(seed);
     message=CROPS[seed.crop].name+' seed added to your tin.';
   } else throw Error('Unknown garden action.');

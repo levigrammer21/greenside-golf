@@ -1,5 +1,12 @@
 // Add new releases at the top. Keep prices and event dates as they were at release.
 export const GARDEN_PATCH_NOTES=[
+  {version:'4.4.0',date:'2026-11-29',title:'Storage, Seed Splicing & Back Buttons',notes:[
+    'Added Back buttons to garden menus. Back returns to the previous screen and restores expanded lists and form selections.',
+    'Seed splicing compares Size, Yield, Color, Vigor, generation, and mutations for both parents. Browse every compatible harvest before choosing, and see the new seeds’ full genetics after splicing.',
+    'Store up to 200 seeds and 240 harvest stacks outside your Seed Tin and Basket. Move items individually or use selection tools for batches.',
+    'Lock seeds and harvests in Storage or in your active inventory. Locks move with the item and protect it from sales, planting, splicing, and orders.',
+    'Manage harvests lets you bulk sell any unlocked harvest, including mutated or rare crops. Select everything unlocked, select just mutated harvests, or choose each stack yourself.'
+  ]},
   {version:'4.3.3',date:'2026-11-29',title:'Lighter Cloud Saves',notes:[
     'Private changes such as spending coins or collecting livestock goods only update your own save. Friends still see changes to the garden, pets, and displays they visit.',
     'Club orders, fair results, and the Creek Mill refresh once a minute while their screens are open. You can still refresh them manually.'

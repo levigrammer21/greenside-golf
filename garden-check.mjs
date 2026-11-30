@@ -11,6 +11,7 @@ import {FISH,LIVESTOCK,animalPrice,animalTitle,animalWorth,animalGenetics,applyH
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {GardenStore} from './garden-store.mjs';
+import {STORAGE_LIMIT,stockItems} from './garden-inventory.mjs';
 import {
   action, compatible, cycle, random, MUTATIONS, FERTILIZERS, seedBuyback, ordinarySeed, spareSeedIds, uniqueSeedReason, CROPS, EGGS, PETS, EXPANSIONS, fairEnd, fairWeek, gardenSnapshot, level, market,
   newGarden, petOf, phenotype, plotCount, weather, seedGroups, previewSeed, seedInheritance, yardIds, YARD_LIMIT, pendingWeather, orders, ordersEnd, marketPayout, seedBonusChance, breedingLesson, awayReport, clubMatch, isShiny
@@ -567,6 +568,54 @@ test('Shared Stalk Market quotes fluctuate and track fees, saved shares, and rea
   assert.equal(gardenSnapshot(p.garden,'trader','Trader').stalks,undefined);
 });
 
+
+test('Storage preserves genes and locks, and locked seeds stay out of planting, sale, or trade',()=>{
+  const p=play('seed-storage');
+  const seed=structuredClone(p.garden.seeds[0]);
+  p.do('lockStock',{kind:'seed',item:seed.id,stored:false,locked:true});
+  for(const [type,props] of [['plant',{plot:0,seed:seed.id}],['sellSeeds',{seeds:[seed.id]}],
+    ['sendSeed',{seed:seed.id}],['marketList',{kind:'seed',item:seed.id,price:15}]]){
+    assert.throws(()=>p.do(type,props),/Unlock the item first/);
+  }
+  p.do('moveStock',{kind:'seed',stored:false,items:[seed.id]});
+  assert.equal(p.garden.seeds.length,2);
+  assert.deepEqual(stockItems(p.garden,'seed',true)[0],{...seed,locked:true});
+  assert.equal(gardenSnapshot(p.garden,'seed-storage','Garden').inventoryStorage,undefined);
+  assert.throws(()=>p.do('receiveSeed',{seed}),/can’t be added/);
+  assert.throws(()=>p.do('moveStock',{kind:'seed',stored:false,items:[seed.id]}),/already moved/);
+  p.do('moveStock',{kind:'seed',stored:true,items:[seed.id]});
+  p.do('lockStock',{kind:'seed',item:seed.id,stored:false,locked:false});
+  assert.deepEqual(p.garden.seeds.at(-1),seed);
+  const stock=p.garden.inventoryStorage.seeds;
+  for(let i=0;i<STORAGE_LIMIT.seed;i++)stock.push({...seed,id:'stored-'+i});
+  assert.throws(()=>p.do('moveStock',{kind:'seed',stored:false,items:[seed.id]}),/Make room in Storage/);
+  assert.equal(p.garden.seeds.length,3);
+});
+
+test('Bulk sales support mutated harvests and never spend locked or moved stacks',()=>{
+  const p=play('crop-storage');
+  p.do('plant',{plot:0,seed:p.garden.seeds[0].id});
+  const fresh=p.do('harvest',{plot:0},p.garden.slots[0].ready).result;
+  const mutation={...fresh,id:'glow',count:2,value:420,unit:210,mutation:'gold',mutations:['gold']};
+  p.garden.produce.push(mutation,{...fresh,id:'plain',mutation:null,mutations:[]});
+  p.do('lockStock',{kind:'crop',item:'glow',stored:false,locked:true});
+  const coins=p.garden.coins;
+  assert.throws(()=>p.do('sellCrops',{items:['glow','plain'],stored:false}),/Unlock the item first/);
+  assert.equal(p.garden.coins,coins);
+  assert.throws(()=>p.do('saveSeed',{a:'glow'}),/Unlock the item first/);
+  p.do('showCrop',{site:0,crop:'glow'});
+  p.do('moveStock',{kind:'crop',stored:false,items:['glow']});
+  p.do('unshowCrop',{site:0});
+  p.do('moveStock',{kind:'crop',stored:true,items:['glow']});
+  assert.deepEqual(p.garden.produce.find(x=>x.id==='glow'),{...mutation,locked:true});
+  p.do('moveStock',{kind:'crop',stored:false,items:['glow']});
+  p.do('lockStock',{kind:'crop',item:'glow',stored:true,locked:false});
+  assert.throws(()=>p.do('sellCrops',{items:['glow','plain'],stored:false}),/already moved/);
+  p.do('sellCrops',{items:['glow'],stored:true});
+  p.do('sellCrops',{items:['plain'],stored:false});
+  assert.equal(p.garden.coins,coins+420+fresh.value);
+  assert.deepEqual(p.garden.produce,[fresh]);
+});
 
 test('Spare common selection keeps the best plain seed per crop and preserves special seeds',()=>{
   const g=newGarden(start,'spares');
