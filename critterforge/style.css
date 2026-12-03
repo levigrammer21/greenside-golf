@@ -205,3 +205,72 @@ body.cf-mode #top .brand,body.cf-mode #top .brand small,body.cf-mode #top .label
 @media (prefers-reduced-motion:reduce){
   .cf-root *, .cf-root *::before,.cf-root *::after {animation:none!important;transition:none!important;scroll-behavior:auto!important;}
 }
+
+.cf-town-map {position:relative;background-position:50% 53%;}
+.cf-town-map .cf-hero-content {position:relative;pointer-events:none;z-index:2;}
+.cf-town-map .cf-hero-content button {pointer-events:auto;}
+.cf-town-pins {position:absolute;inset:0;pointer-events:none;}
+.cf-pin {position:absolute;left:var(--x);top:var(--y);transform:translate(-50%,-50%);
+  width:37px;height:37px;border-radius:9px;border:1px solid #f8be79;background:#25182fe8;color:#ffe0a7;
+  cursor:pointer;pointer-events:auto;box-shadow:0 3px 12px #140a26;z-index:3;font-size:1.1rem;}
+.cf-pin:hover,.cf-pin:focus-visible {background:#f4bb7d;color:#311e2f;}
+.cf-town-companion {position:absolute;width:51px;height:51px;left:66%;top:82%;transform:translate(-50%,-70%);
+  transition:left .28s ease,top .28s ease;z-index:1;}
+.cf-town-companion .cf-sprite {width:100%;height:100%;filter:drop-shadow(0 2px 3px #10081e);}
+.cf-ember {position:absolute;left:79%;top:57%;width:5px;height:5px;background:#ffe198;box-shadow:0 0 8px #f6a05c;
+  animation:cf-rising-ember 3.3s linear infinite;}
+.cf-ember.e2 {left:81%;animation-delay:-1.3s;}
+.cf-ember.e3 {left:77%;animation-delay:-2.1s;}
+@keyframes cf-rising-ember {from {translate:0 0;opacity:0;} 15% {opacity:.9;} to {translate:11px -72px;opacity:0;}}
+.cf-expedition-landscape {width:100%;height:clamp(125px,20vw,220px);background:linear-gradient(0deg,#20152b40,transparent 70%),var(--landscape,none) center/cover,#372940;
+  border-radius:9px;border:1px solid var(--cf-border);}
+.cf-adventure-map {display:block;position:relative;min-height:clamp(160px,21vw,260px);overflow:hidden;
+  background:linear-gradient(0deg,#1a1425bd,#21182db8),var(--landscape,none) center/cover,#241b36;
+  border-color:color-mix(in srgb,var(--landscape-tone,#f1ab7d) 35%,#54425e);}
+.cf-adventure-map canvas {position:absolute;inset:0;width:100%;height:100%;pointer-events:none;}
+.cf-map-node {position:absolute;top:var(--y);left:var(--x);transform:translate(-50%,-50%);display:grid;place-items:center;
+  height:clamp(26px,4.6vw,39px);width:clamp(26px,4.6vw,39px);border:1px solid #735e7e;background:#20172de8;
+  border-radius:50%;color:#d3b3d7;line-height:1;z-index:1;font-size:.88rem;}
+.cf-map-node.current {border:2px solid var(--cf-gold);background:#543e4b;color:#ffe3aa;box-shadow:0 0 18px #ffc8685e;}
+.cf-map-node.current .cf-sprite {width:48px;height:48px;max-width:none;position:absolute;bottom:-4px;}
+.cf-map-node.visited {border-color:#c49968;background:#4b343e;color:#ffe4a7;}
+.cf-map-node.available {border-color:#f1cdb9;background:#533e61;color:#fff0de;}
+.cf-map-node.available:hover {background:var(--cf-gold);color:#2d1e37;}
+.cf-battlefield {background:linear-gradient(0deg,#1a1227de 1%,#24182f79 45%,#24182f66),var(--landscape,none) center/cover,#302742;
+  min-height:clamp(235px,34vw,440px);align-content:center;gap:clamp(10px,2.4vw,25px);}
+.cf-team {max-width:1040px;margin:0 auto;width:100%;}
+.cf-team.enemy {direction:ltr;}
+.cf-team.enemy .cf-unit {grid-column:calc(6 - var(--seat, 3));}
+.cf-unit {grid-column:var(--seat, 1);background:#21162cba;border-color:#b99ab070;padding:6px;}
+.cf-team.enemy .cf-unit {grid-row:1;}
+.cf-team.enemy .cf-unit .cf-sprite {scale:-1 1;}
+.cf-team.enemy .cf-unit .cf-sprite.alpha {scale:-1.12 1.12;}
+.cf-unit.cf-boss {background:#3a203fcf;border-color:#ffb170;}
+.cf-boss .cf-sprite {filter:drop-shadow(0 4px 5px #d56afd);}
+.cf-unit.cf-casting .cf-sprite {animation:cf-strike .32s cubic-bezier(.2,.66,.45,.95) both;}
+.cf-team.enemy .cf-casting .cf-sprite {animation:cf-enemy-strike .32s ease both;}
+.cf-boss-hint {padding:8px 12px;color:#f6cfab;background:#52344e;border-top:1px solid #9c6871;display:flex;gap:8px;flex-wrap:wrap;font-size:.8rem;}
+.cf-boss-hint span {color:#ead1da;}
+@keyframes cf-strike {30% {translate:12px -9px;filter:brightness(1.45);} 70% {translate:4px 2px;}}
+@keyframes cf-enemy-strike {30% {translate:-11px 9px;filter:brightness(1.45);} 70% {translate:-4px -2px;}}
+@media (max-width:590px) {
+  .cf-town-map {background-position:68% center;}
+  .cf-town-map .cf-hero-content {padding:17px;max-width:75%;}
+  .cf-town-map .cf-hero-content p {display:none;}
+  .cf-town-map h1 {font-size:clamp(2.05rem,8.8vw,3.1rem);}
+  .cf-town-map .cf-hero-content {align-self:start;}
+  .cf-pin {width:26px;height:26px;font-size:.88rem;}
+  .cf-map-node.current .cf-sprite {width:35px;height:35px;}
+  .cf-unit {padding:3px;}
+}
+.cf-boss-preview {display:flex;gap:11px;align-items:center;}
+.cf-boss-preview img {width:72px;height:62px;object-fit:contain;filter:drop-shadow(0 4px 3px #151020);}
+.cf-unit .cf-boss-sprite {width:100%;height:clamp(55px,13vw,125px);max-width:145px;}
+.cf-boss-sprite {image-rendering:auto;}
+@media (max-width:590px) {
+  .cf-nav {overflow:visible;}
+  .cf-nav>div {display:grid;grid-template-columns:repeat(6,minmax(0,1fr));padding:0;}
+  .cf-nav button {font-size:.68rem;min-height:47px;padding:4px 1px;line-height:1.1;}
+  .cf-nav button span {display:block;margin:0 0 3px;line-height:1;}
+  .cf-pin {width:32px;height:32px;}
+}

@@ -1,29 +1,51 @@
-# Critterforge
+# Critterforge 1.0.0
 
-Critterforge is Game 4 in The Rec Club. This branch is a development build. It adds a game tile to the existing clubhouse and a direct route at `#critterforge`. The live club continues to use its current branch.
+Critterforge is Game 4 in The Rec Club. It opens from the club's game picker or the `#critterforge` route.
 
-## Play the development build
+## Play
 
-Serve the repository root with a static HTTP server and open `/#critterforge`. Choose **Practice on this device** to play with a local IndexedDB save. The game uses the club's existing sign-in when played with an account. Pick a starter, enter Briarstep Ruins, and tame your first recruit after battle.
+Choose Cinderkit, Rillfin, or Flintlet and follow the old trail into Briarstep Ruins. Your first victory unlocks a guaranteed taming attempt. After recruiting a party, adjust its two front and three rear positions in the Sanctuary. Choose a skill and target in battle, or turn on auto combat. Dungeon rooms, rewards, and midway battles survive a reload.
 
-## Source layout
+Explore twelve dungeons on five difficulties. Use the Blacksmith to equip or improve loot and the Essence Altar to train past level milestones. Two mature unfused creatures can be combined at the Fusion Shrine. Each pairing is fixed and hidden until discovered. Fusion returns the parents' gear and produces a permanently Fused creature. The Creature Reserve produces rewards for up to twelve hours away.
 
-- `content.mjs` defines elements, creatures, moves, dungeons, item sets and fusion outcomes.
-- `creatures.mjs`, `combat.mjs` and `game.mjs` contain the deterministic simulation and progression rules.
-- `art.mjs` draws the sprites from pixel grids. `audio.mjs` provides synthesized music and feedback.
-- `save.mjs` stores device saves, synchronizes checkpoints and reads club snapshots.
-- `ui.mjs` and `style.css` implement the hosted game interface.
+Sign in with your Rec Club account to use cloud saves, the Arena, and other members' companion and leaderboard snapshots. Practice mode stores a separate device save. The Arena can use an independent offensive formation and a saved defense. Companion borrowing uses accepted Rec Club friendships. The owner can be offline.
 
-Run the simulation and existing club regression suites from the repository root.
+## Content and source
+
+- `content.mjs` and `hybrids.mjs` list 30 original creatures, 435 named hybrids, 465 pairing outcomes, and twelve dungeon bosses.
+- `art.mjs` draws the creature sprites from authored pixel shapes and distinct parent anatomy. The scenery and twelve boss portraits are shipped WebP assets.
+- `creatures.mjs`, `combat.mjs`, and `game.mjs` implement the local game simulation.
+- `world.mjs`, `ui.mjs`, `style.css`, and `audio.mjs` cover the town, encounters, menus, and sound.
+- `save.mjs` keeps local saves in IndexedDB and syncs changed Firestore documents in versioned transactions. Creature actions play locally. Cloud writes occur at checkpoints.
+- `verify.mjs` and `test/cloud.mjs` cover content, combat, progression, save integrity, and account permissions.
+
+## Verify
+
+From the repository root, run the four game suites.
 
 ```sh
 node --test critterforge/verify.mjs verify.mjs garden-check.mjs rtl/tests/functional.test.mjs
 ```
 
-## Firebase and deployment
+To run the two-account cloud test, install the test dependencies and use the Firebase CLI with a local demo project. The test creates accounts exclusively inside the emulator.
 
-The draft uses the existing `micrommo-77c6e` project and the existing Firestore connection. It adds `cfSaves`, `cfPlayers`, `cfCredits`, and `cfDefenses` under `greenside/platform`. Private save chunks are scoped to their owner. The public-to-club profile carries only a player name, progress summary and opted-in creature builds. Live deployments need the updated Firestore rules alongside the GitHub Pages source. Verify the rules and the signed-in flows with two test accounts before publishing.
+```sh
+npm install --prefix critterforge/test
+npx firebase-tools emulators:exec --project demo-critterforge --only auth,firestore "node --test critterforge/test/cloud.mjs"
+```
 
-## Release status
+The cloud test verifies cross-device save loading and conflict recovery, offline companion use, duplicate-credit protection, asynchronous Arena results, leaderboard updates, and isolation of player records. The simulation checks all registered combat moves and fusion outcomes, level 100, and all sixty dungeon and difficulty combinations with a prepared team.
 
-The draft includes turn-based expeditions and resume, 30 base creatures, all 465 fusion recipes, 12 dungeon definitions, all five difficulty definitions, equipment and upgrades, the reserve, collection records, and the Arena and companion data flows. Hybrid sprites and movesets use shared parent design components. Individual hybrid art direction, endgame balancing, signed-in multiplayer verification, and device usability checks are still needed for the 1.0.0 release.
+Serve the repository through HTTP for browser QA. On mobile, open the club and choose **Practice on this device**. Confirm the new game tile, dungeon path controls, creature details, and reload recovery.
+
+## Publish to the existing Rec Club
+
+The frontend uses the club's current GitHub Pages workflow. Use the existing Firebase project `micrommo-77c6e`. The game requires permission to create its own documents under `greenside/platform`.
+
+1. In the Firebase console, open **Firestore Database → Rules** for `micrommo-77c6e`.
+2. Copy the four contiguous Critterforge matches in the repository's [firestore.rules](../firestore.rules), starting at `match /cfSaves/{uid}` and ending at `match /cfDefenses/{uid}/results/{matchId}`. Place them within the already deployed `match /greenside/platform` block. This preserves the live Football worker UID and the rules for existing games.
+3. Publish the rules and verify that they appear in the Firebase console.
+4. Merge the release pull request into `main`. Wait for the existing GitHub Pages deployment to finish.
+5. From the live club, sign in using a Rec Club account, open **Critterforge**, and confirm **Connected to Rec Club cloud saves** in Settings.
+
+The games are client-simulated for a small group of trusted members. Ranked results and progression are account-scoped. The game does not attempt to provide authoritative anti-cheat or real-time multiplayer.

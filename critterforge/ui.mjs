@@ -1,10 +1,11 @@
-import {BASE_SPECIES,DIFFICULTIES,DUNGEONS,EFFECTS,ELEMENTS,FACILITIES,ITEM_SETS,RARITIES,SLOTS,SPECIES,STARTERS,STATS,TITLE,VARIANTS,VERSION,describe,pairKey,passiveInfo} from './content.mjs';
+import {BASE_SPECIES,DIFFICULTIES,DUNGEONS,EFFECTS,ELEMENTS,FACILITIES,ITEM_SETS,RARITIES,SECONDARY,SLOTS,SPECIES,STARTERS,STATS,TITLE,VARIANTS,VERSION,describe,pairKey,passiveInfo} from './content.mjs';
 import {attributes,breakthroughCost,extractionValue,gearValues,inheritedOdds,potential,scrapValue,UNIQUE,upgradeCost,xpNeeded} from './creatures.mjs';
 import {available,bossHint,initiative,targets,unitsOn} from './combat.mjs';
-import {QUESTS,ROOM_TYPES,TAME_COST,TAME_ODDS,aggregate,command,dungeon,dungeonLevel,dungeonOpen,protection,registered,reservePreview} from './game.mjs';
+import {COSMETICS,QUESTS,ROOM_TYPES,TAME_COST,TAME_ODDS,aggregate,canClaimCredit,command,dungeon,dungeonLevel,dungeonOpen,protection,registered,reservePreview} from './game.mjs';
 import {ForgeSave} from './save.mjs';
 import {sprite} from './art.mjs';
 import {ForgeAudio} from './audio.mjs';
+import {bossFor,drawRoute,hallScene,routeMap,townPositions} from './world.mjs';
 import {esc as e} from '../ui.mjs?v=1.2.0';
 
 const css=new URL('./style.css',import.meta.url).href;
@@ -59,6 +60,7 @@ function creatureCard(c,action,caption=''){
 }
 const creatureOption=c=>SPECIES[c.species].name+' · Lv. '+c.level+(c.variants.length?' · '+c.variants.join(' '):'');
 const equipmentList=s=>Object.values(s.gear);
+const gearIcons={Weapon:'⚔',Armor:'▰',Accessory:'◈',Relic:'◇',Charm:'✥',Artifact:'✷'};
 function slotRows(s,list,prefix){
   const all=Object.values(s.creatures);
   return list.map((id,seat)=>field(seat<2?'Front '+(seat+1):'Rear '+(seat-1),prefix+':'+seat,single(all.map(c=>option(c.id,creatureOption(c),id)).join(''),'Empty'))).join('');
@@ -70,9 +72,10 @@ export async function mountCritterforge(host,{store,active}){
   const skin=document.createElement('link');skin.rel='stylesheet';skin.href=css;document.head.append(skin);
   const surface=document.createElement('div');surface.className='cf-root';host.replaceChildren(surface);
   let page='town',notice='',busy=false,dead=false,timer=null,kind=0,choose='',selectedMove=0,lastActor='';
+  let activeSince=performance.now();
   let target='',filter={},fuseA='',fuseB='',filterPage=0,gearPage=0,boardKey='rating',borrow='',social=[],socialError='',socialLoaded=false;
-  let inspect='',gearId='',tab='Creatures',book='Base',selectedD=DUNGEONS[0].id;
-  let pending=null,lastFx=null,searchTimer, cloudStatus='connecting', defenses=[];
+  let inspect='',gearId='',tab='Creatures',book='Base',selectedD=DUNGEONS[0].id,socialAt=0;
+  let pending=null,lastFx=null,lastCast=null,mapObserver=null,searchTimer, cloudStatus='connecting', defenses=[];
   const audio=new ForgeAudio(key=>save.state?.settings[key]??0);
   const save=new ForgeSave(store,status=>{cloudStatus=status;if(save.state&&active())render();});
   const setNotice=text=>{notice=text;};
@@ -95,11 +98,22 @@ export async function mountCritterforge(host,{store,active}){
       '<p>'+ (starter?'Choose the creature that will take the old trail with you.':'Plan an expedition, tend your creatures, or see what the forge can make.')+'</p>'+
       (!starter?btn(state().run?'Resume expedition':'Visit Adventure Hall','page',state().run?'expedition':'hall',{hot:true}):'')+'</div></section>';
   }
+  function townMap(s){
+    const c=s.creatures[s.party.find(Boolean)];
+    return '<section class="cf-hero cf-town-map" style="--town:url('+town+')"><div class="cf-hero-content">'+
+      '<h1>Hearthcross</h1><p>The trail begins at Adventure Hall.</p>'+
+      btn(s.run?'Resume expedition':'Visit Adventure Hall','page',s.run?'expedition':'hall',{hot:true})+'</div>'+
+      '<div class="cf-town-pins" aria-label="Hearthcross town map">'+
+      townSpots.map(([key])=>'<button class="cf-pin" type="button" title="'+e(pages[key][0])+'" aria-label="'+e(pages[key][0])+
+        '" data-cf="pin" data-id="'+key+'" style="--x:'+townPositions[key][0]+'%;--y:'+townPositions[key][1]+'%">'+pages[key][2]+'</button>').join('')+
+      (c?'<span class="cf-town-companion">'+art(c)+'</span>':'')+
+      '<i class="cf-ember e1" aria-hidden="true"></i><i class="cf-ember e2" aria-hidden="true"></i><i class="cf-ember e3" aria-hidden="true"></i></div></section>';
+  }
   function townView(s){
     if(!Object.keys(s.creatures).length)return hero(true)+
       '<section class="cf-start"><div class="cf-section-head"><h2>Choose a companion</h2></div><div class="cf-grid cf-starters">'+STARTERS.map(id=>
       creatureCard({id,species:id,level:1,variants:[]},'starter',SPECIES[id].story)).join('')+'</div></section>';
-    return hero(false)+(s.arena?'<div class="cf-callout">'+btn('Resume Arena match','page','battle',{hot:true})+'</div>':'')+
+    return townMap(s)+(s.arena?'<div class="cf-callout">'+btn('Resume Arena match','page','battle',{hot:true})+'</div>':'')+
       '<section class="cf-start"><div class="cf-section-head"><h2>Around town</h2></div><div class="cf-town-grid">'+townSpots.map(([key,npc,dialog])=>
       '<button class="cf-town-door" type="button" data-cf="page" data-id="'+key+'"><span class="cf-door-mark" aria-hidden="true">'+pages[key][2]+'</span><span><strong>'+pages[key][0]+'</strong><small>'+e(npc)+' · '+e(dialog)+'</small></span></button>').join('')+'</div></section>';
   }
@@ -110,8 +124,10 @@ export async function mountCritterforge(host,{store,active}){
       '<div class="cf-split"><section class="cf-route-list" aria-label="Campaign">'+DUNGEONS.map(x=>'<button class="cf-dungeon '+(x.id===d.id?'on':'')+
         '" data-cf="dungeon" data-id="'+x.id+'" style="--tone:'+ELEMENTS[x.element].color+'"><span>'+e(x.region)+'</span><strong>'+e(x.name)+'</strong><small>'+
         (dungeonOpen(s,x,0)?'Lv. '+x.level:'Locked')+'</small></button>').join('')+'</section>'+
-      '<section class="cf-panel cf-expedition-card" style="--tone:'+ELEMENTS[d.element].color+'">'+badge(d.element)+'<h2>'+e(d.name)+'</h2><p>'+e(d.story)+'</p>'+
-      '<p><strong>'+e(d.boss)+'</strong><br><small>'+e(bossHint(d.mechanic).description)+'</small></p>'+
+      '<section class="cf-panel cf-expedition-card" style="--tone:'+ELEMENTS[d.element].color+';'+hallScene(d.id)+'">'+
+      '<div class="cf-expedition-landscape" aria-hidden="true"></div>'+badge(d.element)+'<h2>'+e(d.name)+'</h2><p>'+e(d.story)+'</p>'+
+      '<div class="cf-boss-preview"><img src="'+bossFor(d.id)+'" alt="" loading="lazy"><div><strong>'+e(d.boss)+'</strong><br><small>'+
+      e(bossHint(d.mechanic).description)+'</small></div></div>'+
       field('Difficulty','difficulty',DIFFICULTIES.map((tier,i)=>option(i,tier+(dungeonOpen(s,d,i)?'':' · Locked'),kind)).join(''))+
       '<div class="cf-chipline">'+chips(['Recommended Lv. '+dungeonLevel(d,kind),s.cleared[d.id+':'+kind]?s.cleared[d.id+':'+kind]+' clears':'First clear'])+'</div>'+
       (social.some(x=>x.friend&&x.companion)?field('Borrow a friend companion','borrow',single(social.filter(x=>x.friend&&x.companion).map(x=>option(x.owner,x.name+' · '+creatureOption(x.companion.creature),borrow)).join(''),'No companion')):'')+
@@ -132,6 +148,7 @@ export async function mountCritterforge(host,{store,active}){
       '<div class="cf-abilities">'+spec.moves.map(m=>'<div><strong>'+e(m.name)+'</strong><small>'+e(describe(m))+'</small><small>Lv. '+m.unlock+' · '+m.cost+' energy'+(m.cooldown?' · '+m.cooldown+' turns to recharge':'')+'</small></div>').join('')+
       '<div><strong>'+e(passive[0])+'</strong><small>'+e(passive[1])+' · Lv. 20</small></div>'+
       (c.mutation?'<div><strong>'+e(passiveInfo(c.mutation)[0])+'</strong><small>'+e(passiveInfo(c.mutation)[1])+'</small></div>':'')+'</div>'+
+      (s.lifetime[c.id]?'<details><summary>Lifetime record</summary><p>'+e(cost(s.lifetime[c.id]))+'</p></details>':'')+
       '<h3>Equipment</h3><div class="cf-formation">'+SLOTS.map(slot=>field(slot,'gear:'+slot,single(equipmentList(s).filter(i=>i.slot===slot&&i.level<=c.level&&(!i.element||spec.elements.includes(i.element)))
         .map(i=>option(i.id,i.name+(i.upgrade?' +'+i.upgrade:''),c.gear[slot])).join(''),'Empty'))).join('')+'</div></section>';
   }
@@ -205,10 +222,10 @@ export async function mountCritterforge(host,{store,active}){
     }).sort((a,b)=>b.rarity-a.rarity||b.level-a.level||a.name.localeCompare(b.name));
     const selected=Array.isArray(filter.salvage)?filter.salvage.filter(id=>s.gear[id]):[];
     const filters='<div class="cf-filters">'+textField('Search equipment','item',filter.item??'')+filterMenu('Slot','slot',SLOTS)+filterMenu('Rarity','grade',RARITIES)+
-      '<details><summary>More filters</summary><div class="cf-filters">'+filterMenu('Set','set',Object.keys(ITEM_SETS))+filterMenu('Attribute','attribute',[...STATS.map(words),'Critical chance','Lifesteal','Healing','Energy'])+
+      '<details><summary>More filters</summary><div class="cf-filters">'+filterMenu('Set','set',Object.keys(ITEM_SETS))+filterMenu('Attribute','attribute',[...STATS,...SECONDARY].map(words))+
         filterMenu('Minimum level','require',[10,30,50,75])+filterMenu('Minimum upgrade','upgrade',[1,5,10,15])+filterMenu('Status','itemState',['Locked','Equipped'])+'</div></details></div>';
     const cards=all.slice(gearPage*12,gearPage*12+12).map(item=>'<div class="cf-item"><button data-cf="item" data-id="'+e(item.id)+'" type="button" class="cf-item-select" data-grade="'+item.rarity+'">'+
-      '<small>'+RARITIES[item.rarity]+' '+e(item.slot)+'</small><b>'+e(item.name)+(item.upgrade?' +'+item.upgrade:'')+'</b><small>Lv. '+item.level+(item.set?' · '+e(item.set):'')+'</small></button>'+
+      '<small><span aria-hidden="true">'+gearIcons[item.slot]+'</span> '+RARITIES[item.rarity]+' '+e(item.slot)+'</small><b>'+e(item.name)+(item.upgrade?' +'+item.upgrade:'')+'</b><small>Lv. '+item.level+(item.set?' · '+e(item.set):'')+'</small></button>'+
       '<label class="cf-compact-label"><input type="checkbox" data-cf-check="salvage" value="'+e(item.id)+'" '+(selected.includes(item.id)?'checked ':'')+
         (item.locked||gearOwner(s,item.id)?'disabled':'')+'> Salvage</label></div>').join('');
     let detail='';
@@ -245,7 +262,7 @@ export async function mountCritterforge(host,{store,active}){
     const numbers=[['Base',discovered.filter(x=>!x.heritage).length,30],['Hybrids',discovered.filter(x=>x.heritage).length,435],['Fusion journal',Object.keys(s.fusions).length,465],
       ['Shiny',discovered.filter(x=>s.records[x.id].variants.includes('Shiny')).length,465],['Alpha',discovered.filter(x=>s.records[x.id].variants.includes('Alpha')).length,465],
       ['Anomaly',discovered.filter(x=>s.records[x.id].variants.includes('Anomaly')).length,465]];
-    const list=book==='Fusion journal'?Object.entries(s.fusions).map(([key,row])=>({name:SPECIES[row.species].name,text:key.split('~').map(id=>SPECIES[id].name).join(' + '),extra:row.count+' fusions · '+row.variants.join(', ')})):
+    const list=book==='Stats'?[]:book==='Fusion journal'?Object.entries(s.fusions).map(([key,row])=>({name:SPECIES[row.species].name,text:key.split('~').map(id=>SPECIES[id].name).join(' + '),extra:row.count+' fusions · '+row.variants.join(', ')})):
       (book==='Base'?BASE_SPECIES:discovered.filter(x=>book==='Hybrids'?x.heritage:s.records[x.id].variants.includes(book))).map(spec=>{
         const r=s.records[spec.id];const current=owned.filter(c=>c.species===spec.id);
         return {name:r?spec.name:'Undiscovered '+spec.elements[0]+' creature',text:r?spec.story:'Explore dungeons to fill this entry.',
@@ -253,9 +270,18 @@ export async function mountCritterforge(host,{store,active}){
             ' · Best natural '+pc(Math.max(...r.best))+(r.places.length?' · '+r.places.join(', '):'')+(r.variants.length?' · '+r.variants.join(', '):''):'',
           known:r?spec:null};
       });
+    const labels={seconds:'Minutes played',attempts:'Dungeon runs',arenaMatches:'Arena matches',battles:'Battles',battlesWon:'Battles won',
+      battlesLost:'Battles lost',clears:'Dungeon clears',bosses:'Boss victories',tames:'Successful tames',failed:'Failed tames',
+      fusions:'Fusions',extracts:'Extractions',upgrades:'Gear upgrades',breakthroughs:'Breakthroughs',flawless:'Flawless clears',
+      ranked:'Ranked wins',friendRuns:'Runs with friends',damage:'Damage dealt',received:'Damage received',healing:'Healing',
+      criticals:'Critical hits',encounters:'Creatures encountered',items:'Equipment found',salvaged:'Equipment salvaged',
+      goldEarned:'Gold earned',goldSpent:'Gold spent',essenceEarned:'Essence earned',essenceSpent:'Essence spent',
+      reserveXP:'Reserve XP',reserveEssence:'Reserve essence',reserveScrap:'Reserve scrap'};
     return heading('The Library',discovered.length+' / 465 species cataloged · '+pc(discovered.length/465)+' collected')+
-      '<div class="cf-tabs">'+numbers.map(([key,n,max])=>btn(key+' '+n+'/'+max,'book',key,{small:true,hot:book===key})).join('')+'</div>'+
-      (list.length?'<div class="cf-list">'+list.slice(filterPage*12,filterPage*12+12).map(row=>
+      '<div class="cf-tabs">'+numbers.map(([key,n,max])=>btn(key+' '+n+'/'+max,'book',key,{small:true,hot:book===key})).join('')+
+      btn('Statistics','book','Stats',{small:true,hot:book==='Stats'})+'</div>'+
+      (book==='Stats'?'<div class="cf-metrics">'+Object.entries(labels).map(([key,label])=>
+        '<span><small>'+e(label)+'</small><b>'+fmt(key==='seconds'?s.stats.seconds/60:s.stats[key])+'</b></span>').join('')+'</div>':list.length?'<div class="cf-list">'+list.slice(filterPage*12,filterPage*12+12).map(row=>
         '<details class="cf-line cf-record"><summary>'+e(row.name)+'</summary><p>'+e(row.text)+'</p><small>'+e(row.extra)+'</small>'+
         (row.known?'<p>'+row.known.moves.map(x=>e(x.name)).join(' · ')+'</p>':'')+'</details>').join('')+'</div>':empty('Nothing recorded in this section yet.'))+
         pager(list.length,12,filterPage,'creature-page');
@@ -271,19 +297,23 @@ export async function mountCritterforge(host,{store,active}){
   function club(s){
     const labels={rating:'Arena rating',clears:'Dungeon clears',difficulty:'Difficulty cleared',species:'Species discovered',fusions:'Fusion discoveries',
       variants:'Variants collected',level:'Highest level',achievements:'Achievements',bosses:'Boss milestones'};
-    const ranked=[...social,{name:store.user.name,owner:save.uid,stats:aggregate(s)}].sort((a,b)=>b.stats[boardKey]-a.stats[boardKey]);
+    const ranked=[...social,{name:store.user.name,owner:save.uid,stats:aggregate(s),crest:s.wardrobe.equipped}].sort((a,b)=>b.stats[boardKey]-a.stats[boardKey]);
     return heading('Club Hall','Borrow a companion from an accepted Rec Club friend and compare accomplishments.')+
       '<div class="cf-split">'+panel('Your shared companion',field('Designate a creature','companion',single(Object.values(s.creatures).map(c=>option(c.id,creatureOption(c),s.companion)).join(''),'No companion'))+
         (s.companion&&s.creatures[s.companion]?'<div class="cf-grid cf-single">'+creatureCard(s.creatures[s.companion],'inspect')+'</div>':'')+
         '<h3>Friends’ companions</h3>'+socialHint()+social.filter(x=>x.friend&&x.companion).map(x=>'<div class="cf-line"><span><strong>'+e(x.name)+'</strong><small>'+e(creatureOption(x.companion.creature))+'</small></span>'+
           btn('Borrow on an expedition','borrow',x.owner)+'</div>').join(''))+
         panel('Club leaderboards',field('Rank by','board',Object.entries(labels).map(([k,v])=>option(k,v,boardKey)).join(''))+
-        '<ol class="cf-ranking">'+ranked.map(r=>'<li><span>'+e(r.name)+'</span><b>'+e(r.owner===save.uid?boardStats(s)[boardKey]:boardKey==='difficulty'?(DIFFICULTIES[r.stats[boardKey]-1]??'Uncleared'):fmt(r.stats[boardKey]))+'</b></li>').join('')+'</ol>')+'</div>';
+        '<ol class="cf-ranking">'+ranked.map(r=>'<li><span>'+e((COSMETICS[r.crest]?.symbol??'✦')+' '+r.name)+'</span><b>'+e(r.owner===save.uid?boardStats(s)[boardKey]:boardKey==='difficulty'?(DIFFICULTIES[r.stats[boardKey]-1]??'Uncleared'):fmt(r.stats[boardKey]))+'</b></li>').join('')+'</ol>')+'</div>';
   }
   function arena(s){
     return heading('The Arena','Challenge a saved defense. The Arena caps levels at 50 and gear upgrades at +10.')+
       (s.arena?btn('Resume match','page','battle',{hot:true}):'')+
-      panel('Your defensive formation',formation(s,'defense')+'<p>Rating '+fmt(s.rating)+' · '+fmt(s.arenaTokens)+' Arena Tokens</p>')+
+      panel('Arena offense',formation(s,'offense')+
+        (!s.offense.some(Boolean)?'<p>Your expedition party fights until you set an Arena offense.</p>':'')+
+        '<p>Rating '+fmt(s.rating)+' · '+fmt(s.arenaTokens)+' Arena Tokens</p>')+
+      panel('Your defensive formation',formation(s,'defense')+'<p>Offense '+s.matches.filter(m=>m.won).length+' W / '+
+        s.matches.filter(m=>!m.won).length+' L · Defense '+defenses.filter(m=>m.victory).length+' W / '+defenses.filter(m=>!m.victory).length+' L</p>')+
       panel('Challengers',socialHint()+(socialLoaded&&!social.some(x=>x.defense.some(Boolean))?empty('No other club members have published a defense yet.'):'')+
         social.filter(x=>x.defense.some(Boolean)).map(x=>'<details class="cf-line cf-record"><summary>'+e(x.name)+' · '+fmt(x.stats.rating)+'</summary><div class="cf-grid">'+
           x.defense.filter(Boolean).map(({creature:c})=>'<div class="cf-line">'+art(c)+'<span>'+e(creatureOption(c))+'</span></div>').join('')+'</div><div class="cf-tabs">'+
@@ -296,7 +326,14 @@ export async function mountCritterforge(host,{store,active}){
       panel('Recovery salves','<p>Each salve restores 64% of each party member’s maximum HP.</p><div class="cf-stack">'+
         btn('Buy 1 · 28 gold','shop','potions',{hot:true,disabled:s.gold<28})+
         btn('Buy 2 · 3 Arena Tokens','shop','arena',{disabled:s.arenaTokens<3})+
-        btn('Buy 2 · 3 Friendship Tokens','shop','friend',{disabled:s.friendTokens<3})+'</div>');
+        btn('Buy 2 · 3 Friendship Tokens','shop','friend',{disabled:s.friendTokens<3})+'</div>')+
+      panel('Profile crests',Object.entries(COSMETICS).map(([key,item])=>{
+        const owned=s.wardrobe.owned.includes(key), on=s.wardrobe.equipped===key;
+        const currency={gold:'gold',arenaTokens:'Arena Tokens',friendTokens:'Friendship Tokens'}[item.currency];
+        return '<div class="cf-line"><span><strong>'+e(item.symbol+' '+key)+'</strong>'+
+          (owned?'':'<small>'+item.price+' '+currency+'</small>')+'</span>'+
+          btn(on?'Equipped':owned?'Equip':'Unlock and equip','cosmetic',key,{disabled:on||!owned&&s[item.currency]<item.price})+'</div>';
+      }).join(''));
   }
   function settings(s){
     const toggles=[['battle','Auto combat','Choose moves and targets automatically.'],['path','Auto exploration','Move to another room automatically.'],['repeat','Repeat completed runs','Start another run while the game is open.'],['autoGold','Pay for auto taming','Spend the displayed gold fee when automatic taming can afford it.']];
@@ -316,24 +353,31 @@ export async function mountCritterforge(host,{store,active}){
       offline:'Progress is saved on this device. Cloud sync resumes when you reconnect.',device:'Cloud saves are unavailable. Progress is stored on this device.',
       conflict:'Another device saved first. Your device progress is still available here.'}[cloudStatus];
   }
-  function battleView(b){
+  function battleView(b,d=null){
     const u=b.units.find(x=>x.id===b.actor), all=u&&u.side==='you', abilities=u?SPECIES[u.species].moves:[];
     if(u?.id!==lastActor){selectedMove=0;target='';lastActor=u?.id??'';}
     const m=abilities[selectedMove], legal=all&&m?targets(b,u,m):[];
     if(!legal.some(x=>x.id===target))target=legal[0]?.id??'';
     const targetable=all&&legal.length>1&&!['allies','enemies'].includes(m?.target);
     const team=side=>b.units.filter(x=>x.side===side).map(x=>{
-      const display=x.title??SPECIES[x.species].name, hit=lastFx?.id===x.id, css=x.id===b.actor?'acting':'';
+      const display=x.title??SPECIES[x.species].name, hit=lastFx?.id===x.id, casting=lastCast?.id===x.id;
+      const css=(x.id===b.actor?'acting ':'')+(casting?'cf-casting ':'')+(x.title?'cf-boss ':'');
       return '<button type="button" class="cf-unit '+css+(x.hp<=0?' fallen':'')+(x.id===target?' target':'')+(hit?' cf-hit':'')+'" data-cf="'+
-        (targetable&&legal.some(n=>n.id===x.id)?'target':'inspect-unit')+'" data-id="'+e(x.id)+'" style="--tone:'+ELEMENTS[SPECIES[x.species].elements[0]].color+'">'+
-        '<span class="cf-unit-name">'+e(display)+'</span><span class="cf-unit-lv">Lv. '+x.level+' · '+(x.seat<2?'Front':'Rear')+'</span>'+art(x,'combat')+
+        (targetable&&legal.some(n=>n.id===x.id)?'target':'inspect-unit')+'" data-id="'+e(x.id)+'" style="--seat:'+(x.seat+1)+';--tone:'+ELEMENTS[SPECIES[x.species].elements[0]].color+'">'+
+        '<span class="cf-unit-name">'+e(display)+'</span><span class="cf-unit-lv">Lv. '+x.level+' · '+(x.seat<2?'Front':'Rear')+'</span>'+
+        (x.boss&&d?'<img class="cf-sprite cf-boss-sprite" src="'+bossFor(d.id)+'" alt="">':art(x,'combat'))+
         (hit&&lastFx.amount!==null?'<span class="cf-float '+e(lastFx.kind)+'">'+(lastFx.kind==='damage'||lastFx.kind==='critical'?'−':'+')+fmt(lastFx.amount)+'</span>':'')+
         progress(x.hp,x.stats.health,'health')+progress(x.energy,100,'energy')+'<small>'+fmt(x.hp)+' HP'+(x.shield?' · '+fmt(x.shield)+' shield':'')+'</small>'+
         (Object.keys(x.status).length?'<span class="cf-unit-effects">'+e(Object.keys(x.status).join(' · '))+'</span>':'')+'</button>';
     }).join('');
-    return '<section class="cf-battle"><div class="cf-battle-top"><span>'+ (b.winner?(b.winner==='you'?'Victory':'Defeat'):(u?.side==='you'?'Your turn':'Enemy turn'))+
+    return '<section class="cf-battle" style="'+hallScene(d?.id??'')+'"><div class="cf-battle-top"><span>'+ (b.winner?(b.winner==='you'?'Victory':'Defeat'):(u?.side==='you'?'Your turn':'Enemy turn'))+
       '</span><div class="cf-chipline">'+initiative(b).slice(0,6).map(x=>'<span class="cf-chip">'+e(x.title??SPECIES[x.species].name)+'</span>').join('')+'</div></div>'+
-      '<div class="cf-battlefield"><div class="cf-team enemy" aria-label="Enemy formation">'+team('enemy')+'</div><div class="cf-team" aria-label="Your formation">'+team('you')+'</div></div>'+
+      '<div class="cf-battlefield"><div class="cf-team enemy" aria-label="Enemy formation">'+team('enemy')+'</div>'+
+      '<div class="cf-team" aria-label="Your formation">'+team('you')+'</div></div>'+
+      (b.units.some(x=>x.boss&&x.hp>0)?'<div class="cf-boss-hint">'+b.units.filter(x=>x.boss&&x.hp>0).map(x=>{
+        const warning=bossHint(x.boss), turns=(4-x.turns%3)%3+1;
+        return '<strong>'+e(warning.name)+'</strong><span>'+e(warning.description)+(turns===1?' Next boss action.':'')+'</span>';
+      }).join('')+'</div>':'')+
       '<div class="cf-battle-actions"><div class="cf-tabs">'+btn(state().settings.battle?'Auto on':'Auto off','toggle-auto')+
         btn(state().settings.speed+'× speed','speed')+'</div>'+
       (all?'<div class="cf-moves">'+abilities.map((a,i)=>'<button type="button" class="cf-move '+(selectedMove===i?'on':'')+'" data-cf="move" data-id="'+i+'" '+
@@ -346,11 +390,19 @@ export async function mountCritterforge(host,{store,active}){
     const r=s.run;
     if(!r)return hall(s);
     const d=dungeon(s),current=runRoom(s);
-    const map='<div class="cf-map" aria-label="Dungeon route">'+[...new Set(r.rooms.map(x=>x.depth))].map(depth=>
-      '<div class="cf-map-column">'+r.rooms.filter(x=>x.depth===depth).map(x=>'<span class="cf-map-dot '+(r.visited.includes(x.id)?'visited ':'')+
-        (x.id===r.room?'current ':'')+'" title="'+e(ROOM_TYPES[x.kind]??'Entrance')+'">'+(x.kind==='boss'?'♛':x.kind==='entry'?'⌂':x.kind==='shrine'?'✚':x.kind==='treasure'?'◆':'•')+'</span>').join('')+'</div>').join('')+'</div>';
+    const {points,symbols}=routeMap(r.rooms);
+    const map='<div class="cf-map cf-adventure-map" style="'+hallScene(d.id)+'" aria-label="Map of '+e(d.name)+'"><canvas aria-hidden="true"></canvas>'+
+      [...points.values()].map(({x,y,room:n})=>{
+        const isCurrent=n.id===r.room, visited=r.visited.includes(n.id);
+        const reachable=!r.tame&&!r.closed&&current.next.includes(n.id);
+        const title=ROOM_TYPES[n.kind]??'Entrance', pos='--x:'+x+'%;--y:'+y+'%';
+        return reachable?
+          '<button class="cf-map-node available" type="button" data-cf="room" data-id="'+e(n.id)+'" title="'+e(title)+'" aria-label="Enter '+e(title)+'" style="'+pos+'">'+symbols[n.kind]+'</button>':
+          '<span class="cf-map-node '+(isCurrent?'current ':visited?'visited ':'')+'" style="'+pos+'" title="'+e(title)+'" aria-label="'+e(isCurrent?'Current room, '+title:title)+'">'+
+            (isCurrent&&s.creatures[r.team.find(Boolean)]?art(s.creatures[r.team.find(Boolean)]):symbols[n.kind])+'</span>';
+      }).join('')+'</div>';
     const report=r.report?'<p class="cf-callout" role="status">'+e(r.report)+'</p>':'';
-    if(r.battle)return heading(d.name,DIFFICULTIES[r.tier]+' · '+ROOM_TYPES[current.kind])+battleView(r.battle);
+    if(r.battle)return heading(d.name,DIFFICULTIES[r.tier]+' · '+ROOM_TYPES[current.kind])+battleView(r.battle,d);
     let open;
     if(r.tame){
       const c=r.tame.c,spec=SPECIES[c.species],odds=TAME_ODDS[spec.rarity];
@@ -385,6 +437,12 @@ export async function mountCritterforge(host,{store,active}){
       view(s)+'</div><footer class="cf-footer"><span>'+TITLE+' '+VERSION+'</span><span>'+e(syncText())+'</span></footer>'+
       (pending?'<div class="cf-modal-bg"><section class="cf-modal" role="alertdialog" aria-modal="true" aria-labelledby="cf-modal-title"><h2 id="cf-modal-title">'+e(pending.title)+'</h2><p>'+e(pending.body)+'</p>'+
         '<div class="cf-tabs">'+btn('Cancel','cancel')+btn(pending.label??'Confirm','confirm','',{danger:pending.danger,hot:!pending.danger})+'</div></section></div>':'');
+    mapObserver?.disconnect();
+    const map=surface.querySelector('.cf-adventure-map');
+    if(map&&s.run){
+      const redraw=()=>drawRoute(map,s.run.rooms,s.run.room,s.run.visited);
+      redraw();mapObserver=new ResizeObserver(redraw);mapObserver.observe(map);
+    }
     if(filtersOpen){const details=surface.querySelector('.cf-filters details');if(details)details.open=true;}
     drive();
   }
@@ -399,9 +457,10 @@ export async function mountCritterforge(host,{store,active}){
         const next=state().run?.battle??state().arena?.battle;
         const log=next?.log??state().run?.lastLog;
         lastFx=log?.slice(-5).reverse().find(x=>x.amount!==null);
+        lastCast=log?.slice(-8).reverse().find(x=>x.kind==='cast')??null;
         if(old&&!state().run?.battle&&state().run)sound='loot';
         else sound=lastFx?.kind==='heal'?'heal':'attack';
-      }else lastFx=null;
+      }else{lastFx=null;lastCast=null;}
       audio.play(sound);setNotice('');return true;
     }catch(err){setNotice(err.message);return false;}
     finally{busy=false;if(draw&&alive())render();}
@@ -430,14 +489,14 @@ export async function mountCritterforge(host,{store,active}){
     }
   }
   async function loadSocial(){
-    if(socialLoaded||cloudStatus!=='cloud')return;
+    if(cloudStatus!=='cloud'||Date.now()-socialAt<15000)return;
+    socialAt=Date.now();
     socialLoaded=true;
     try{
       const [players,incoming]=await Promise.all([save.social(),save.incoming()]);
       social=players;defenses=incoming.defenses;socialError='';
-      const s=state(), day=Math.floor(save.clock()/86400000);
-      if(incoming.credits.some(id=>s.creditDay!==day||!s.creditsSeen.includes(id))&&
-        (s.creditDay!==day||s.creditsSeen.length<5))await save.apply(command('creditClaim',{receipts:incoming.credits}));
+      if(incoming.credits.some(row=>canClaimCredit(state(),row,save.clock())))
+        await save.apply(command('creditClaim',{receipts:incoming.credits}));
     }
     catch(err){socialError=err.message;socialLoaded=false;}
     if(alive())render();
@@ -459,6 +518,16 @@ export async function mountCritterforge(host,{store,active}){
     audio.unlock();
     const {cf,id}=button.dataset,s=state();
     switch(cf){
+      case 'pin':{
+        const companion=surface.querySelector('.cf-town-companion');
+        if(companion&&!matchMedia('(prefers-reduced-motion: reduce)').matches){
+          const [x,y]=townPositions[id];
+          companion.style.left=x+'%';companion.style.top=y+'%';
+          await new Promise(resolve=>setTimeout(resolve,280));
+        }
+        if(alive())navigate(id);
+        return;
+      }
       case 'page':filter={};filterPage=0;gearPage=0;navigate(id);return;
       case 'tab':tab=id;break;
       case 'book':book=id;filterPage=0;break;
@@ -466,6 +535,7 @@ export async function mountCritterforge(host,{store,active}){
       case 'gear-page':gearPage=Number(id);break;
       case 'dungeon':selectedD=id;break;
       case 'starter':if(await apply('starter',{id},'tame',false))navigate('hall');else render();return;
+      case 'cosmetic':await apply('cosmetic',{id},'loot');return;
       case 'begin':{
         const x=social.find(x=>x.owner===borrow);
         await start(id,kind,x?{...x.companion,owner:x.owner,name:x.name}:null);return;
@@ -535,7 +605,7 @@ export async function mountCritterforge(host,{store,active}){
         else render();return;
       }
       case 'arena-exit':if(await apply('arenaExit',{},'click',false))navigate('arena');else render();return;
-      case 'connect':await save.reconnect().catch(err=>setNotice(err.message));socialLoaded=false;render();return;
+      case 'connect':await save.reconnect().catch(err=>setNotice(err.message));socialAt=0;socialLoaded=false;render();return;
       case 'restore':confirmation('Restore the cloud save?','Your unsynchronized device progress will be replaced by the cloud version.','Restore',async()=>{
         try{await save.restore();setNotice('Cloud progress restored.');}catch(err){setNotice(err.message);}render();
       });return;
@@ -556,7 +626,7 @@ export async function mountCritterforge(host,{store,active}){
     else {
       const [type,arg,seat]=k.split(':');
       if(type==='filter'){filter[arg]=v;filterPage=0;gearPage=0;}
-      else if(type==='party'||type==='defense'){await apply(type,{seat:Number(arg),id:v});return;}
+      else if(type==='party'||type==='offense'||type==='defense'){await apply(type,{seat:Number(arg),id:v});return;}
       else if(type==='gear'){if(v)await apply('equip',{id:v,creature:inspect});else await apply('unequip',{id:inspect,value:arg});return;}
       else if(type==='reserve'){await apply('reserveAssign',{id:arg,seat:Number(seat),value:v});return;}
       else if(type==='companion'){await apply('companion',{id:v});return;}
@@ -580,14 +650,21 @@ export async function mountCritterforge(host,{store,active}){
       if(fresh){fresh.focus({preventScroll:true});fresh.setSelectionRange(pos,pos);}
     },210);
   }
+  function trackTime(){
+    if(activeSince===null)return Promise.resolve();
+    const seconds=Math.min(900,Math.floor((performance.now()-activeSince)/1000));
+    activeSince=document.hidden?null:performance.now();
+    return seconds>0?save.apply(command('clock',{value:seconds})).catch(()=>{}):Promise.resolve();
+  }
   function visibility(){
-    if(document.hidden){clearTimeout(timer);save.flush().catch(()=>{});}
-    else{save.reconnect().catch(()=>{});drive();}
+    if(document.hidden){clearTimeout(timer);trackTime().then(()=>save.flush()).catch(()=>{});}
+    else{activeSince=performance.now();save.reconnect().catch(()=>{});drive();}
   }
   const connected=()=>save.reconnect().catch(()=>{});
   const escape=event=>{if(event.key==='Escape'&&pending){pending=null;render();}};
   await save.start();
-  if(!alive()){skin.remove();return ()=>{};}
+  const playTimer=setInterval(()=>{if(alive()&&!document.hidden)trackTime();},60000);
+  if(!alive()){clearInterval(playTimer);skin.remove();return ()=>{};}
   if(state().run)page='expedition';else if(state().arena)page='battle';
   surface.addEventListener('click',click);
   surface.addEventListener('change',inputChange);
@@ -597,9 +674,9 @@ export async function mountCritterforge(host,{store,active}){
   window.addEventListener('online',connected);
   render();
   return ()=>{
-    dead=true;clearTimeout(timer);clearTimeout(searchTimer);audio.stop();skin.remove();
+    dead=true;mapObserver?.disconnect();clearInterval(playTimer);clearTimeout(timer);clearTimeout(searchTimer);audio.stop();skin.remove();
     document.removeEventListener('visibilitychange',visibility);
     window.removeEventListener('online',connected);
-    save.flush().catch(()=>{});
+    trackTime().then(()=>save.flush()).catch(()=>{});
   };
 }

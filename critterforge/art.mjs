@@ -55,6 +55,53 @@ const traits={
   obelisk:[[-8,3,-8,-6,-4,-9,0,-6,0,3],[2,3,1,-10,6,-14,10,-10,9,3]],
   bolt:[[-7,-8,2,-8,-1,-3,7,-3,0,7,1,0,-7,0]]
 };
+// Transplanted features have their own anatomy rather than copying a whole
+// second creature. The attach point controls the pose on the primary body.
+const grafts = {
+  fox:['tail',[[2,2,-7,5,-15,-4,-16,-13,-9,-9,-5,-2,4,-4]]],
+  tortoise:['back',[[-12,1,-9,-7,-4,-12,6,-12,12,-7,15,2,6,7,-8,6]]],
+  moth:['wing',[[0,1,-9,-10,-17,-12,-15,-2,-12,7,-7,4],[2,2,8,-9,15,-13,16,-5,12,5,7,7]]],
+  drake:['back',[[-11,3,-10,-7,-6,-4,-2,-12,4,-7,9,-10,10,1,7,4]]],
+  wisp:['crown',[[-7,2,-11,-3,-8,-7,-5,-5,-2,-13,2,-8,3,-4,9,-7,10,-2,5,4]]],
+  otter:['tail',[[2,1,-4,4,-11,8,-15,8,-13,4,-7,0,-1,-2]]],
+  ray:['wing',[[0,2,-12,-7,-18,-8,-15,4,-8,8],[1,2,11,-8,18,-9,16,3,9,9]]],
+  heron:['crown',[[-5,1,-2,-5,3,-5,17,0,4,2,1,4]]],
+  snail:['back',[[-10,3,-11,-4,-7,-10,1,-12,9,-9,11,-3,8,5,-7,6]]],
+  eel:['tail',[[4,2,-2,6,-9,8,-16,6,-17,-1,-13,-6,-10,-5,-13,-1,-12,3,-7,4,1,0]]],
+  boar:['crown',[[-6,-3,-6,4,-2,5,0,1,3,7,6,3,7,-3,10,2,8,8,2,10,-4,8,-8,4]]],
+  hare:['crown',[[-6,4,-12,-12,-8,-13,-4,-10,-1,4],[3,4,3,-12,7,-16,10,-11,7,4]]],
+  mushroom:['back',[[-13,2,-11,-4,-6,-11,2,-14,11,-8,15,1,8,4,-4,5]]],
+  mantis:['wing',[[0,2,-10,7,-16,5,-17,-2,-13,-5,-13,0,-10,3,-5,0],[3,2,12,7,17,4,18,-3,14,-6,14,-1,11,3,7,1]]],
+  stag:['crown',[[-4,5,-12,-7,-11,-14,-8,-15,-8,-9,-4,-6,-5,-14,-2,-12,-1,-5,3,3],[2,5,6,-3,7,-11,10,-13,11,-11,10,-7,14,-10,15,-7,10,-3,7,5]]],
+  armadillo:['back',[[-12,4,-12,-3,-7,-9,0,-11,7,-10,12,-5,12,4,7,6,-7,5]]],
+  crab:['wing',[[0,2,-12,5,-17,3,-17,-5,-13,-9,-11,-6,-13,-3,-9,-6,-7,-3,-10,3], [4,2,13,5,17,1,17,-6,14,-9,11,-5,13,-3,9,-5,8,-1,10,3]]],
+  owl:['wing',[[0,2,-9,-2,-15,-9,-16,-2,-13,8,-9,10,-7,5],[3,2,11,-2,16,-8,18,-1,15,8,11,10,9,5]]],
+  golem:['back',[[-13,2,-14,-7,-8,-11,-3,-9,1,3],[3,3,3,-6,10,-10,15,-7,13,2]]],
+  lizard:['tail',[[6,1,-2,7,-9,7,-16,4,-17,-1,-12,2,-8,1,-4,-5,1,-2]]],
+  cat:['tail',[[4,2,-1,5,-8,4,-13,-1,-14,-7,-11,-10,-8,-10,-10,-5,-9,-1,-5,1,3,-2]]],
+  dragonfly:['wing',[[0,0,-16,-13,-18,-9,-13,-4,-6,-1],[2,0,15,-13,18,-9,14,-5,7,0],[1,4,-17,4,-18,8,-9,9,0,5],[4,4,17,3,18,7,13,10,6,6]]],
+  ram:['crown',[[-3,2,-9,0,-12,-6,-10,-12,-4,-14,1,-9,0,-4,-4,-4,-4,-8,-6,-10,-8,-8,-7,-4,-3,-3],[5,1,11,-3,14,-8,12,-12,7,-13,6,-9,9,-8,10,-10,11,-8,8,-4]]],
+  jelly:['back',[[-12,0,-9,-6,-2,-10,7,-9,13,-4,14,0,8,4,-7,4],[-8,3,-6,3,-7,9,-6,13,-10,13,-10,7],[3,3,7,3,7,10,5,14,3,14,4,8]]],
+  falcon:['wing',[[0,2,-11,-5,-18,-11,-14,-2,-19,-3,-14,3,-16,5,-8,7],[3,3,11,-4,18,-12,16,-3,19,-3,15,2,18,4,11,7]]],
+  pangolin:['back',[[-12,3,-12,-3,-9,-5,-9,-8,-5,-9,-3,-12,2,-10,5,-9,10,-8,10,-5,14,-2,11,4,1,6,-8,6]]],
+  effigy:['wing',[[-2,-2,-7,-4,-15,-3,-17,4,-13,8,-12,2,-5,3],[4,-2,11,-3,16,0,17,5,14,8,12,2,8,3]]],
+  skeleton:['back',[[-8,-2,-8,-5,8,-5,10,0,8,3,6,-2],[-9,2,-9,5,9,5,11,7,8,9,4,7,-9,7],[-1,-11,3,-11,3,9,-1,9]]],
+  hound:['crown',[[-7,3,-10,-9,-7,-12,-4,-7,-1,2],[3,2,7,-6,10,-8,11,-5,8,4]]],
+  lantern:['crown',[[-7,3,-8,-7,-5,-11,5,-11,9,-6,7,3],[0,-10,0,-15,5,-15,5,-12,2,-12,2,-9]]]
+};
+function appendage(ctx, partner, body, palette, spec){
+  const [site,shapes]=grafts[partner.body], [bx,by,bw,bh]=body.body, [hx,hy,hw,hh]=body.head;
+  const sites={
+    tail:[bx+2,by+bh*.56],back:[bx+bw*.47,by+1],
+    crown:[hx+hw*.47,hy+2],wing:[bx+bw*.53,by+1+bh*.17]
+  };
+  const [x,y]=sites[site], scale=.67+((spec.index+partner.index*3)%5)*.047;
+  for(const points of shapes){
+    poly(ctx,points,'#1b1426',x,y+1,scale*1.1);
+    poly(ctx,points,palette.dark,x,y,scale);
+    poly(ctx,points,palette.color,x,y-1,scale*.81);
+  }
+}
 function poly(ctx,xy,color,offsetX=0,offsetY=0,scale=1){
   ctx.beginPath();
   for(let i=0;i<xy.length;i+=2){
@@ -79,17 +126,15 @@ function draw(spec,variant){
   oval(ctx,4,33,32,5,'#0d0a25a8');
   if(variant.includes('Anomaly')){oval(ctx,4,7,32,28,'#ba87f24a');oval(ctx,8,8,25,25,'#7751d84a');}
   const [bx,by,bw,bh]=body.body,[hx,hy,hw,hh]=body.head;
-  if(partner){
-    const px=bx+Math.round(bw*.45)+Math.floor(randomPixels()*5)-2;
-    const py=by+Math.floor(randomPixels()*6)-3;
-    for(const points of traits[partner.trait]){poly(ctx,points,dark,px,py,1.18);poly(ctx,points,alt.dark,px,py+1,1.02);}
-  }
+  const frontGraft=partner&&grafts[partner.body][0]==='crown';
+  if(partner&&!frontGraft)appendage(ctx,partner,body,alt,spec);
   for(const [x,y,w,h] of body.feet){oval(ctx,x-1,y,w+2,h+1,dark);oval(ctx,x,y,w,h,palette.dark);}
   for(const points of body.extra){poly(ctx,points,dark,0,1);poly(ctx,points,palette.dark);}
   oval(ctx,bx-1,by-1,bw+2,bh+2,dark);oval(ctx,bx,by,bw,bh,palette.dark);
   oval(ctx,bx+1,by,bw-2,bh-3,palette.color);
   oval(ctx,hx-1,hy-1,hw+2,hh+2,dark);oval(ctx,hx,hy,hw,hh,palette.dark);
   oval(ctx,hx,hy,hw,hh-2,palette.color);
+  if(frontGraft)appendage(ctx,partner,body,alt,spec);
   if(spec.body==='mushroom')for(const points of body.extra)poly(ctx,points,palette.dark);
   const traitX=partner?Math.round(bx+bw*.35):Math.round(bx+bw*.37), traitY=by+(partner?4:2);
   if(partner||!['drape','pincer','sickle'].includes(spec.trait)){
@@ -102,6 +147,13 @@ function draw(spec,variant){
   const eyeX=centered?Math.round(hx+hw*.35):Math.round(hx+hw*.66), eyeY=spec.body==='mushroom'?21:hy+Math.floor(hh*.42);
   const face=x=>{ctx.fillStyle=dark;ctx.fillRect(x,eyeY,3,3);ctx.fillStyle=eyes;ctx.fillRect(x+1,eyeY,1,2);};
   face(eyeX);if(centered&&spec.body!=='golem')face(hx+Math.floor(hw*.67));
+  if(partner?.body==='skeleton'){
+    ctx.fillStyle=alt.light;
+    for(let i=0;i<4;i++)ctx.fillRect(Math.round(bx+bw*.25)+i*2,by+4+(i%2),1,Math.max(2,Math.floor(bh*.42)));
+  }
+  if(partner?.body==='lantern'){
+    oval(ctx,hx+Math.floor(hw*.2),hy+Math.floor(hh*.35),Math.max(4,Math.floor(hw*.65)),4,'#e0b8ff');
+  }
   if(variant.includes('Shiny')){
     ctx.fillStyle='#fff4bb';
     for(const [x,y] of [[6,9],[32,13],[34,29]]){ctx.fillRect(x-1,y,3,1);ctx.fillRect(x,y-1,1,3);}

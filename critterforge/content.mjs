@@ -1,5 +1,5 @@
-export const TITLE = 'Critterforge';
-export const VERSION = '0.1.0-dev';
+import {hybridNames} from './hybrids.mjs';
+export {TITLE,VERSION} from './version.mjs';
 export const ELEMENTS = {
   Fire: {color:'#f57750', dark:'#923649', light:'#ffcc82', beats:'Nature'},
   Water: {color:'#60c9f3', dark:'#3760a6', light:'#c2f6ff', beats:'Fire'},
@@ -146,12 +146,7 @@ function base(row,index) {
 export const BASE_SPECIES = BASE.map(base);
 export const STARTERS = ['cinderkit','rillfin','flintlet'];
 export const pairKey = (a,b) => [a,b].sort().join('~');
-const COMBINATIONS = {
-  'cinderkit~ribrook':'Marrowfox','brinegar~pyrepillar':'Geyserwyrm','arborant~saffermoth':'Lanternhart',
-  'flintlet~rillfin':'Pebblepaddle','gloamstalker~thunderib':'Nightstampede','geodeye~nullantern':'The Hollow Lens',
-  'joltvane~mosskin':'Briarvolt','icewhorl~saffermoth':'Frostwick','kilnback~velvetide':'Inletkiln',
-  'shalesnap~sicklewing':'Quarry Reaper','basalisk~voltmidge':'Fulgurglass','morelume~wickerwight':'Mourning Morel'
-};
+const COMBINATIONS = hybridNames(BASE_SPECIES);
 const authored = {
   'cinderkit~ribrook': {
     story:'A fox skeleton carrying a coal beneath its ribs. Once its bite opens a wound it can follow the warmth through solid stone.',
@@ -209,22 +204,29 @@ const actions = {
   Fire:'brands its prey with embers',Water:'soaks unwary creatures',Nature:'seeds creeping poison',
   Earth:'cracks even well-armored hides',Lightning:'leaves a current running through its foe',Dark:'places a lingering curse'
 };
-const first = new Map();
 export const SPECIES = Object.fromEntries(BASE_SPECIES.map(x=>[x.id,x]));
 export const PAIRINGS = {};
 for (const a of BASE_SPECIES) for (const b of BASE_SPECIES.slice(a.index)) {
   const key=pairKey(a.id,b.id);
   if(a===b){PAIRINGS[key]=a.id;continue;}
   const same=a.elements[0]===b.elements[0];
-  const [head,partner]=a.index%2===b.index%2?[b,a]:[a,b];
+  const dominant={
+    'cinderkit~ribrook':'cinderkit','brinegar~pyrepillar':'brinegar','arborant~saffermoth':'arborant',
+    'flintlet~rillfin':'rillfin','gloamstalker~thunderib':'thunderib','geodeye~nullantern':'geodeye',
+    'joltvane~mosskin':'joltvane','icewhorl~saffermoth':'saffermoth','kilnback~velvetide':'kilnback',
+    'shalesnap~sicklewing':'shalesnap','basalisk~voltmidge':'basalisk','morelume~wickerwight':'morelume'
+  }[key];
+  const [head,partner]=dominant?(dominant===a.id?[a,b]:[b,a]):
+    (a.index%2===b.index%2?[b,a]:[a,b]);
   const x=head.elements[0], y=partner.elements[0];
-  const name=COMBINATIONS[key]??head.stem+partner.tail;
+  const name=COMBINATIONS[key];
   const shared = head.role===partner.role;
   const role=shared?head.role:(head.index+partner.index)%2===0?partner.role:head.role;
   const special1={...head.moves[1]};
   const special2={...partner.moves[2]};
+  const synergy=partner.moves.find(move=>move.effect)?.effect?.status??bond[y];
   let signature=head.moves[3].kind==='attack'
-    ? {...head.moves[3],name:head.stem+' '+partner.stem+' Hunt',bonus:bond[y],paired:dot(bond[x],1,2,.55),energy:7}
+    ? {...head.moves[3],name:head.stem+' '+partner.stem+' Hunt',bonus:synergy,paired:dot(bond[x],1,2,.55),energy:7}
     : {...head.moves[3],name:head.stem+' '+partner.stem+' Ward',buff:dot(partner.moves[1].buff?.status??'Regeneration',1,2),energy:12};
   const tailored=authored[key];
   if(tailored){
@@ -232,12 +234,10 @@ for (const a of BASE_SPECIES) for (const b of BASE_SPECIES.slice(a.index)) {
     signature=move(name,{...ARC[pattern],...effects},element,3);
   }
   const id='hybrid-'+key.replace('~','-');
-  const uniqueName=first.has(name)?head.stem+' '+partner.name:name;
-  first.set(uniqueName,id);
-  SPECIES[id]={id,name:uniqueName,elements:same?[x]:[x,y],role,rarity:Math.min(5,Math.round((a.rarity+b.rarity)/2)),
+  SPECIES[id]={id,name,elements:same?[x]:[x,y],role,rarity:Math.min(5,Math.round((a.rarity+b.rarity)/2)),
     index:a.index*30+b.index,body:head.body,trait:partner.trait,heritage:[head.id,partner.id],stats:head.stats.map((v,i)=>Math.round((v*2+partner.stats[i])/3)),
     moves:[{...head.moves[0],name:head.stem+' Strike'},special1,special2,signature],passive:head.passive,
-    story:tailored?.story??'A '+head.name+' frame bears the '+partner.trait+' of '+partner.name+'. It '+actions[y]+', setting up '+head.stem+' attacks.'};
+    story:tailored?.story??'The '+head.name+' posture and '+partner.name+' '+partner.trait+' let it hunt in both habitats. It '+actions[y]+' before following through with '+head.moves[0].name+'.'};
   PAIRINGS[key]=id;
 }
 export const passiveInfo = id => PASSIVES[id]??MUTATIONS[id];

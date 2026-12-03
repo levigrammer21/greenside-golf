@@ -32,19 +32,29 @@ function shield(u,amount){
   u.shield=Math.min(Math.floor(u.stats.health*.6),u.shield+Math.max(0,Math.round(amount*(1+u.stats.shielding/100))));
   if(u.shield)u.status.Shielded={turns:3,power:u.shield,from:u.id};
 }
-function hurt(u,amount,battle,{pure=false}={}){
+function totals(battle,id){
+  if(!id)return null;
+  battle.totals??={};
+  return battle.totals[id]??={damage:0,received:0,healing:0,criticals:0};
+}
+function hurt(u,amount,battle,{pure=false,source=null}={}){
   const taken=Math.max(0,Math.round(amount));
   const blocked=pure?0:Math.min(u.shield,taken);
   u.shield-=blocked;
   if(!u.shield)delete u.status.Shielded;
   const before=u.hp;u.hp=Math.max(0,u.hp-(taken-blocked));
   if(!u.hp&&unique(u,'laststand')&&!u.lastUsed){u.lastUsed=true;u.hp=1;event(battle,label(u)+' held on with 1 HP.',u);}
-  return before-u.hp;
+  const actual=before-u.hp;
+  totals(battle,u.id).received+=actual;
+  const origin=totals(battle,source);
+  if(origin)origin.damage+=actual;
+  return actual;
 }
-function heal(u,amount){
+function heal(u,amount,battle,source=u.id){
   const n=Math.max(0,Math.round(amount*(exists(u,'Cursed')?.60:1)));
   const gain=Math.min(u.stats.health-u.hp,n);
   u.hp+=gain;
+  if(battle)totals(battle,source).healing+=gain;
   return {gain,over:n-gain};
 }
 export function unit(c,side,seat,gear={},options={}){
@@ -72,11 +82,11 @@ function advance(battle) {
     const dots={Burning:.045,Poisoned:.028,Bleeding:.039};
     for(const [key,pct] of Object.entries(dots)){
       if(!exists(u,key))continue;
-      const amount=hurt(u,u.stats.health*pct*u.status[key].power,battle,{pure:key==='Poisoned'});
+      const amount=hurt(u,u.stats.health*pct*u.status[key].power,battle,{pure:key==='Poisoned',source:u.status[key].from});
       event(battle,label(u)+' took '+amount+' '+key.toLowerCase()+' damage.',u,amount,'damage');
     }
     if(alive(u)&&exists(u,'Regeneration')){
-      const {gain}=heal(u,u.stats.health*.072);if(gain)event(battle,label(u)+' regenerated '+gain+' HP.',u,gain,'heal');
+      const {gain}=heal(u,u.stats.health*.072,battle,u.status.Regeneration.from);if(gain)event(battle,label(u)+' regenerated '+gain+' HP.',u,gain,'heal');
     }
     const skipped=exists(u,'Frozen')||exists(u,'Stunned');
     if(alive(u)&&!skipped){battle.actor=u.id;return;}
@@ -134,12 +144,12 @@ function endTurn(battle,u,aged,used=-1){
   }
   for(const key of Object.keys(u.cool))if(Number(key)!==used&&u.cool[key]>0)u.cool[key]--;
   u.controlGuard=Math.max(0,u.controlGuard-1);
-  if(alive(u)&&(u.mutation==='mender'||trait(u,'balm')))heal(u,u.stats.health*((u.mutation==='mender'?.04:0)+(trait(u,'balm')?.03:0)));
+  if(alive(u)&&(u.mutation==='mender'||trait(u,'balm')))heal(u,u.stats.health*((u.mutation==='mender'?.04:0)+(trait(u,'balm')?.03:0)),battle);
   u.tick+=1000/speed(u);
 }
 function resolve(battle,u,t,m,roll){
   if(m.kind==='heal'){
-    const {gain,over}=heal(t,u.stats.magic*m.power*2.05*(1+u.stats.healing/100));
+    const {gain,over}=heal(t,u.stats.magic*m.power*2.05*(1+u.stats.healing/100),battle,u.id);
     if(m.overheal)shield(t,over);
     if(trait(u,'restore')||unique(u,'aegis'))shield(t,gain*.22);
     const cleanse=m.cleanse&&Object.keys(t.status).find(k=>HARMFUL.has(k));
@@ -164,16 +174,17 @@ function resolve(battle,u,t,m,roll){
     event(battle,label(u)+' missed '+label(t)+'.',t,null,'miss');return;
   }
   const {amount,critical}=damage(u,t,m,roll);
-  const actual=hurt(t,amount,battle);
+  const actual=hurt(t,amount,battle,{source:u.id});
+  if(critical)totals(battle,u.id).criticals++;
   event(battle,label(t)+' took '+actual+' damage'+(critical?' (critical hit).':'.'),t,actual,critical?'critical':'damage');
   effect(t,m.effect,u,roll);effect(t,m.paired,u,roll);effect(u,m.self,u,roll,true);
   if(m.consume)delete t.status[m.consume];
   if(critical&&unique(u,'hemorrhage')&&!u.firstCrit)effect(t,{status:'Bleeding',turns:2,power:1,chance:1},u,roll);
   if(critical){u.firstCrit=true;if(trait(u,'echo'))u.energy+=10;}
   const steal=(m.steal??0)+u.stats.lifesteal/100+(trait(u,'drain')?.12:0)+(u.mutation==='hunger'?.10:0);
-  if(steal>0&&actual)heal(u,actual*Math.min(.7,steal));
+  if(steal>0&&actual)heal(u,actual*Math.min(.7,steal),battle);
   if(!alive(t)){if(trait(u,'surge'))u.energy+=12;if(unique(u,'renown'))u.energy+=15;event(battle,label(t)+' was defeated.',t);}
-  if(actual&&alive(t)&&(exists(t,'Thorns')||t.stats.reflection))hurt(u,actual*clamp(t.stats.reflection/100+(exists(t,'Thorns')?.22:0),0,.4),battle);
+  if(actual&&alive(t)&&(exists(t,'Thorns')||t.stats.reflection))hurt(u,actual*clamp(t.stats.reflection/100+(exists(t,'Thorns')?.22:0),0,.4),battle,{source:t.id});
 }
 function bossAction(b,u,roll){
   if(!u.boss||u.turns%3!==1)return;
@@ -183,8 +194,8 @@ function bossAction(b,u,roll){
   if(u.boss in buffs){const status=buffs[u.boss];for(const t of (u.boss==='mark'?[lowest]:others).filter(Boolean))effect(t,{status,power:1,turns:status==='Frozen'?1:2,chance:.87},u,roll);}
   if(u.boss==='shield'||u.boss==='mirror')shield(u,u.stats.health*.19);
   if(u.boss==='mirror'||u.boss==='retaliate')effect(u,{status:'Thorns',power:1,turns:2,chance:1},u,roll,true);
-  if(u.boss==='renew')heal(u,u.stats.health*.15);
-  if(u.boss==='charge')for(const t of others){const n=hurt(t,u.stats.magic*.54,b);event(b,label(t)+' was scorched for '+n+' HP.',t,n,'damage');}
+  if(u.boss==='renew')heal(u,u.stats.health*.15,b);
+  if(u.boss==='charge')for(const t of others){const n=hurt(t,u.stats.magic*.54,b,{source:u.id});event(b,label(t)+' was scorched for '+n+' HP.',t,n,'damage');}
   if(u.boss==='summon'){
     const minion=b.units.find(x=>x.side===u.side&&!x.boss&&!alive(x)&&!x.summoned);
     if(minion){minion.hp=Math.round(minion.stats.health*.55);minion.tick=u.tick+1000/speed(minion);minion.summoned=true;}

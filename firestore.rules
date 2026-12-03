@@ -37,7 +37,7 @@ service cloud.firestore {
         match /parts/{part} {
           allow read, delete: if mine(uid);
           allow create, update: if mine(uid)
-            && part.matches('^(main|(creatures|gear|records|fusions)-[0-9]+)$')
+            && part.matches('^(main|(creatures|gear|records|fusions|lifetime)-[0-9]+)$')
             && next().keys().hasOnly(['payload'])
             && next().payload is string && next().payload.size() < 180000;
         }
@@ -49,24 +49,28 @@ service cloud.firestore {
       match /cfPlayers/{uid} {
         allow read: if signedIn();
         allow create, update: if mine(uid)
-          && next().keys().hasOnly(['owner','name','stats','builds'])
+          && next().keys().hasOnly(['owner','name','stats','builds','crest'])
           && next().owner == uid
           && next().name == get(/databases/$(database)/documents/greenside/platform/accounts/$(uid)).data.name
           && next().stats is map && next().stats.size() == 9
+          && next().crest in ['Hearthcross','Trailblazer','Kindred Flame','Copper Laurel']
           && next().builds is string && next().builds.size() < 90000;
       }
-      match /cfCredits/{uid}/incoming/{borrower} {
-        allow get: if mine(uid) || mine(borrower);
+      match /cfCredits/{uid}/incoming/{key} {
+        allow get: if mine(uid) || (signedIn() && key.matches(request.auth.uid + '_[0-9]+'));
         allow list: if mine(uid);
-        function credit() {
-          return mine(borrower) && borrower != uid
-          && next().keys().hasOnly(['borrower','day']) && next().borrower == borrower
-          && next().day is int && next().day <= request.time.toMillis() / 86400000
-          && next().day > request.time.toMillis() / 86400000 - 1
-          && exists(/databases/$(database)/documents/greenside/platform/cfPlayers/$(uid));
+        function acceptedFriend(pathKey) {
+          let link = get(/databases/$(database)/documents/greenside/platform/friends/$(pathKey)).data;
+          return link.accepted == true && link.ids.size() == 2 && link.ids.hasAll([request.auth.uid, uid]);
         }
-        allow create: if credit();
-        allow update: if credit() && next().day > old().day;
+        allow create: if signedIn() && uid != request.auth.uid
+          && next().keys().hasOnly(['borrower','day','friend'])
+          && next().borrower == request.auth.uid && next().day is int
+          && key == request.auth.uid + '_' + string(next().day)
+          && next().day <= int(request.time.toMillis() / 86400000)
+          && next().day >= int(request.time.toMillis() / 86400000) - 7
+          && acceptedFriend(next().friend)
+          && exists(/databases/$(database)/documents/greenside/platform/cfPlayers/$(uid));
       }
       match /cfDefenses/{uid}/results/{matchId} {
         allow get: if mine(uid) || (signedIn() && matchId.matches(request.auth.uid + '_[0-9a-f-]+'));

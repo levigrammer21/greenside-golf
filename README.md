@@ -1,6 +1,6 @@
 # The Rec Club
 
-[Play The Rec Club](https://levigrammer21.github.io/therecclub/). The club includes Greenside Golf 1.2.0 and Backyard Bounty 4.6.1. Golf includes exhibition, a property workshop, 32-event professional seasons, and asynchronous careers and leagues.
+[Play The Rec Club](https://levigrammer21.github.io/therecclub/). The club includes Greenside Golf, Backyard Bounty, Road to the League, and Critterforge. Golf includes exhibition, a property workshop, 32-event professional seasons, and asynchronous careers and leagues.
 
 ## Backyard Bounty
 
@@ -31,6 +31,12 @@ Use **Find a crop**, **Starred only**, or the **Compare** buttons in the Seed Ti
 Browse Rec Club accounts in **Friends**. Open the weekly **Club Order** from Friends or the Farm Stand. Each contributor can claim a reward once the shared order is filled. The **Player Shop** buys and sells seeds and pets with coins, with a 10% fee on player sales. The **Crop Records** screen ranks the best single harvest value per crop. The current season starts at `/greenside/platform/gardenSeasons/long-haul-2026`. The first season's progress remains in its original documents.
 
 The **Stalk Market** is in the Farm Stand. Three stocks change price every 15 minutes. Orders use game coins and charge a 6% fee on each purchase and sale. The **Fertilizer Hand** is in Farmhands. Assign a fertilizer to each bed you want treated. The hand buys one dose per growing cycle at the regular price while your garden is open. The Seed Shed marks seasonal seeds, bred lines, and mutations as **Unique** when you sell. Plain rare seeds have a **Seed Shed rotation** label.
+
+## Critterforge
+
+Choose **Critterforge** in The Rec Club to recruit a party, explore Hearthcross’s twelve dungeons, and discover fusions. Two level-30 creatures can fuse into one permanent offspring. The Sanctuary tracks your creatures, the Library records discoveries, and the Arena uses saved formations from other Rec Club members. Practice mode saves locally. Your Rec Club account unlocks cloud sync, companions, and the Arena.
+
+[Critterforge play, testing, and release guide](./critterforge/README.md)
 
 ## Publish from your phone
 

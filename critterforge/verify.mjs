@@ -227,3 +227,89 @@ test('natural quality retains meaningful variation with stable rolls',()=>{
   assert.ok(samples.some(x=>x>112));
   assert.equal(xpNeeded(40)>xpNeeded(10),true);
 });
+
+test('variant inheritance is independent and natural potential is blended element by element',()=>{
+  const a=newCreature('cinderkit','inherit-a',30), b=newCreature('ribrook','inherit-b',30);
+  a.variants=['Shiny','Alpha'];b.variants=['Alpha','Anomaly'];b.mutation='quick';
+  const total={Shiny:0,Alpha:0,Anomaly:0};
+  for(let n=0;n<4000;n++){
+    const seed='inheritance-sample-'+n, fused=fuse(a,b,'fused',random(seed));
+    const fresh=creature(fused.species,'fresh',random(seed));
+    for(const [i,stat] of fused.natural.entries()){
+      const expected=fresh.natural[i]*.65+(a.natural[i]+b.natural[i])*.175;
+      assert.ok(Math.abs(stat-expected)<.00011);
+    }
+    for(const variant of fused.variants)total[variant]++;
+    assert.equal(fused.mutation,fused.variants.includes('Anomaly')?'quick':null);
+  }
+  assert.ok(Math.abs(total.Shiny/4000-.25)<.031);
+  assert.ok(Math.abs(total.Alpha/4000-.60)<.031);
+  assert.ok(Math.abs(total.Anomaly/4000-.25)<.031);
+});
+
+test('all base and hybrid moves resolve on a valid target with finite combat state',()=>{
+  const effects=new Set();
+  for(const spec of Object.values(SPECIES)){
+    const actor=newCreature(spec.id,'actor',100);
+    const a=unit(actor,'you',0);
+    const ally=unit(newCreature('rillfin','ally',100),'you',2);
+    const enemy=unit(newCreature('mosskin','dummy',100),'enemy',0);
+    ally.hp=Math.floor(ally.stats.health*.54);
+    for(const [slot,move] of spec.moves.entries()){
+      const b=startBattle([structuredClone(a),structuredClone(ally)],[structuredClone(enemy)],spec.id+'-'+slot,4);
+      b.actor=a.id;
+      const source=b.units.find(x=>x.id===a.id);
+      source.energy=100;
+      const valid=targets(b,source,move);
+      assert.ok(valid.length,spec.name+' '+move.name+' needs a legal target');
+      act(b,slot,valid.at(-1).id);
+      for(const effect of [move.effect,move.buff,move.self,move.paired])if(effect)effects.add(effect.status);
+      for(const u of b.units){
+        assert.ok(Number.isFinite(u.hp)&&u.hp>=0&&u.hp<=u.stats.health);
+        assert.ok(Number.isFinite(u.energy)&&u.energy>=0&&u.energy<=100);
+      }
+      assert.ok(b.log.some(x=>x.text.includes(move.name)));
+    }
+  }
+  for(const status of ['Burning','Soaked','Poisoned','Bleeding','Frozen','Shocked','Weakened','Vulnerable','Silenced',
+    'Taunted','Regeneration','Haste','Slowed','Thorns','Stunned','Cursed'])assert.ok(effects.has(status),status+' must exist in a moveset');
+});
+
+test('the old save migrates with battle wins, claimed credits, owned creatures and existing inventory',()=>{
+  const s=setup('rillfin');
+  s.schema=1;s.stats.battles=7;s.creditDay=10;s.creditsSeen=['borrower-a'];
+  delete s.stats.battlesWon;delete s.lifetime;delete s.creditClaims;delete s.offense;delete s.wardrobe;
+  const migrated=migrate(s,0);
+  assert.equal(migrated.stats.battlesWon,7);
+  assert.deepEqual(migrated.creatures,s.creatures);
+  assert.deepEqual(migrated.creditClaims,{10:['borrower-a']});
+  apply(migrated,'creditClaim',{receipts:[{id:'borrower-a',key:10},{id:'borrower-b',key:10}]},10*86400000);
+  assert.equal(migrated.friendTokens,1);
+});
+
+test('a prepared party can defeat all sixty campaign and difficulty bosses',()=>{
+  const party=['flarejaw','velvetide','arborant','orebeak','voltmidge'];
+  for(const dungeon of DUNGEONS)for(let tier=0;tier<5;tier++){
+    const s=initialState(0), level=Math.min(100,dungeon.level+tier*10+(tier>=3?6:3));
+    for(const [i,id] of party.entries()){
+      const c=add(s,creature(id,id,random(id),level));
+      s.party[i]=id;
+      for(let j=0;j<100&&Object.keys(c.gear).length<6;j++){
+        const item=equipment(id+'-item-'+j,Math.max(1,level-3),tier+1);
+        if(item.rarity<tier||c.gear[item.slot])continue;
+        item.upgrade=tier*2+3;s.gear[item.id]=item;c.gear[item.slot]=item.id;
+      }
+    }
+    for(const d of DUNGEONS)for(let i=0;i<5;i++)s.cleared[d.id+':'+i]=1;
+    s.potions=3;
+    apply(s,'begin',{id:dungeon.id,tier,seed:dungeon.id+'-'+tier});
+    for(let i=0;i<10&&!s.run.closed;i++){
+      if(s.run.tame)apply(s,'tame',{value:'skip'});
+      if(s.potions&&Object.values(s.run.carry).reduce((n,x)=>n+x.hp,0)/5<level*4.8)apply(s,'potion');
+      const room=s.run.rooms.find(room=>room.id===s.run.room), path=room.next.map(id=>s.run.rooms.find(x=>x.id===id));
+      const next=path.find(x=>x.kind==='shrine')??path.find(x=>['treasure','merchant','event','secret'].includes(x.kind))??path[0];
+      apply(s,'room',{id:next.id});battleToEnd(s);
+    }
+    assert.equal(s.run.closed,'victory',dungeon.name+' '+DIFFICULTIES[tier]);
+  }
+});

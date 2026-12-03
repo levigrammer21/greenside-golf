@@ -2,17 +2,21 @@ import {DUNGEONS,ELEMENTS,FACILITIES,PAIRINGS,RARITIES,SLOTS,SPECIES,STARTERS,pa
 import {attributes,breakthrough,creature,equipment,extractionValue,fuse,giveXp,newId,pick,random,scrapValue,upgradeCost} from './creatures.mjs';
 import {act,auto,carry,startBattle,unit} from './combat.mjs';
 
-export const SCHEMA=1;
+export const SCHEMA=2;
 const HOUR=3600000;
 export const OFFLINE_CAP=12*HOUR;
 export const TAME_ODDS=[[.30,.65,.9],[.22,.5,.75],[.15,.35,.6],[.1,.22,.45],[.06,.12,.3],[.03,.06,.18]];
 export const TAME_COST=[12,30,85,200,450,1000];
 export const ROOM_TYPES={fight:'Skirmish',elite:'Elite patrol',rare:'Rare tracks',treasure:'Treasure',shrine:'Rest shrine',merchant:'Camp trader',event:'Strange altar',secret:'Secret cache',boss:'Boss chamber'};
 export const initialState=now=>({schema:SCHEMA,rev:0,gold:75,scrap:0,essence:Object.fromEntries(Object.keys(ELEMENTS).map(x=>[x,0])),
-  potions:2,arenaTokens:0,friendTokens:0,creditDay:-1,creditsSeen:[],outgoingCredits:{},creatures:{},gear:{},party:Array(5).fill(null),defense:Array(5).fill(null),presets:{},
+  potions:2,arenaTokens:0,friendTokens:0,creditClaims:{},outgoingCredits:{},creatures:{},gear:{},
+  party:Array(5).fill(null),offense:Array(5).fill(null),defense:Array(5).fill(null),presets:{},
+  wardrobe:{owned:['Hearthcross'],equipped:'Hearthcross'}, lifetime:{},
   companion:null,run:null,arena:null,rating:1000,matches:[],claim:{},records:{},fusions:{},
   cleared:{},reserve:Object.fromEntries(Object.keys(FACILITIES).map(x=>[x,{slots:[null],since:now,stock:0}])),
-  stats:{battles:0,clears:0,bosses:0,tames:0,failed:0,fusions:0,extracts:0,upgrades:0,breakthroughs:0,flawless:0,ranked:0,friendRuns:0,damage:0},
+  stats:{seconds:0,attempts:0,arenaMatches:0,battles:0,battlesWon:0,battlesLost:0,clears:0,bosses:0,tames:0,failed:0,
+    fusions:0,extracts:0,upgrades:0,breakthroughs:0,flawless:0,ranked:0,friendRuns:0,damage:0,received:0,healing:0,criticals:0,
+    encounters:0,items:0,salvaged:0,goldEarned:0,goldSpent:0,essenceEarned:0,essenceSpent:0,reserveXP:0,reserveEssence:0,reserveScrap:0},
   settings:{battle:false,path:false,repeat:false,speed:1,tame:'all',autoGold:false,music:25,sfx:45,stopPotion:0},
   project:'critterforge'});
 export function migrate(data,now=Date.now()){
@@ -21,6 +25,11 @@ export function migrate(data,now=Date.now()){
   const defaults=initialState(now), s={...defaults,...data,schema:SCHEMA};
   s.settings={...defaults.settings,...data.settings};
   s.stats={...defaults.stats,...data.stats};
+  if(data.schema===1){
+    if(data.creditDay>=0)s.creditClaims[data.creditDay]=data.creditsSeen??[];
+    delete s.creditDay;delete s.creditsSeen;
+    s.stats.battlesWon=data.stats?.battles??0;
+  }
   return s;
 }
 const count=(o)=>Object.keys(o).length;
@@ -31,7 +40,7 @@ function get(s,id){
 }
 export function register(s,c,place,kind){
   const r=s.records[c.species]??={encounter:0,tamed:0,failed:0,ever:false,seen:[],variants:[],places:[],level:0,best:Array(6).fill(0)};
-  if(kind==='encounter')r.encounter++;
+  if(kind==='encounter'){r.encounter++;s.stats.encounters++;}
   if(kind==='tame')r.tamed++;
   if(kind==='fail')r.failed++;
   if(['tame','own','fuse'].includes(kind)){
@@ -43,7 +52,7 @@ export function register(s,c,place,kind){
   if(place&&!r.places.includes(place))r.places.push(place);
 }
 const reserveLocation=(s,id)=>Object.keys(s.reserve).find(k=>s.reserve[k].slots.includes(id));
-export const registered=(s,c)=>s.party.includes(c.id)||s.defense.includes(c.id)||s.companion===c.id||!!reserveLocation(s,c.id);
+export const registered=(s,c)=>s.party.includes(c.id)||s.offense.includes(c.id)||s.defense.includes(c.id)||s.companion===c.id||!!reserveLocation(s,c.id);
 export const coreParty=s=>s.party.map(id=>s.creatures[id]).filter(Boolean);
 export const protection=(s,c)=>c.locked?'Locked':registered(s,c)?'Assigned to a team, Reserve, or companion slot':null;
 function protectRemoval(s,c){
@@ -51,10 +60,14 @@ function protectRemoval(s,c){
   if(why)throw Error(why+'. Unassign or unlock this creature first.');
 }
 function equipmentUser(s,id){return Object.values(s.creatures).find(c=>Object.values(c.gear).includes(id));}
-function spend(s,k,amount){if(s[k]<amount)throw Error('You need '+amount+' '+k+'.');s[k]-=amount;}
-function gain(s,key,n){s[key]+=n;}
+function spend(s,k,amount){
+  if(s[k]<amount)throw Error('You need '+amount+' '+k+'.');
+  s[k]-=amount;if(k==='gold')s.stats.goldSpent+=amount;
+}
+function gain(s,key,n){s[key]+=n;if(key==='gold')s.stats.goldEarned+=n;}
+function grantEssence(s,el,n){s.essence[el]+=n;s.stats.essenceEarned+=n;}
 function grants(s,award){for(const [k,v] of Object.entries(award))if(k==='essence'){
-  for(const [el,n] of Object.entries(v))s.essence[el]+=n;
+  for(const [el,n] of Object.entries(v))grantEssence(s,el,n);
 }else gain(s,k,v);}
 export const QUESTS=[
   {id:'starter',label:'A friend at the forge',hint:'Choose your first creature.',test:s=>count(s.creatures)>0,reward:{gold:15}},
@@ -106,6 +119,7 @@ export function begin(s,dId,tier,seed,borrow=null){
   if(!count)throw Error('Put a creature in your party first.');
   if(borrow&&(count>4||borrow.owner===null))throw Error('Leave one seat open for a friend companion.');
   const rooms=layout(seed,d.index,tier);
+  s.stats.attempts++;
   s.run={dungeon:dId,tier,seed,rooms,room:rooms[0].id,visited:[rooms[0].id],battle:null,carry:{},
     team:[...s.party],borrow,encounters:0,tame:null,report:null,closed:null,rewarded:false,usedAltars:[]};
 }
@@ -146,7 +160,7 @@ function healParty(s,fraction){
   }
 }
 function drop(s,seed,level,tier,guaranteed=false){
-  const item=equipment(seed,level,tier,guaranteed);s.gear[item.id]=item;return item;
+  const item=equipment(seed,level,tier,guaranteed);s.gear[item.id]=item;s.stats.items++;return item;
 }
 export function enter(s,id){
   const r=s.run;
@@ -163,19 +177,20 @@ export function enter(s,id){
     }
     case 'shrine':healParty(s,.44);r.report='The shrine restored 44% of each creature’s maximum health.';break;
     case 'merchant':r.report='A wandering trader has recovery salves for sale.';break;
-    case 'event':s.essence[d.element]+=2+r.tier;r.report='The altar offered '+(2+r.tier)+' '+d.element+' essence.';break;
+    case 'event':grantEssence(s,d.element,2+r.tier);r.report='The altar offered '+(2+r.tier)+' '+d.element+' essence.';break;
   }
 }
 export function resolveBattle(s,now=Date.now()){
   const r=s.run,b=r?.battle;
   if(!b?.winner)return;
   r.carry=carry(b);r.lastLog=b.log.slice(-12);
+  recordCombat(s,b);
   r.battle=null;
   if(b.winner==='enemy'){r.closed='defeat';r.report='Your party fell. Pick up the trail in Hearthcross.';return;}
   const d=dungeon(s), room=r.rooms.find(x=>x.id===r.room), boss=room.kind==='boss', seed=r.seed+':result:'+room.id;
-  const rng=random(seed), first=s.stats.battles===0;
+  const rng=random(seed), first=s.stats.battlesWon===1;
   const gold=10+d.level*2+r.tier*8+(boss?45:0), xp=(first?35:25)+d.level*6+r.tier*13+(boss?100:0);
-  gain(s,'gold',gold);s.stats.battles++;
+  gain(s,'gold',gold);
   for(const id of r.team.filter(Boolean)){
     const c=get(s,id);giveXp(c,xp);register(s,c,null,'own');
   }
@@ -190,9 +205,9 @@ export function resolveBattle(s,now=Date.now()){
       s.stats.friendRuns++;
       const day=Math.floor(now/86400000);
       s.outgoingCredits[r.borrow.owner+'_'+day]={owner:r.borrow.owner,day};
-      for(const [k,receipt] of Object.entries(s.outgoingCredits))if(receipt.day<day-1)delete s.outgoingCredits[k];
+      for(const [k,receipt] of Object.entries(s.outgoingCredits))if(receipt.day<day-7)delete s.outgoingCredits[k];
     }
-    s.essence[d.element]+=3+r.tier*2;s.scrap+=2+r.tier*3;
+    grantEssence(s,d.element,3+r.tier*2);s.scrap+=2+r.tier*3;
     r.closed='victory';r.rewarded=true;
   }
   const candidates=[...r.enemies].sort((a,b)=>b.variants.length-a.variants.length||SPECIES[b.species].rarity-SPECIES[a.species].rarity);
@@ -235,7 +250,7 @@ function settle(s,key,now){
     if(!id||!earned)continue;
     if(key==='training'){
       const c=get(s,id), previous=c.reserveXp??0,total=previous+earned;
-      giveXp(c,Math.floor(total));c.reserveXp=total%1;register(s,c,null,'own');
+      s.stats.reserveXP+=Math.floor(total);giveXp(c,Math.floor(total));c.reserveXp=total%1;register(s,c,null,'own');
     }else if(key==='workshop'){
       f.stock+=earned;
     }else{
@@ -244,8 +259,10 @@ function settle(s,key,now){
       for(const el of elements)f.stockByElement[el]=(f.stockByElement[el]??0)+earned/elements.length;
     }
   }
-  s.scrap+=Math.floor(f.stock);f.stock%=1;
-  for(const [el,n] of Object.entries(f.stockByElement??{})){s.essence[el]+=Math.floor(n);f.stockByElement[el]=n%1;}
+  const scrap=Math.floor(f.stock);s.scrap+=scrap;s.stats.reserveScrap+=scrap;f.stock%=1;
+  for(const [el,n] of Object.entries(f.stockByElement??{})){
+    grantEssence(s,el,Math.floor(n));s.stats.reserveEssence+=Math.floor(n);f.stockByElement[el]=n%1;
+  }
   f.since=Math.max(f.since,now);
 }
 export function aggregate(s){
@@ -260,11 +277,11 @@ export function snapshot(s,c){
   return {creature:c,gear:Object.fromEntries(Object.values(c.gear).filter(id=>s.gear[id]).map(id=>[id,s.gear[id]]))};
 }
 export function playerBoard(s,owner,name){
-  return {owner,name,stats:aggregate(s),companion:snapshot(s,s.creatures[s.companion]),defense:s.defense.map(id=>snapshot(s,s.creatures[id]))};
+  return {owner,name,stats:aggregate(s),crest:s.wardrobe.equipped,companion:snapshot(s,s.creatures[s.companion]),defense:s.defense.map(id=>snapshot(s,s.creatures[id]))};
 }
 export function startArena(s,opponent,ranked,seed){
   if(s.run||s.arena)throw Error('Finish your current battle first.');
-  const you=friendlyUnits(s,s.party,{},50);
+  const you=friendlyUnits(s,s.offense.some(Boolean)?s.offense:s.party,{},50);
   const enemy=opponent.defense.map((entry,seat)=>entry&&unit({...entry.creature,id:'opponent-'+entry.creature.id},'enemy',seat,entry.gear,{normal:50})).filter(Boolean);
   if(!you.length||!enemy.length)throw Error('Both players need a prepared team.');
   s.arena={owner:opponent.owner,name:opponent.name,rating:opponent.stats.rating,ranked,battle:startBattle(you,enemy,seed,3),recorded:false};
@@ -273,6 +290,7 @@ function resolveArena(s,now){
   const a=s.arena;
   if(!a?.battle.winner||a.recorded)return;
   const won=a.battle.winner==='you';
+  recordCombat(s,a.battle);s.stats.arenaMatches++;
   const today=Math.floor(now/86400000), previous=s.matches.filter(m=>m.owner===a.owner&&m.ranked&&m.day===today).length;
   const ranked=a.ranked&&previous<2;
   let change=0;
@@ -284,17 +302,44 @@ function resolveArena(s,now){
   s.matches.unshift({owner:a.owner,name:a.name,won,change,ranked,day:today,at:now,id:a.battle.seed});
   s.matches=s.matches.slice(0,60);a.recorded=true;a.change=change;
 }
+export function canClaimCredit(s,{id,key},now){
+  const day=Math.floor(now/86400000);
+  const prior=s.creditClaims[key]??[];
+  return Number.isInteger(key)&&key<=day&&key>=day-7&&prior.length<5&&!prior.includes(id);
+}
+export const COSMETICS={
+  Hearthcross:{symbol:'✦',currency:'gold',price:0},Trailblazer:{symbol:'✷',currency:'gold',price:800},
+  'Kindred Flame':{symbol:'✺',currency:'friendTokens',price:5},
+  'Copper Laurel':{symbol:'❖',currency:'arenaTokens',price:8}
+};
+function settleGear(s,creatures,now){
+  const facilities=new Set(creatures.filter(Boolean).map(c=>reserveLocation(s,c.id)).filter(Boolean));
+  for(const key of facilities)settle(s,key,now);
+}
+function recordCombat(s,b){
+  s.stats.battles++;s.stats[b.winner==='you'?'battlesWon':'battlesLost']++;
+  for(const unit of b.units){
+    if(unit.side!=='you')continue;
+    const totals=b.totals?.[unit.id];
+    if(!totals)continue;
+    const record=s.creatures[unit.id]?(s.lifetime[unit.id]??={battles:0,damage:0,received:0,healing:0,criticals:0}):null;
+    if(record)record.battles++;
+    for(const key of ['damage','received','healing','criticals']){
+      s.stats[key]+=totals[key]??0;if(record)record[key]+=totals[key]??0;
+    }
+  }
+}
 const assertTown=s=>{if(s.run||s.arena)throw Error('Return to Hearthcross before changing your party or inventory.');};
 export function change(s,op,now=Date.now()){
   const {type,id,value}=op;
-  const town=['starter','party','defense','preset','loadPreset','extract','fuse','breakthrough','equip','unequip','upgrade','salvage','reserveAssign','reserveExpand','companion'];
+  const town=['starter','party','offense','defense','preset','loadPreset','extract','fuse','breakthrough','equip','unequip','upgrade','salvage','reserveAssign','reserveExpand','companion'];
   if(town.includes(type))assertTown(s);
   switch(type){
     case 'starter':{
       if(count(s.creatures)||!STARTERS.includes(id))throw Error('Your starting creature has already been selected.');
       const c=creature(id,op.seed,random(op.seed));s.creatures[c.id]=c;s.party[0]=c.id;register(s,c,null,'own');break;
     }
-    case 'party':case 'defense':{
+    case 'party':case 'offense':case 'defense':{
       if(!Number.isInteger(op.seat)||op.seat<0||op.seat>=5)throw Error('Choose a formation position.');
       if(id){get(s,id);if(reserveLocation(s,id))throw Error('Take this creature out of the Reserve first.');}
       const old=s[type].indexOf(id);
@@ -310,7 +355,14 @@ export function change(s,op,now=Date.now()){
       const q=QUESTS.find(x=>x.id===id);if(!q||s.claim[id]||!q.test(s))throw Error('That reward is unavailable.');
       grants(s,q.reward);s.claim[id]=true;break;
     }
-    case 'breakthrough':{const c=get(s,id);breakthrough(c,s.essence);register(s,c,null,'own');s.stats.breakthroughs++;break;}
+    case 'breakthrough':{
+      const c=get(s,id), key=reserveLocation(s,id);
+      if(key)settle(s,key,now);
+      const stocked=Object.values(s.essence).reduce((a,b)=>a+b,0);
+      breakthrough(c,s.essence);register(s,c,null,'own');s.stats.breakthroughs++;
+      s.stats.essenceSpent+=stocked-Object.values(s.essence).reduce((a,b)=>a+b,0);
+      break;
+    }
     case 'extract':{
       const items=[...new Set(op.ids)].map(id=>get(s,id));
       if(!items.length||items.length>=count(s.creatures))throw Error('Keep at least one creature in your sanctuary.');
@@ -318,14 +370,14 @@ export function change(s,op,now=Date.now()){
         protectRemoval(s,c);
         if(c.variants.length&&!op.variants)throw Error('Confirm extraction of variant creatures.');
       }
-      for(const c of items){grants(s,{essence:extractionValue(c)});delete s.creatures[c.id];s.stats.extracts++;}
+      for(const c of items){grants(s,{essence:extractionValue(c)});delete s.creatures[c.id];delete s.lifetime[c.id];s.stats.extracts++;}
       break;
     }
     case 'fuse':{
       const a=get(s,id),b=get(s,op.second);
       const c=fuse(a,b,op.seed,random(op.seed)), key=pairKey(a.species,b.species);
       const parents=new Set([a.id,b.id]);
-      for(const key of ['party','defense'])s[key]=s[key].map(id=>parents.has(id)?null:id);
+      for(const key of ['party','offense','defense'])s[key]=s[key].map(id=>parents.has(id)?null:id);
       for(const [key,party] of Object.entries(s.presets))s.presets[key]=party.map(id=>parents.has(id)?null:id);
       if(parents.has(s.companion))s.companion=null;
       for(const [key,facility] of Object.entries(s.reserve))if(facility.slots.some(id=>parents.has(id))){
@@ -334,25 +386,29 @@ export function change(s,op,now=Date.now()){
       if(s.party.every(id=>id===null))s.party[0]=c.id;
       const r=s.fusions[key]??={species:PAIRINGS[key],count:0,variants:[]};
       r.count++;r.variants=[...new Set([...r.variants,c.variants.join(' + ')||'Normal'])];
-      delete s.creatures[a.id];delete s.creatures[b.id];s.creatures[c.id]=c;
+      delete s.creatures[a.id];delete s.creatures[b.id];delete s.lifetime[a.id];delete s.lifetime[b.id];s.creatures[c.id]=c;
       s.stats.fusions++;register(s,c,null,'fuse');break;
     }
     case 'equip':{
       const c=get(s,op.creature),item=s.gear[id];if(!item)throw Error('Item not found.');
       if(item.level>c.level||item.element&&!SPECIES[c.species].elements.includes(item.element))throw Error('This creature does not meet the equipment requirements.');
-      const old=equipmentUser(s,id);if(old)delete old.gear[item.slot];
+      const old=equipmentUser(s,id);
+      settleGear(s,[c,old],now);
+      if(old)delete old.gear[item.slot];
       c.gear[item.slot]=id;break;
     }
-    case 'unequip':if(SLOTS.includes(value))delete get(s,id).gear[value];break;
+    case 'unequip':if(SLOTS.includes(value)){
+      const c=get(s,id);settleGear(s,[c],now);delete c.gear[value];
+    }break;
     case 'upgrade':{
       const item=s.gear[id];if(!item||item.upgrade>=15)throw Error('This item can’t be upgraded further.');
       const cost=upgradeCost(item);if(cost.gold>s.gold||cost.scrap>s.scrap)throw Error('You need '+cost.gold+' gold and '+cost.scrap+' scrap.');
-      spend(s,'gold',cost.gold);spend(s,'scrap',cost.scrap);item.upgrade++;item.invested+=cost.scrap;s.stats.upgrades++;break;
+      settleGear(s,[equipmentUser(s,id)],now);spend(s,'gold',cost.gold);spend(s,'scrap',cost.scrap);item.upgrade++;item.invested+=cost.scrap;s.stats.upgrades++;break;
     }
     case 'salvage':{
       const ids=[...new Set(op.ids??[id])];
       if(ids.some(id=>!s.gear[id]||s.gear[id].locked||equipmentUser(s,id)))throw Error('Unlock or unequip the selected equipment first.');
-      for(const id of ids){s.scrap+=scrapValue(s.gear[id]);delete s.gear[id];}break;
+      for(const id of ids){s.scrap+=scrapValue(s.gear[id]);delete s.gear[id];s.stats.salvaged++;}break;
     }
     case 'reserveClaim':if(s.reserve[id])settle(s,id,now);break;
     case 'reserveAssign':{
@@ -366,11 +422,23 @@ export function change(s,op,now=Date.now()){
     }
     case 'creditClaim':{
       const day=Math.floor(now/86400000);
-      if(s.creditDay!==day){s.creditDay=day;s.creditsSeen=[];}
-      for(const key of op.receipts)if(!s.creditsSeen.includes(key)&&s.creditsSeen.length<5){
-        s.creditsSeen.push(key);s.friendTokens++;
+      for(const old of Object.keys(s.creditClaims))if(Number(old)<day-8)delete s.creditClaims[old];
+      for(const {id,key} of op.receipts){
+        if(!canClaimCredit(s,{id,key},now))continue;
+        (s.creditClaims[key]??=[]).push(id);s.friendTokens++;
       }
       break;
+    }
+    case 'clock':
+      if(Number.isInteger(value)&&value>0&&value<=900)s.stats.seconds+=value;
+      break;
+    case 'cosmetic': {
+      const item=COSMETICS[id];
+      if(!item)throw Error('Choose a known profile crest.');
+      if(!s.wardrobe.owned.includes(id)){
+        spend(s,item.currency,item.price);s.wardrobe.owned.push(id);
+      }
+      s.wardrobe.equipped=id;break;
     }
     case 'begin':begin(s,id,op.tier,op.seed,op.borrow??null);break;
     case 'room':enter(s,id);break;

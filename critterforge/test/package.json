@@ -1,0 +1,9 @@
+{
+  "name": "critterforge-emulator-tests",
+  "private": true,
+  "type": "module",
+  "devDependencies": {
+    "fake-indexeddb": "6.2.4",
+    "firebase": "11.10.0"
+  }
+}

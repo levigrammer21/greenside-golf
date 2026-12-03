@@ -36,13 +36,13 @@ function block(values,k){
   return out;
 }
 export function split(data){
-  const {creatures,gear,records,fusions,...head}=data;
+  const {creatures,gear,records,fusions,lifetime,...head}=data;
   const main=JSON.stringify(head);
   if(new TextEncoder().encode(main).length>MAX_PART)throw Error('Finish the current expedition before synchronizing.');
-  return {main,...block(creatures,'creatures'),...block(gear,'gear'),...block(records,'records'),...block(fusions,'fusions')};
+  return {main,...block(creatures,'creatures'),...block(gear,'gear'),...block(records,'records'),...block(fusions,'fusions'),...block(lifetime,'lifetime')};
 }
 export function join(parts){
-  const merged={...JSON.parse(parts.main),creatures:{},gear:{},records:{},fusions:{}};
+  const merged={...JSON.parse(parts.main),creatures:{},gear:{},records:{},fusions:{},lifetime:{}};
   for(const [id,body] of Object.entries(parts))if(id!=='main')Object.assign(merged[id.split('-')[0]],JSON.parse(body));
   return merged;
 }
@@ -133,7 +133,7 @@ export class ForgeSave{
       });
       const now=this.state;
       if(op.type==='battle'&&!(now.run?.battle??(now.arena?.battle.winner?null:now.arena?.battle)))this.schedule(250);
-      else if(op.type!=='battle')this.schedule();
+      else if(!['battle','clock'].includes(op.type))this.schedule();
       return now;
     });
     this.queue=next;return next;
@@ -162,7 +162,7 @@ export class ForgeSave{
         for(const key of Object.keys(remote?.parts??{}))if(!(key in parts))tx.delete(this.doc('/parts/'+key));
         if(boardHash!==remote?.board){
           const current=JSON.parse(board);
-          tx.set(this.boardRef(),{owner:this.uid,name:this.name,stats:current.stats,builds:JSON.stringify({companion:current.companion,defense:current.defense})});
+          tx.set(this.boardRef(),{owner:this.uid,name:this.name,stats:current.stats,crest:current.crest,builds:JSON.stringify({companion:current.companion,defense:current.defense})});
         }
         tx.set(this.doc(),next);
       });
@@ -194,11 +194,12 @@ export class ForgeSave{
     const sent=this.sent??=new Set();
     const jobs=[];
     for(const [key,row] of Object.entries(s.outgoingCredits)){
-      if(row.day!==today||sent.has('friend:'+key))continue;
-      const ref=this.club.doc('cfCredits/'+row.owner+'/incoming/'+this.uid);
+      if(row.day<today-7||row.day>today||sent.has('friend:'+key))continue;
+      const ref=this.club.doc('cfCredits/'+row.owner+'/incoming/'+this.uid+'_'+row.day);
+      const friend=[this.uid,row.owner].sort().join('_');
       jobs.push(this.f.runTransaction(this.club.db,async t=>{
         const existing=await t.get(ref);
-        if((existing.data()?.day??-1)<today)t.set(ref,{borrower:this.uid,day:today});
+        if(!existing.exists())t.set(ref,{borrower:this.uid,day:row.day,friend});
       }).then(()=>sent.add('friend:'+key)));
     }
     for(const row of s.matches.slice(0,8)){
@@ -216,10 +217,10 @@ export class ForgeSave{
     const credits=this.club.collection('cfCredits/'+this.uid+'/incoming');
     const defenses=this.club.collection('cfDefenses/'+this.uid+'/results');
     const [c,d]=await Promise.all([
-      this.f.getDocsFromServer(this.f.query(credits,this.f.where('day','==',today),this.f.limit(5))),
+      this.f.getDocsFromServer(this.f.query(credits,this.f.where('day','>=',today-7),this.f.orderBy('day','desc'),this.f.limit(80))),
       this.f.getDocsFromServer(this.f.query(defenses,this.f.orderBy('at','desc'),this.f.limit(20)))
     ]);
-    return {defenses:d.docs.map(x=>x.data()),credits:c.docs.map(x=>x.id)};
+    return {defenses:d.docs.map(x=>x.data()),credits:c.docs.map(x=>({id:x.id,key:x.data().day}))};
   }
   async social(){
     if(this.mode!=='cloud')return [];
@@ -233,7 +234,8 @@ export class ForgeSave{
       try{
         const b=row.data(), content=JSON.parse(b.builds);
         if(row.id===this.uid||!Array.isArray(content.defense)||content.defense.length!==5)return [];
-        return [{owner:row.id,name:b.name,stats:b.stats,friend:ids.has(row.id),...content}];
+        if(!b.stats||typeof b.name!=='string')return [];
+        return [{owner:row.id,name:b.name,stats:b.stats,crest:b.crest??'Hearthcross',friend:ids.has(row.id),...content}];
       }catch{return [];}
     });
   }
