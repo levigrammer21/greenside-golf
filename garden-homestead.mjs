@@ -1,4 +1,4 @@
-import {BAIT,RODS,FISH,standardFish,tackle,encounter,gearMatches} from './garden-tackle.mjs?v=4.5.0';
+import {BAIT,RODS,FISH,standardFish,tackle,encounter,gearMatches} from './garden-tackle.mjs?v=4.6.0';
 export {FISH};
 const MINUTE=60000;
 const DAY=1440*MINUTE;
@@ -6,6 +6,8 @@ const FISH_CAP=80;
 const STOCK_CAP=250;
 const GENES=['size','yield','quality','fertility'];
 export const LIVESTOCK_LIMIT=42;
+export const PASTURE_LIMIT=24;
+export const PASTURE_DISPLAY=6;
 export const ANIMAL_SHINY_CHANCE=.02;
 
 const animal=(name,male,female,icon,color,base,birth,grow,product,productIcon,interval,value,both=false)=>
@@ -23,6 +25,8 @@ export const emptyHomestead=()=>({
 });
 const noHomestead=emptyHomestead();
 export const homestead=g=>g.homestead??noHomestead;
+export const pasture=h=>h.pasture??[];
+export const recentSales=h=>h.recentSales??[];
 export const adult=(a,now)=>a.matureAt<=now;
 export const animalTitle=(a,now,fallback=(a.shiny?'Shiny ':'')+LIVESTOCK[a.species].name)=>
   (a.matureAt>now?'Baby ':'')+(a.name||fallback);
@@ -76,8 +80,9 @@ export const LINE_TARGET={generation:3,quality:90};
 export const canFoundLine=a=>!a.line&&a.generation>=LINE_TARGET.generation&&a.genes.quality>=LINE_TARGET.quality;
 const portrait=a=>({id:a.id,name:a.name,species:a.species,sex:a.sex,genes:a.genes,shiny:a.shiny,generation:a.generation});
 export function familyTree(h,a){
-  const parents=a.ancestry??a.parents.map(id=>h.animals.find(parent=>parent.id===id)).filter(Boolean).map(parent=>({
-    ...portrait(parent),parents:parent.parents.map(id=>h.animals.find(grandparent=>grandparent.id===id)).filter(Boolean).map(portrait)
+  const herd=[...h.animals,...pasture(h).map(entry=>entry.animal)];
+  const parents=a.ancestry??a.parents.map(id=>herd.find(parent=>parent.id===id)).filter(Boolean).map(parent=>({
+    ...portrait(parent),parents:parent.parents.map(id=>herd.find(grandparent=>grandparent.id===id)).filter(Boolean).map(portrait)
   }));
   return {...portrait(a),parents};
 }
@@ -144,6 +149,7 @@ function takeFish(h,ids) {
 }
 export const HOMESTEAD_ACTIONS=new Set([
   'buyAnimal','expandPen','breedAnimal','birthAnimal','collectAnimal','sellAnimal','sellAnimals','keepAnimal','nameAnimal','foundLine','displayLine',
+  'pastureAnimal','returnAnimal','buyBackAnimal',
   'collectBarn','sellStock','catchFish','missFish','buyRod','buyBait','useRod','useBait','sellFish','sellCreel','fillTown'
 ]);
 
@@ -186,10 +192,31 @@ export function applyHomestead(g,op,roll,castRoll=roll) {
     if(animals.some(a=>a.kept))throw Error('Remove Keep protection before selling that animal.');
     if(animals.some(a=>a.pregnancy))throw Error('Wait until the baby is born to sell this animal.');
     const keys=new Set(ids);
-    const value=animals.reduce((total,a)=>total+animalWorth(a,at),0);
+    const sales=animals.map(animal=>({animal,at,price:animalWorth(animal,at)}));
+    const value=sales.reduce((total,entry)=>total+entry.price,0);
     h.animals=h.animals.filter(a=>!keys.has(a.id));
+    h.recentSales=[...sales,...recentSales(h)].slice(0,LIVESTOCK_LIMIT);
     credit(g,value);
     message='Sold '+(animals.length===1?animalTitle(animals[0],at):animals.length+' animals')+' for '+value.toLocaleString()+' coins.';
+  }else if(type==='pastureAnimal'){
+    const a=findAnimal(h,op.animal);
+    if(!a.shiny)throw Error('The Show Pasture is for shiny animals.');
+    if(a.pregnancy)throw Error('Welcome the baby before moving this animal.');
+    if(pasture(h).length>=PASTURE_LIMIT)throw Error('The Show Pasture is full.');
+    h.pasture=[{animal:a,at},...pasture(h)];
+    h.animals=h.animals.filter(animal=>animal.id!==a.id);
+    message=animalTitle(a,at)+' moved to the Show Pasture.';
+  }else if(type==='returnAnimal'||type==='buyBackAnimal'){
+    const buying=type==='buyBackAnimal', shelf=buying?'recentSales':'pasture';
+    const entries=h[shelf]??[], entry=entries.find(entry=>entry.animal.id===op.animal);
+    if(!entry)throw Error(buying?'This sale is no longer available.':'This animal is already out of the Show Pasture.');
+    const {animal:a}=entry;
+    if(penOccupancy(h,a.species)>=penCapacity(h,a.species))throw Error('Make room in the '+LIVESTOCK[a.species].name.toLowerCase()+' pen first.');
+    if(buying)debit(g,entry.price);
+    a.productAt+=Math.max(0,at-Math.max(entry.at,a.matureAt));
+    h.animals.push(a);
+    h[shelf]=entries.filter(entry=>entry.animal.id!==a.id);
+    message=animalTitle(a,at)+' is back in the barnyard.';
   }else if(type==='foundLine'){
     const a=findAnimal(h,op.animal), name=String(op.name??'').trim().slice(0,24);
     if(!canFoundLine(a))throw Error('A line needs a generation 3 or higher animal with at least 90 quality.');
@@ -338,9 +365,11 @@ export function applyHomestead(g,op,roll,castRoll=roll) {
   return {message,payload};
 }
 
-export function farmScene(h) {
-  if(!h?.animals.length)return [];
-  return h.animals.map(({id,species,sex,coat,shiny,name,matureAt})=>({id,species,sex,coat,shiny,name,matureAt}));
+export function farmScene(h,limit=LIVESTOCK_LIMIT) {
+  if(!h)return [];
+  const describe=({id,species,sex,coat,shiny,name,matureAt})=>({id,species,sex,coat,shiny,name,matureAt});
+  const visible=Math.max(0,Math.min(PASTURE_DISPLAY,limit-h.animals.length));
+  return [...h.animals.map(describe),...pasture(h).slice(0,visible).map(({animal})=>({...describe(animal),pastured:true}))];
 }
 
 export function lineScene(h){

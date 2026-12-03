@@ -500,3 +500,23 @@ button.bb-weather {
   .bb-pane-has-back:not(.bb-tools-open) .bb-tool-head .bb-tool-close,
   .bb-pane-has-back:not(.bb-tools-open) #bb-tool-title { display:none; }
 }
+
+.bb-homestead-pasture { background:radial-gradient(ellipse at 84% 26%,#f0d78d55,transparent 52%),linear-gradient(115deg,#305448,#678155); }
+.bb-pasture-card,.bb-pasture-callout { background:#e4e9d1; border:1px solid #b9c398; border-radius:12px; padding:10px 12px; margin:6px 0; }
+.bb-pasture-card .bb-row { background:transparent; border:0; padding:0; }
+.bb-pasture-card .bb-small-actions { align-items:center; }
+
+.bb-sprite { display:block; width:100%; aspect-ratio:1; background-repeat:no-repeat; }
+.bb-sprite-icon { overflow:hidden; }
+.bb-sprite-icon.is-shiny { border-color:#c5993d; background:radial-gradient(circle,#fff6b9,#cfb981); }
+.bb-pet-gallery { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,125px),1fr)); gap:7px; }
+.bb-button.bb-pet-gallery-card { padding:6px 8px 9px; min-width:0; display:grid; justify-items:center; gap:3px; text-align:center;
+  color:#254239; background:radial-gradient(ellipse at 50% 45%,#fff6df,color-mix(in srgb,var(--pet-accent),#edf0d9 77%)); }
+.bb-button.bb-pet-gallery-card:hover { border-color:#7d956e; background:radial-gradient(ellipse at 50% 45%,#fff6df,color-mix(in srgb,var(--pet-accent),#edf0d9 57%)); }
+.bb-pet-gallery-card[data-rarity="Legendary"],.bb-pet-gallery-card[data-rarity="Mythic"] { border-color:#b39b5a; }
+.bb-pet-gallery-card .bb-sprite { max-width:110px; }
+.bb-pet-gallery-card strong { font-size:12px; }
+.bb-pet-gallery-card small { font-size:10px; color:#4e5946; }
+.bb-pet-showpiece { display:grid; place-items:center; border:1px solid #c1c99c; border-radius:12px;
+  background:radial-gradient(ellipse at 50% 55%,#fff5d8 20%,color-mix(in srgb,var(--pet-accent),#e3ebcf 74%) 85%); }
+.bb-pet-showpiece .bb-sprite { width:min(210px,100%); }

@@ -1,6 +1,6 @@
 # The Rec Club
 
-[Play The Rec Club](https://levigrammer21.github.io/therecclub/). The club includes Greenside Golf 1.2.0 and Backyard Bounty 4.5.0. Golf includes exhibition, a property workshop, 32-event professional seasons, and asynchronous careers and leagues.
+[Play The Rec Club](https://levigrammer21.github.io/therecclub/). The club includes Greenside Golf 1.2.0 and Backyard Bounty 4.6.0. Golf includes exhibition, a property workshop, 32-event professional seasons, and asynchronous careers and leagues.
 
 ## Backyard Bounty
 

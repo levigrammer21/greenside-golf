@@ -1,5 +1,11 @@
 // Add new releases at the top. Keep prices and event dates as they were at release.
 export const GARDEN_PATCH_NOTES=[
+  {version:'4.6.0',date:'2026-12-03',title:'Rare Blooms & the Show Pasture',notes:[
+    'All 46 crops have their own illustrated mature forms in garden beds, specimen displays, and seed menus. Rare crops have new lighting and effects, and mutations still show on the crop.',
+    'All 34 pets have distinct portraits and garden sprites. Open Pet Collection for a closer look at each pet and the eggs it can hatch from.',
+    'Move up to 24 shiny livestock to the Show Pasture without using a pen space. They keep their names and genetics, grow up as usual, and return to their pens whenever there’s room.',
+    'Animals now have separate roaming spots in each pen. Recent Sales lets you buy back a sold animal for its sale price when its pen has room.'
+  ]},
   {version:'4.5.0',date:'2026-11-29',title:'Seed Comparisons & Christmas Skies',notes:[
     'Find a crop in the Seed Tin, mark individual seeds with a star, and use Starred only to see the lines you’re working on. Automatic common-seed shortcuts skip starred seeds.',
     'Pick any two seeds to compare their four genes, mutations, growth time, and predicted harvests. Sell a seed directly from the comparison or from the new-seed results.',

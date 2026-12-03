@@ -1,6 +1,6 @@
-import {CROPS,orders} from './garden-core.mjs?v=4.5.0';
-import {FISH,LIVESTOCK,homestead,townOrders,orderItems} from './garden-homestead.mjs?v=4.5.0';
-import {fairRound,fairEvents,fairEndgame,fairCandidates,fairScore} from './garden-endgame.mjs?v=4.5.0';
+import {CROPS,orders} from './garden-core.mjs?v=4.6.0';
+import {FISH,LIVESTOCK,homestead,townOrders,orderItems} from './garden-homestead.mjs?v=4.6.0';
+import {fairRound,fairEvents,fairEndgame,fairCandidates,fairScore} from './garden-endgame.mjs?v=4.6.0';
 
 export function taskProgress(g,now){
   const h=homestead(g), results={};

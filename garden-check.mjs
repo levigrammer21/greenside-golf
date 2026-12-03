@@ -4,7 +4,9 @@ import {BUILD_GRID, bedSite, layoutBeds, unplacedBeds, freeBedSquares, gridPiece
 import {encounter} from "./garden-tackle.mjs";
 import {advancedTasks} from "./garden-quest-progress.mjs";
 import {FAIR_BEGINS,roundEnds,fairEvents,fairScore,fairEndgame,fairStandings} from "./garden-endgame.mjs";
-import {familyTree,lineScene} from "./garden-homestead.mjs";
+import {farmFigures} from './garden-farm-map.mjs';
+import {CROP_SPRITES,PET_SPRITES} from './garden-sprites.mjs';
+import {familyTree,lineScene,pasture,recentSales,farmScene} from "./garden-homestead.mjs";
 import {HANDS,crewDose,handActive,pendingCrew} from "./garden-crew.mjs";
 import {STALKS,stalkTick,stalkClose,stalkPrice,stalkHolding,tradeQuote} from "./garden-stalks.mjs";
 import {FISH,LIVESTOCK,animalPrice,animalTitle,animalWorth,animalGenetics,applyHomestead,homestead,penOccupancy,productReady,townOrders} from './garden-homestead.mjs';
@@ -933,4 +935,82 @@ test('Christmas errands roll over at Central midnight and market goods remain us
   assert.ok(!market(p.garden,CHRISTMAS_START).some(c=>c.seasonal));
   p.do('plant',{plot:0,seed:festive.id},CHRISTMAS_END+1000);
   assert.equal(p.garden.slots[0].seed.crop,'peppermint');
+});
+
+
+test('Every crop and pet has unique artwork and a valid ground anchor',()=>{
+  for(const [species,catalog] of [[CROPS,CROP_SPRITES],[PETS,PET_SPRITES]]){
+    assert.deepEqual(Object.keys(catalog).sort(),Object.keys(species).sort());
+    const slots=Object.values(catalog).map(({sheet,x,y,bottom})=>{
+      assert.ok(bottom>0&&bottom<1);
+      assert.ok(x>=0&&x<sheet.cols&&y>=0&&y<sheet.rows);
+      return sheet.url+' '+x+' '+y;
+    });
+    assert.equal(new Set(slots).size,slots.length);
+  }
+});
+
+test('Show Pasture frees a pen slot and returning preserves identity, ancestry and protection',()=>{
+  const p=play('pasture');
+  p.garden.coins=12000;
+  const hen=p.do('buyAnimal',{species:'chicken',sex:'female'});
+  const roo=p.do('buyAnimal',{species:'chicken',sex:'male'});
+  assert.throws(()=>p.do('pastureAnimal',{animal:hen.id}),/for shiny/);
+  p.do('breedAnimal',{animal:hen.id,father:roo.id});
+  p.garden.homestead.animals[0].shiny=true;
+  assert.throws(()=>p.do('pastureAnimal',{animal:hen.id}),/Welcome the baby/);
+  const born=p.garden.homestead.animals[0].pregnancy.ready;
+  const chick=p.do('birthAnimal',{animal:hen.id},born);
+  chick.shiny=true;
+  p.do('nameAnimal',{animal:chick.id,name:'Goldie'},born);
+  p.do('keepAnimal',{animal:chick.id,kept:true},born);
+  const before=p.garden.homestead.animals.find(a=>a.id===chick.id);
+  p.do('pastureAnimal',{animal:chick.id},born);
+  assert.equal(penOccupancy(p.garden.homestead,'chicken'),2);
+  assert.deepEqual(pasture(p.garden.homestead)[0].animal,before);
+  assert.ok(farmScene(p.garden.homestead).some(a=>a.id===chick.id&&a.pastured));
+  assert.throws(()=>p.do('sellAnimal',{animal:chick.id}),/no longer/);
+  const filler=p.do('buyAnimal',{species:'chicken',sex:'female'},born);
+  assert.throws(()=>p.do('returnAnimal',{animal:chick.id}),/Make room/);
+  p.do('sellAnimal',{animal:filler.id},born);
+  const returnedAt=before.matureAt+60000;
+  p.do('returnAnimal',{animal:chick.id},returnedAt);
+  assert.equal(pasture(p.garden.homestead).length,0);
+  const returned=p.garden.homestead.animals.find(a=>a.id===chick.id);
+  assert.deepEqual(returned,{...before,productAt:before.productAt+60000});
+});
+
+test('A recent sale can be bought back once for the price actually paid',()=>{
+  const p=play('buyback');
+  p.garden.coins=1500;
+  const a=p.do('buyAnimal',{species:'chicken',sex:'female'});
+  p.do('nameAnimal',{animal:a.id,name:'Poppy'});
+  const balance=p.garden.coins;
+  p.do('sellAnimal',{animal:a.id});
+  const [sale]=recentSales(p.garden.homestead);
+  assert.equal(sale.price,animalWorth(a,start));
+  assert.equal(sale.animal.name,'Poppy');
+  assert.equal(p.garden.coins,balance+sale.price);
+  p.do('buyBackAnimal',{animal:a.id});
+  assert.deepEqual(p.garden.homestead.animals,[sale.animal]);
+  assert.equal(p.garden.coins,balance);
+  assert.throws(()=>p.do('buyBackAnimal',{animal:a.id}),/no longer/);
+});
+
+test('A cloud write cannot silently start a fresh garden after the old save goes missing',()=>{
+  const store=new GardenStore({identity:{uid:'gardener'},user:{name:'Gardener'}});
+  store.hadCloudSave=true;
+  assert.throws(()=>store.cloudGarden(null),/could not be found/);
+});
+
+
+test('Animals with identical wander phases stay visible in separate parts of a pen',()=>{
+  const idWithSamePhase=['cow-0','cow-130'];
+  const herd=idWithSamePhase.map(id=>({id,species:'cow',sex:'female',coat:0,matureAt:start}));
+  const positions=[], noop=()=>{};
+  const ctx={save:noop,translate:(x,y)=>positions.push({x,y}),scale:noop,restore:noop};
+  const tools={oval:noop,path:noop,poly:noop};
+  for(const figure of farmFigures(ctx,herd,1234,start,tools))figure.draw();
+  assert.equal(positions.length,2);
+  assert.ok(Math.abs(positions[0].x-positions[1].x)>40);
 });

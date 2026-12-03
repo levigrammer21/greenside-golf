@@ -1,7 +1,8 @@
-import {LIVESTOCK} from './garden-homestead.mjs?v=4.5.0';
+import {LIVESTOCK} from './garden-homestead.mjs?v=4.6.0';
 
 export const FARM_MARKERS={
   barnyard:{x:545,y:749,title:'Barnyard',walkX:545,walkY:768},
+  pasture:{x:752,y:764,title:'Show Pasture',walkX:752,walkY:778},
   fishing:{x:945,y:538,title:'Fishing Dock',walkX:928,walkY:531},
   mill:{x:845,y:645,title:'Creek Mill',walkX:815,walkY:658}
 };
@@ -9,9 +10,12 @@ export const FARM_MARKERS={
 export const PENS=Object.keys(LIVESTOCK).map((species,i)=>({
   species,x:252+(i%3)*210,y:792+Math.floor(i/3)*137,w:174,h:107
 }));
+const PASTURE={x:666,y:691,w:172,h:72};
+const inEnclosure=(p,x,y)=>x>p.x-2&&x<p.x+p.w+2&&y>p.y-4&&y<p.y+p.h+3;
+export const pastureAt=(x,y)=>inEnclosure(PASTURE,x,y);
 
 export function penAt(x,y) {
-  return PENS.find(p=>x>p.x-2&&x<p.x+p.w+2&&y>p.y-4&&y<p.y+p.h+3);
+  return PENS.find(p=>inEnclosure(p,x,y));
 }
 
 export function farmTerrain(ctx,{round,oval,path,tree,bloomPatch}) {
@@ -40,6 +44,15 @@ export function farmTerrain(ctx,{round,oval,path,tree,bloomPatch}) {
     const x=128+(i*133)%865,y=i%2===0?1065:740;
     if(x<223||x>865||y>1040)tree(ctx,x,y,.54+(i%3)*.13,'barnyard'+i,i%3);
   }
+  const {x,y,w,h}=PASTURE;
+  round(ctx,x-5,y-4,w+10,h+8,12,'#566e533f');
+  round(ctx,x,y,w,h,10,'#aabb81','#81915e');
+  for(let i=0;i<27;i++){
+    const xx=x+8+i*37%(w-16),yy=y+7+i*19%(h-14);
+    oval(ctx,xx,yy,2+i%4,1.1,i%2?'#e5ce947d':'#677e525e');
+    if(i%4===0)bloomPatch(ctx,xx,yy,'pasture'+i,4);
+  }
+  for(const [a,b] of [[[x,y],[x+w,y]],[[x,y],[x,y+h]],[[x+w,y],[x+w,y+h]]])fence(ctx,path,a,b);
   for(let i=0;i<14;i++){
     const x=928+i*4,y=540+i*.88;
     round(ctx,x,y,4,25,1,i%2?'#b68c65':'#976c53','#77583f');
@@ -64,16 +77,20 @@ export function farmForeground(ctx,{path,sign}) {
     fence(ctx,path,[p.x,y],[p.x+p.w,y]);
     sign(ctx,p.x+p.w/2,y+3,LIVESTOCK[p.species].name+' Pen',false);
   }
+  fence(ctx,path,[PASTURE.x,PASTURE.y+PASTURE.h],[PASTURE.x+PASTURE.w,PASTURE.y+PASTURE.h]);
 }
 export function farmFigures(ctx,animals,t,now,tools){
   const {oval,path,poly}=tools;
+  const residents=new Map();
   return animals.flatMap(a=>{
-    const pen=PENS.find(p=>p.species===a.species);
+    const pen=a.pastured?PASTURE:PENS.find(p=>p.species===a.species);
     if(!pen)return [];
+    const place=residents.get(pen)??0, columns=a.pastured?3:4;
+    residents.set(pen,place+1);
     const seed=[...a.id].reduce((n,c)=>(Math.imul(n,31)+c.charCodeAt(0))|0,17)>>>0;
     const phase=seed%997, time=t*(.00058+(seed%5)*.000047);
-    const x=pen.x+pen.w*.5+Math.sin(time+phase)*62;
-    const y=pen.y+59+Math.cos(time*.67+phase)*21;
+    const x=pen.x+pen.w*(place%columns+.5)/columns+Math.sin(time+phase)*5;
+    const y=pen.y+(a.pastured?32:53)+Math.floor(place/columns)*(a.pastured?26:35)+Math.cos(time*.67+phase)*3;
     return [{y,draw(){
       const baby=now<a.matureAt,k=(baby?.75:1)*({chicken:.86,duck:.95,pig:1.13,goat:1.19,sheep:1.19,cow:1.42})[a.species];
       const colors={chicken:['#f7e8ce','#d89569'],duck:['#d8b679','#677c64'],pig:['#efb5ad','#b87873'],

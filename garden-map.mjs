@@ -1,13 +1,14 @@
-import {christmasOpen} from './garden-holiday.mjs?v=4.5.0';
-import {incubatorNests} from './garden-incubators.mjs?v=4.5.0';
-import {cropArt} from './garden-plant-art.mjs?v=4.5.0';
-import {detailedPet} from './garden-pet-art.mjs?v=4.5.0';
-import {layoutBeds,BED_SITES,EXHIBITS,PATH_SPOTS,PATH_STYLES,gardenPaths,specimens,bedSite,BUILD_GRID,GRID_STEP,gridHit,gridPieces,unplacedBeds,freeBedSquares} from './garden-landscape.mjs?v=4.5.0';
-import {awardColors,trophyScene} from './garden-endgame.mjs?v=4.5.0';
-import {lineScene} from './garden-homestead.mjs?v=4.5.0';
-import {CROPS, MUTATIONS, PETS, DECOR_SPOTS, START, random, phenotype, plotCount, weather, winterWeather, yardIds, mutationKeys, isShiny} from './garden-core.mjs?v=4.5.0';
+import {christmasOpen} from './garden-holiday.mjs?v=4.6.0';
+import {incubatorNests} from './garden-incubators.mjs?v=4.6.0';
+import {cropArt} from './garden-plant-art.mjs?v=4.6.0';
+import {detailedPet} from './garden-pet-art.mjs?v=4.6.0';
+import {CROP_SPRITES,PET_SPRITES,spriteLoaded,drawSprite,whenSpriteReady,cropTint,petTint} from './garden-sprites.mjs?v=4.6.0';
+import {layoutBeds,BED_SITES,EXHIBITS,PATH_SPOTS,PATH_STYLES,gardenPaths,specimens,bedSite,BUILD_GRID,GRID_STEP,gridHit,gridPieces,unplacedBeds,freeBedSquares} from './garden-landscape.mjs?v=4.6.0';
+import {awardColors,trophyScene} from './garden-endgame.mjs?v=4.6.0';
+import {lineScene,farmScene,LIVESTOCK_LIMIT,PASTURE_DISPLAY} from './garden-homestead.mjs?v=4.6.0';
+import {CROPS, MUTATIONS, PETS, DECOR_SPOTS, START, random, phenotype, plotCount, weather, winterWeather, yardIds, mutationKeys, isShiny} from './garden-core.mjs?v=4.6.0';
 
-import {FARM_MARKERS, farmTerrain, farmForeground, farmFigures, penAt} from './garden-farm-map.mjs?v=4.5.0';
+import {FARM_MARKERS, farmTerrain, farmForeground, farmFigures, penAt, pastureAt} from './garden-farm-map.mjs?v=4.6.0';
 
 const W=1120, H=1110;
 const minmax=(n,min,max)=>Math.max(min,Math.min(max,n));
@@ -253,22 +254,77 @@ function lobes(ctx,x,y,size,color,pumpkin=false) {
     ctx.fillStyle=highlight;ctx.fill();
   }
 }
+const cropMagic={
+  sunpeach:['#fff098','#ffc56e'],iris:['#f0d0ff','#aac4ff'],starfruit:['#ffffbd','#e8e89d'],
+  gooseberry:['#d7ffff','#a9f7c6'],jadegourd:['#cbffc8','#f6dc89'],cloudpear:['#f8f8e0','#bdeeff'],
+  goldenCarrot:['#fff3a0','#f3a542'],comet:['#fff49e','#ff9774','#e0a7ff'],
+  dragonmelon:['#ffbc63','#f96d53'],rainbow:['#b8efff','#fab9f6','#ffefa6','#b3efc8'],
+  midnightplum:['#d5c6ff','#a3a6ff'],worldapple:['#ffe793','#bcffc9','#ffaf82'],kingpumpkin:['#fff1a5','#ebb57e'],
+  frostpear:['#deffff','#acd5ff'],sugarplum:['#ffeabd','#ecb5e9']
+};
+function mote(ctx,x,y,r,color){
+  poly(ctx,[[x,y-r],[x+r*.44,y-r*.34],[x+r,y],[x+r*.42,y+r*.35],
+    [x,y+r],[x-r*.42,y+r*.34],[x-r,y],[x-r*.42,y-r*.34]],color);
+}
+function cropSpriteArt(ctx,record,sprite,spec,progress,t,mutations){
+  const scale=record.weight?minmax(Math.sqrt(record.weight/spec.weight),.66,3.12):.84+record.genes.size/240;
+  const size=(spec.family==='tree'?67:49)*Math.min(1.3,1+spec.tier*.009)*scale*(.72+progress*.28);
+  const colors=cropMagic[record.crop]??(spec.rare?[spec.color]:[]);
+  const clock=t*.001, phase=record.genes?.color??0;
+  const finish=record.crop==='dragonmelon'||record.crop==='comet'?'ember':
+    record.crop==='frostpear'||record.crop==='cloudpear'?'drift':'orbit';
+  const center=-size*.38;
+  if(colors.length)glow(ctx,0,center,size*.58,colors[0]+'58');
+  ctx.save();
+  ctx.rotate(Math.sin(clock+phase)*.018);
+  drawSprite(ctx,sprite,size,cropTint(record.genes,mutations));
+  ctx.restore();
+  for(let i=0;i<colors.length*3;i++){
+    const a=i*2.4+phase+clock*.56;
+    const life=(i*.47+clock*.46)%1;
+    const x=Math.cos(a)*size*(finish==='orbit'?.39:.31);
+    const y=finish==='orbit'?center+Math.sin(a)*size*.31:
+      center-size*.32*(finish==='ember'?life:1-life)+Math.sin(a)*size*.14;
+    const r=(1+(i%3)*.36)*(.72+life*.45);
+    if(finish==='ember')oval(ctx,x,y,r,r*1.6,colors[i%colors.length],.33);
+    else mote(ctx,x,y,r,colors[i%colors.length]);
+  }
+  mutations.forEach((id,i)=>{
+    const mutation=MUTATIONS[id];
+    if(!mutation)return;
+    const a=phase+i*2.4+clock*.38;
+    const x=Math.cos(a)*size*.4,y=center+Math.sin(a)*size*.4;
+    mote(ctx,x,y,id==='santagift'?3.6:2.25,mutation.color);
+    if(mutation.exotic||mutation.seasonal)oval(ctx,x+3,y+2,1.05,1.05,mutation.color);
+  });
+}
 function paintCrop(ctx,x,y,record,progress,t){
-  const spec=CROPS[record.crop];
+  const spec=CROPS[record.crop],sprite=CROP_SPRITES[record.crop], mutations=mutationKeys(record);
+  const bloom=spriteLoaded(sprite)?minmax((progress-.55)/.34,0,1):0;
   ctx.save();ctx.translate(x,y);
-  cropArt(ctx,{id:record.id,crop:record.crop,weight:record.weight,genes:record.genes,
-    mutations:mutationKeys(record),progress,t},spec,MUTATIONS,{oval,path,poly,glow});
+  if(bloom<1){
+    ctx.globalAlpha=1-bloom;
+    cropArt(ctx,{...record,mutations,progress,t},spec,MUTATIONS,{oval,path,poly,glow});
+  }
+  if(bloom){
+    ctx.globalAlpha=bloom;
+    cropSpriteArt(ctx,record,sprite,spec,progress,t,mutations);
+  }
   ctx.restore();
 }
 export function cropPortrait(canvas,record,t=0){
-  const ctx=canvas.getContext('2d');
-  ctx.save();ctx.clearRect(0,0,canvas.width,canvas.height);
-  const crop=CROPS[record.crop], size=Math.max(.88,Math.min(3.12,Math.sqrt(record.weight/crop.weight)));
-  const scale=Math.min(canvas.width/90,canvas.height/(crop.family==='tree'?92:73))/Math.max(1,size*.87);
-  ctx.translate(canvas.width/2,canvas.height*.72);ctx.scale(scale,scale);
-  oval(ctx,0,4,24,7,'#254f3f60');
-  paintCrop(ctx,0,0,record,1,t);
-  ctx.restore();
+  const render=()=>{
+    const ctx=canvas.getContext('2d');
+    ctx.save();ctx.clearRect(0,0,canvas.width,canvas.height);
+    const crop=CROPS[record.crop], size=minmax(Math.sqrt(record.weight/crop.weight)||1,.66,3.12);
+    const scale=Math.min(canvas.width/91,canvas.height/(crop.family==='tree'?95:76))/size;
+    ctx.translate(canvas.width/2,canvas.height*.84);ctx.scale(scale,scale);
+    oval(ctx,0,4*size,24*size,5*size,'#254f3f60');
+    paintCrop(ctx,0,0,record,1,t);
+    ctx.restore();
+  };
+  render();
+  whenSpriteReady(CROP_SPRITES[record.crop],()=>{if(canvas.isConnected)render();});
 }
 function plantArt(ctx,plot,plant,now,t,events) {
   const progress=minmax((now-plant.started)/Math.max(1,plant.ready-plant.started),.06,1);
@@ -278,7 +334,7 @@ function plantArt(ctx,plot,plant,now,t,events) {
   oval(ctx,x+4,y+1,18*(.48+progress*.52),7,'#2b362949');
   paintCrop(ctx,x,y,result,progress,t);
   if(ready){
-    if(mutationKeys(result).length>=3||CROPS[result.crop].rare)
+    if(!spriteLoaded(CROP_SPRITES[result.crop])&&(mutationKeys(result).length>=3||CROPS[result.crop].rare))
       glow(ctx,x,y-20,35,(MUTATIONS[result.mutation]?.color??CROPS[result.crop].color)+'55');
     const bx=x+23,by=y-19+.7*Math.sin(t/270+x);
     oval(ctx,bx,by,5.5,5.5,result.mutation?'#ffe4a4':'#f7ebbc');
@@ -289,6 +345,7 @@ function plantArt(ctx,plot,plant,now,t,events) {
   }
 }
 export const PET_COATS=['#fae7cb','#d2a47d','#8f715e','#aa9db8','#c0b077','#a1c3a2'];
+const showcasePet={owl:38,dragon:54,phoenix:56,griffin:49,unicorn:47,moonhare:44,northfox:47,koi:45};
 function companion(ctx,x,y,pet,t) {
   if(!pet)return;
   const species=PETS[pet.species], kind=species.shape;
@@ -298,6 +355,22 @@ function companion(ctx,x,y,pet,t) {
   const bob=Math.sin(t/175)*1.1, flying=['fly','wings','fish'].includes(kind);
   const py=y+(flying?-9:0)+bob;
   oval(ctx,x,y+5,8,3,'#35473055');
+  const sprite=PET_SPRITES[pet.species];
+  if(spriteLoaded(sprite)){
+    const special=['Epic','Legendary','Mythic'].includes(species.rarity), shimmer=shiny?coat:species.color;
+    const size=showcasePet[pet.species]??(special?38:32);
+    if(special||shiny)glow(ctx,x,py-size*.28,size*.63,shimmer+(shiny?'87':'4a'));
+    ctx.save();
+    ctx.translate(x,py+4);ctx.rotate(Math.sin(t/(flying?380:590))*(flying?.045:.023));
+    drawSprite(ctx,sprite,size,petTint(pet,shiny),pet.mark);
+    ctx.restore();
+    if(special||shiny)for(let i=0;i<(shiny?5:3);i++){
+      const phase=t/590+i*2.4, r=shiny?1.72:1.05;
+      const xx=x+Math.cos(phase)*size*.41,yy=py-size*.35+Math.sin(phase)*size*.3;
+      mote(ctx,xx,yy,r,i%2?shimmer:'#fff5c1');
+    }
+    return;
+  }
   if(['turtle','shell','crab','axolotl'].includes(kind)){
     if(shiny)glow(ctx,x,py-3,22,coat+'a0');
     detailedPet(ctx,x,py,kind,coat,shiny?{...species,color:coat}:species,pet.mark,t,{oval,path,poly});
@@ -367,9 +440,16 @@ function companion(ctx,x,y,pet,t) {
   if(kind==='frog')oval(ctx,x-4,py-5,.85,.85,'#404135');
 }
 export function petPortrait(canvas,pet) {
-  const ctx=canvas.getContext('2d');
-  ctx.scale(4.5,4.5);
-  companion(ctx,canvas.width/9,canvas.height/9+4,pet,90);
+  const render=()=>{
+    const ctx=canvas.getContext('2d');
+    ctx.clearRect(0,0,canvas.width,canvas.height);
+    const scale=Math.min(canvas.width/54,canvas.height/55);
+    ctx.save();ctx.translate(canvas.width/2,canvas.height*.92);ctx.scale(scale,scale);
+    companion(ctx,0,0,pet,90);
+    ctx.restore();
+  };
+  render();
+  whenSpriteReady(PET_SPRITES[pet.species],()=>{if(canvas.isConnected)render();});
 }
 function person(ctx,p,t,moving,visitor,facing,winter) {
   ctx.save();ctx.translate(p.x,p.y);
@@ -591,7 +671,7 @@ const landmarks=Object.entries(PLACES);
 const farmSpots=Object.entries(FARM_MARKERS);
 const bounded=(x,y)=>({x:minmax(x,BOUNDS.left,BOUNDS.right),y:minmax(y,BOUNDS.top,BOUNDS.bottom)});
 function walkingSpace(x,y,beds) {
-  if(penAt(x,y)||(y>595&&x>(y<785?864:878)))return false;
+  if(penAt(x,y)||pastureAt(x,y)||(y>595&&x>(y<785?864:878)))return false;
   if(x<BOUNDS.left||x>BOUNDS.right||y<BOUNDS.top||y>BOUNDS.bottom)return false;
   if(landmarks.some(([key,p])=>x>p.x-(key==='bench'?56:44)&&x<p.x+(key==='bench'?72:54)&&y>p.y-45&&y<p.y+12))return false;
   return !beds.some(p=>Math.abs(p.x-x)<35&&y>=p.y-26&&y<=p.y+27);
@@ -775,7 +855,8 @@ export function mountMap(canvas, get, select, open, decorate) {
     for(const [name,place] of farmSpots){
       if(state.view&&name!=='mill')continue;
       const pen=name==='barnyard'?penAt(x,y):null;
-      if(pen||(Math.abs(x-place.x)<47&&y>place.y-(name==='mill'?65:30)&&y<place.y+30)){
+      if(pen||(name==='pasture'&&pastureAt(x,y))||
+        (Math.abs(x-place.x)<47&&y>place.y-(name==='mill'?65:30)&&y<place.y+30)){
         if(!pen)focus(place.walkX,place.walkY);
         open(name,pen?.species);return;
       }
@@ -929,7 +1010,7 @@ export function mountMap(canvas, get, select, open, decorate) {
     const roamed=roam(reduced.matches?0:dt,t,outside,obstacles(),state.view?v.owner:'home');
     for(const {walker,pet} of roamed)
       figures.push({y:walker.y,draw:()=>companion(ctx,walker.x,walker.y,pet,tm+walker.speed*12000)});
-    const livestock=state.view?state.view.farmAnimals??[]:g.homestead?.animals??[];
+    const livestock=state.view?state.view.farmAnimals??[]:farmScene(g.homestead,LIVESTOCK_LIMIT+PASTURE_DISPLAY);
     figures.push(...farmFigures(ctx,livestock,tm,now,{oval,path,poly}));
     if(pet)figures.push({y:petPos.y,draw:()=>companion(ctx,petPos.x,petPos.y,pet,tm)});
     figures.push({y:position.y,draw:()=>person(ctx,position,tm,moving,!!state.view,facing,christmas)});
@@ -1029,7 +1110,7 @@ export function mountMap(canvas, get, select, open, decorate) {
       const p=FARM_MARKERS[name];
       if(!p)return;
       focus(p.walkX,p.walkY);
-      if(name==='barnyard')center.y=720;
+      if(name==='barnyard'||name==='pasture')center.y=720;
       else center.x=790;
     },
     focusPlot(i,fn){

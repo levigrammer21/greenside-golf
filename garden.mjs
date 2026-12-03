@@ -1,27 +1,28 @@
-import {CHRISTMAS_END,christmasOpen,christmasReset,winterState,WINTER_ERRANDS,WINTER_MARKET,WINTER_SKIES} from './garden-holiday.mjs?v=4.5.0';
-import {GARDEN_PATCH_NOTES} from './garden-patch-notes.mjs?v=4.5.0';
-import {STALKS,STALK_FEE,stalkTick,stalkClose,stalkHolding,stalkPrice,tradeQuote} from './garden-stalks.mjs?v=4.5.0';
-import {INCUBATOR_PRICES,incubatorCount,incubatorNests,firstFreeIncubator} from './garden-incubators.mjs?v=4.5.0';
-import {advancedTasks,progressText} from './garden-quest-progress.mjs?v=4.5.0';
-import {BED_SITES,EXHIBITS,PATH_SPOTS,PATH_STYLES,siteOccupant,bedSite,unplacedBeds,freeBedSquares,specimens,gardenPaths,BUILD_GRID,gridPieces,pieceAt,storedDecor,stashKey,placementConflict} from './garden-landscape.mjs?v=4.5.0';
-import {tackle,encounter,specialFish,fishPortrait} from './garden-tackle.mjs?v=4.5.0';
-import {endgameUI} from './garden-endgame-ui.mjs?v=4.5.0';
-import {fairRound,fairSeason,millDone,MILL_TRACKS,awardColors} from './garden-endgame.mjs?v=4.5.0';
+import {CHRISTMAS_END,christmasOpen,christmasReset,winterState,WINTER_ERRANDS,WINTER_MARKET,WINTER_SKIES} from './garden-holiday.mjs?v=4.6.0';
+import {GARDEN_PATCH_NOTES} from './garden-patch-notes.mjs?v=4.6.0';
+import {STALKS,STALK_FEE,stalkTick,stalkClose,stalkHolding,stalkPrice,tradeQuote} from './garden-stalks.mjs?v=4.6.0';
+import {INCUBATOR_PRICES,incubatorCount,incubatorNests,firstFreeIncubator} from './garden-incubators.mjs?v=4.6.0';
+import {advancedTasks,progressText} from './garden-quest-progress.mjs?v=4.6.0';
+import {BED_SITES,EXHIBITS,PATH_SPOTS,PATH_STYLES,siteOccupant,bedSite,unplacedBeds,freeBedSquares,specimens,gardenPaths,BUILD_GRID,gridPieces,pieceAt,storedDecor,stashKey,placementConflict} from './garden-landscape.mjs?v=4.6.0';
+import {tackle,encounter,specialFish,fishPortrait} from './garden-tackle.mjs?v=4.6.0';
+import {endgameUI} from './garden-endgame-ui.mjs?v=4.6.0';
+import {fairRound,fairSeason,millDone,MILL_TRACKS,awardColors} from './garden-endgame.mjs?v=4.6.0';
 import {
   CROPS, MUTATIONS, EGGS, PETS, EXPANSIONS, DECOR, FAIR_CLASSES, GARDEN_VERSION, WEATHER, MILESTONES, FERTILIZERS, seedBuyback, ordinarySeed, spareSeedIds, uniqueSeedReason,
   BREEDING_LESSONS, BREEDING_CONTRACTS, CLUB_PRIZE, SHINY_CHANCE,
   weather, winterWeather, market, orders, ordersEnd, fairWeek, fairEnd, weightLabel, saleLabel, duration,
   level, levelTarget, plotCount, petOf, phenotype, compatible, canFair, seedGroups, previewSeed, seedInheritance, yardIds, YARD_LIMIT, mutationKeys, inheritedKeys, pendingWeather, random, standoutCrop, compostCost, crossCost, marketPayout, milestoneProgress,
   breedingLesson, breedingMatch, seedBonusChance, clubProject, clubTotal, clubComplete, clubMatch, awayReport, isShiny
-} from './garden-core.mjs?v=4.5.0';
-import {gardenAudio} from './garden-audio.mjs?v=4.5.0';
-import {gardenMusic} from './garden-music.mjs?v=4.5.0';
-import {STORAGE_LIMIT,stockItems} from './garden-inventory.mjs?v=4.5.0';
-import {GardenStore} from './garden-store.mjs?v=4.5.0';
-import {mountMap, cropPortrait, petPortrait, PET_COATS} from './garden-map.mjs?v=4.5.0';
-import {FISH,LIVESTOCK,homestead,adult,animalPrice,animalTitle,animalWorth,animalSaleBlock,sexLabel,canFoundLine,penCapacity,penPrice,penOccupancy,productReady,productWorth,townEnds} from './garden-homestead.mjs?v=4.5.0';
-import {HANDS,handState,handActive,crewPen,crewDose,pendingCrew} from './garden-crew.mjs?v=4.5.0';
-import {homesteadUI,playFishing} from './garden-homestead-ui.mjs?v=4.5.0';
+} from './garden-core.mjs?v=4.6.0';
+import {gardenAudio} from './garden-audio.mjs?v=4.6.0';
+import {gardenMusic} from './garden-music.mjs?v=4.6.0';
+import {STORAGE_LIMIT,stockItems} from './garden-inventory.mjs?v=4.6.0';
+import {GardenStore} from './garden-store.mjs?v=4.6.0';
+import {CROP_SPRITES,PET_SPRITES,preloadSprites,spriteStyle,petTint,cropTint} from './garden-sprites.mjs?v=4.6.0';
+import {mountMap, cropPortrait, petPortrait, PET_COATS} from './garden-map.mjs?v=4.6.0';
+import {FISH,LIVESTOCK,homestead,adult,animalPrice,animalTitle,animalWorth,animalSaleBlock,sexLabel,canFoundLine,penCapacity,penPrice,penOccupancy,productReady,productWorth,townEnds,pasture,recentSales} from './garden-homestead.mjs?v=4.6.0';
+import {HANDS,handState,handActive,crewPen,crewDose,pendingCrew} from './garden-crew.mjs?v=4.6.0';
+import {homesteadUI,playFishing} from './garden-homestead-ui.mjs?v=4.6.0';
 import {esc, icon, toast, modal} from './ui.mjs?v=1.2.0';
 
 const TABS=[
@@ -72,9 +73,19 @@ function listOptions(items, name, format) {
   return '<select name="'+name+'" required><option value="" disabled selected>Choose '+(name==='friend'?'a friend':'a seed')+'</option>'+
     items.map(x=>'<option value="'+keyOf(x.id??x.uid)+'">'+esc(format(x))+'</option>').join('')+'</select>';
 }
+function spriteArt(sprite,tint){
+  return '<i class="bb-sprite" aria-hidden="true" style="'+spriteStyle(sprite,tint)+'"></i>';
+}
 function artCrop(p) {
-  const species=CROPS[p.crop];
-  return token(species.icon,MUTATIONS[p.mutation]?.color??species.color);
+  const species=CROPS[p.crop], sprite=CROP_SPRITES[p.crop];
+  const color=MUTATIONS[mutationKeys(p)[0]]?.color??species.color;
+  return '<span class="bb-item-icon bb-sprite-icon" style="--swatch:'+color+'">'+
+    spriteArt(sprite,cropTint(p.genes,mutationKeys(p)))+'</span>';
+}
+function artPet(p) {
+  const species=PETS[p.species], shiny=isShiny(p);
+  return '<span class="bb-item-icon bb-sprite-icon '+(shiny?'is-shiny':'')+'" style="--swatch:'+species.color+'">'+
+    spriteArt(PET_SPRITES[p.species],petTint(p,shiny))+'</span>';
 }
 const farmUI=homesteadUI({btn,empty,esc,genes,hint,row,saleLabel,section,tags,timer,token,weightLabel});
 const endUI=endgameUI({btn,empty,esc,hint,row,saleLabel,section,tags,timer,token});
@@ -89,13 +100,14 @@ const actionSound={
   sell:'coins',sellAll:'coins',sellCrops:'coins',sellSeeds:'coins',quickSeedSell:'coins',lockStock:'lock',marketClaim:'coins',sellAnimal:'coins',sellAnimals:'coins',keepAnimal:'lock',
   sellStock:'coins',sellFish:'coins',sellCreel:'coins',fillTown:'coins',order:'coins',
   breedAnimal:'breed',collectAnimal:'goods',collectBarn:'goods',incubate:'goods',
-  saveSeed:'seed',cross:'seed',birthAnimal:'hatch',hatch:'hatch',fairClaim:'rare',foundLine:'hatch',millDonate:'goods'
+  saveSeed:'seed',cross:'seed',birthAnimal:'hatch',pastureAnimal:'lock',returnAnimal:'goods',buyBackAnimal:'buy',hatch:'hatch',fairClaim:'rare',foundLine:'hatch',millDonate:'goods'
 };
 
 export async function mountGarden(host,{store,active,go}) {
   const service=new GardenStore(store);
   await service.start();
   if(!active())return ()=>{};
+  preloadSprites();
   const soundEnabled=()=>store.user?.sound!==false;
   const audio=gardenAudio(soundEnabled);
   const music=gardenMusic();
@@ -119,7 +131,7 @@ export async function mountGarden(host,{store,active,go}) {
   try{lastSeen=Number(localStorage.getItem(seenKey));}catch{}
   let recap=awayReport(garden,lastSeen,Date.now());
   const phone=matchMedia('(max-width: 600px) and (orientation: portrait)');
-  const navName=id=>TABS.find(t=>t[0]===id)?.[1]??({bench:'Greenhouse',breeding:'Breeding Board',club:'Club Order',catalog:'Player Shop',boards:'Crop Records',barnyard:'Barnyard',herd:'Herd Manager',fairSeason:'County Fair',trophies:'Trophy Shelf',mill:'Creek Mill',lines:'Breeding Book',layout:'Garden Designer',christmas:'Christmas in the Creek',showcase:'Showcase Beds',tackle:'Tackle Shop',fishing:'Creek Fishing',fishRecords:'Fishing Records',town:'Town Orders',crew:'Farmhands',fertilizerBeds:'Fertilizer Assignments',stalks:'Stalk Market',storage:'Storage',journal:'Journal'}[id]??'Garden');
+  const navName=id=>TABS.find(t=>t[0]===id)?.[1]??({bench:'Greenhouse',breeding:'Breeding Board',club:'Club Order',catalog:'Player Shop',boards:'Crop Records',barnyard:'Barnyard',herd:'Herd Manager',pasture:'Show Pasture',animalSales:'Recent animal sales',fairSeason:'County Fair',trophies:'Trophy Shelf',mill:'Creek Mill',lines:'Breeding Book',layout:'Garden Designer',christmas:'Christmas in the Creek',showcase:'Showcase Beds',tackle:'Tackle Shop',fishing:'Creek Fishing',fishRecords:'Fishing Records',town:'Town Orders',crew:'Farmhands',fertilizerBeds:'Fertilizer Assignments',stalks:'Stalk Market',storage:'Storage',journal:'Journal'}[id]??'Garden');
   const clock=()=>Date.now();
   const actor=()=>garden.seeds.find(s=>s.id===seedId&&!s.locked)||null;
   function loadPane(id){
@@ -210,7 +222,7 @@ export async function mountGarden(host,{store,active,go}) {
     const selected=actor();
     return '<div class="bb-seeds">'+groups.map(group=>{
       const crop=CROPS[group.crop], on=selected?.crop===group.crop;
-      return btn(token(crop.icon,crop.color)+'<span><b>'+esc(crop.name)+'</b><small>'+esc(groupCount(group))+'</small></span>',
+      return btn(artCrop(group)+'<span><b>'+esc(crop.name)+'</b><small>'+esc(groupCount(group))+'</small></span>',
         'seedGroup',group.crop,'seed '+(on?'is-selected':''),'aria-pressed="'+on+'"');
     }).join('')+'</div>';
   }
@@ -389,7 +401,7 @@ export async function mountGarden(host,{store,active,go}) {
     const rows=only?line(seeds[0]):groups.map(group=>{
       const spec=CROPS[group.crop], n=group.seeds.length, unique=group.seeds.filter(uniqueSeedReason).length;
       return '<details class="bb-seed-group bb-sale-group" data-sale-group data-history-key="'+esc(group.crop)+'" '+(groups.length<=3?'open':'')+'><summary>'+
-        token(spec.icon,spec.color)+'<span><b>'+esc(spec.name)+'</b><small data-sale-count>0 of '+n+' selected</small></span>'+
+        artCrop(group)+'<span><b>'+esc(spec.name)+'</b><small data-sale-count>0 of '+n+' selected</small></span>'+
         (unique?tags(unique+' unique','bb-unique-seed'):'')+'</summary>'+
         '<div class="bb-sale-crop-actions">'+btn('Select this crop','seedSaleSelect','crop','quiet','aria-label="Select '+esc(spec.name)+' seeds" '+(group.seeds.every(s=>s.locked)?'disabled':''))+
         '</div>'+group.seeds.map(line).join('')+'</details>';
@@ -561,7 +573,7 @@ export async function mountGarden(host,{store,active,go}) {
     const now=clock(), open=christmasOpen(now), state=winterState(garden,now), sky=winterWeather(now);
     const market=Object.entries(WINTER_MARKET).map(([id,offer])=>{
       const spec=({seed:CROPS,egg:EGGS,decor:DECOR})[offer.kind][offer.asset];
-      return row({art:token(spec.icon,spec.color),title:esc(spec.name),sub:
+      return row({art:offer.kind==='seed'?artCrop({crop:offer.asset}):token(spec.icon,spec.color),title:esc(spec.name),sub:
         (offer.kind==='seed'?offer.count+' seed'+(offer.count===1?'':'s'):offer.kind==='egg'?'Four festival companions':'Place through Garden Designer')+
           ' · '+offer.price+' Bells',
         actions:'<div class="bb-small-actions">'+(offer.kind==='egg'?btn('Odds','eggOdds',offer.asset,'quiet'):'')+
@@ -606,7 +618,7 @@ export async function mountGarden(host,{store,active,go}) {
     })).join(''):empty('This gardener hasn’t put a crop on display yet.'))+
       (view.trophies?.length?section('Trophy Shelf',view.trophies.map(a=>row({art:token(a.tone==='ribbon'?'🎗':'🏆',awardColors[a.tone]),title:esc(a.title)})).join('')):'')+
       (view.featuredLine?endUI.tree(view.featuredLine):'')+
-      (view.pet?section('Companion',row({art:token(PETS[view.pet.species].icon,PET_COATS[view.pet.coat]),
+      (view.pet?section('Companion',row({art:artPet(view.pet),
         title:esc(petTitle(view.pet)),sub:esc(getPetLook(view.pet))})):'' );
     const ready=garden.slots.filter(p=>p&&!p.hold&&clock()>=p.ready).length;
     const expansion=EXPANSIONS[garden.expansion+1];
@@ -639,7 +651,7 @@ export async function mountGarden(host,{store,active,go}) {
   }
   function shopPane() {
     const offers=market(garden,clock()), rare=offers.filter(o=>o.rare);
-    const line=o=>row({art:token(o.icon,o.color),title:esc(o.name),sub:esc(o.locked?'Garden Level '+o.tier:
+    const line=o=>row({art:artCrop({crop:o.id}),title:esc(o.name),sub:esc(o.locked?'Garden Level '+o.tier:
       duration(o.time*1000)+' to grow · '+(o.harvests>1?o.harvests+' harvests':'one harvest'))+
       (o.rare?' '+tags(o.rarity,'mutation')+' '+(!o.locked?tags(o.left+' in stock'):''):''),
       actions:btn(saleLabel(o.price)+' coins','buy',o.id,'',o.locked||o.left===0?'disabled':'')});
@@ -659,7 +671,7 @@ export async function mountGarden(host,{store,active,go}) {
       '<div class="bb-small-actions">'+btn('Player Shop','tab','catalog','primary')+btn('Stalk Market','tab','stalks')+btn('Garden Goals','sheet','milestones')+btn('Club Order','tab','club')+btn('County Fair','tab','fairSeason')+'</div>'+
       section('Stand Orders',orders(g,clock()).map(o=>{
         const c=CROPS[o.crop],have=tally(g,o);
-        return row({art:token(c.icon,c.color),title:o.qty+' × '+(o.mutation?'Mutated ':'')+esc(c.name),sub:o.done?'Filled':
+        return row({art:artCrop({crop:o.crop}),title:o.qty+' × '+(o.mutation?'Mutated ':'')+esc(c.name),sub:o.done?'Filled':
           o.lock?'Garden Level '+Math.max(c.tier,o.mutation?3:1):Math.min(have,o.qty)+' / '+o.qty+' ready · '+saleLabel(o.payout)+' coins',
           actions:o.done?tags('✓ Filled'):btn('Fill','fill',o.id,'',o.lock||have<o.qty?'disabled':'')});
       }).join(''),timer(ordersEnd(clock()),'New orders'))+
@@ -751,7 +763,7 @@ export async function mountGarden(host,{store,active,go}) {
     const nests=incubatorNests(g), free=firstFreeIncubator(g), outside=yardIds(g);
     const display=p=>{
       const type=PETS[p.species],following=p.id===g.pet,roaming=outside.includes(p.id);
-      return row({art:token(type.icon,PET_COATS[p.coat]),title:esc(petTitle(p)),
+      return row({art:artPet(p),title:esc(petTitle(p)),
         sub:(following?'Following · Bond '+current.bond:roaming?'Roaming the garden':'In storage')+' '+tags(type.rarity,type.rarity==='Mythic'||type.rarity==='Legendary'?'mutation':'')+' '+shinyTag(p),
         actions:btn('Manage','pet',p.id,following?'is-selected':'')});
     };
@@ -788,7 +800,7 @@ export async function mountGarden(host,{store,active,go}) {
         '<div><b>'+saleLabel(v)+'</b><span>'+k+'</span></div>').join('')+'</div>'+
       section('Field Notes',Object.entries(CROPS).map(([id,c])=>{
         const log=g.journal[id];
-        return row({art:token(log||!c.rare?c.icon:'✧',log?c.color:'#ddd9b9'),
+        return row({art:log||!c.rare?artCrop({crop:id,mutations:log?.mutations}):token('✧','#ddd9b9'),
           title:esc(c.name),sub:log?saleLabel(log.best)+' coins · Gen '+log.generation+
             ' '+log.mutations.map(m=>tags(MUTATIONS[m].name,'mutation')).join(' '):esc(c.rarity)+' · No harvest recorded',
           actions:btn('Rankings','cropBoard',id)});
@@ -857,7 +869,7 @@ export async function mountGarden(host,{store,active,go}) {
       l.status==='open'&&(marketFilter==='all'||marketFilter===l.kind));
     return intro+tools+section(marketFilter==='mine'?'Your Listings':'For Sale',visible.length?visible.map(l=>{
       const pet=l.kind==='pet', item=l.asset, own=l.seller===service.uid;
-      return row({art:pet?token(PETS[item.species].icon,PET_COATS[item.coat]):artCrop(item),
+      return row({art:pet?artPet(item):artCrop(item),
         title:esc(pet?chipText(item):cropName(item)+' seed'),
         sub:esc(l.status==='sold'?'Sold · Collect '+saleLabel(marketPayout(l.price))+' coins':
           saleLabel(l.price)+' coins · '+(own?'Your listing':l.name))+' '+
@@ -922,6 +934,8 @@ export async function mountGarden(host,{store,active,go}) {
     barnyard:()=>farmUI.farm(homestead(garden),animalSpecies,clock(),{
       breeder:handState(garden,'breeder'),auto:crewPen(garden,animalSpecies)}),crew:crewPane,
     herd:()=>farmUI.herd(homestead(garden),clock(),{species:herdSpecies,sex:herdSex,sort:herdSort,picked:herdPicked}),
+    pasture:()=>farmUI.showPasture(homestead(garden),clock()),
+    animalSales:()=>farmUI.sales(homestead(garden),clock(),garden.coins),
     fishing:()=>farmUI.fishing(homestead(garden)),tackle:()=>farmUI.gearShop(homestead(garden),garden.coins),
     showcase:showcasePane,layout:layoutPane,christmas:winterPane,
     fishRecords:()=>farmUI.records(homestead(garden),fishSpecies,fishBoard,service.mode),
@@ -985,7 +999,8 @@ export async function mountGarden(host,{store,active,go}) {
   }
   function tickKey() {
     const now=clock();
-    const farm=tab==='herd'?homestead(garden).animals.map(a=>adult(a,now)):
+    const farm=tab==='pasture'?pasture(homestead(garden)).map(({animal})=>adult(animal,now)):
+      tab==='herd'?homestead(garden).animals.map(a=>adult(a,now)):
       tab==='barnyard'?homestead(garden).animals.map(a=>[a.id,adult(a,now),productReady(a,now),a.breedAfter<=now,a.pregnancy?.ready<=now].join(':')):[];
     return [weather(now).end,townEnds(now),tab==='stalks'?stalkTick(now):'',...farm,Object.values(garden.crew?.jobs??{}).map(hand=>hand.paidUntil<=now).join(','),ordersEnd(now),fairWeek(now),christmasOpen(now),christmasReset(now),...incubatorNests(garden).map(egg=>egg&&now>=egg.ready),
       ...garden.slots.map(p=>p&&now>=p.ready)].join('/');
@@ -1572,13 +1587,27 @@ export async function mountGarden(host,{store,active,go}) {
       }).join(''));
     }
     if(kind==='petsGuide'){
-      const unlocked=new Set(g.pets.map(p=>p.species));
+      const owned=new Set(g.pets.map(p=>p.species));
       const shinies=new Set(g.pets.filter(isShiny).map(p=>p.species));
-      return newSheet('Pet Collection · '+unlocked.size+' / '+Object.keys(PETS).length,
+      return newSheet('Pet Collection · '+owned.size+' / '+Object.keys(PETS).length,
         hint(shinies.size+' shiny species collected · '+(SHINY_CHANCE*100)+'% chance for every hatch')+
-        Object.entries(PETS).map(([id,p])=>row({art:token(p.icon,p.color),title:esc(p.name),
-          sub:tags(p.rarity,'mutation')+' '+esc(p.perk)+' '+(unlocked.has(id)?tags('Owned'):'')+
-            (shinies.has(id)?' '+shinyTag({variant:'shiny'}):'')})).join(''));
+        '<div class="bb-pet-gallery">'+Object.entries(PETS).map(([id,p])=>
+          btn(spriteArt(PET_SPRITES[id],petTint({species:id},shinies.has(id)))+
+            '<strong>'+esc(p.name)+'</strong><small>'+esc(p.rarity)+(shinies.has(id)?' · ✦ Shiny':owned.has(id)?' · Owned':'')+'</small>',
+            'petSpecies',id,'bb-pet-gallery-card','data-rarity="'+p.rarity+'" style="--pet-accent:'+p.color+'"')).join('')+'</div>');
+    }
+    if(kind==='petSpecies'){
+      const spec=PETS[id];
+      if(!spec)return;
+      const owned=g.pets.filter(p=>p.species===id);
+      const eggs=Object.entries(EGGS).filter(([,egg])=>egg.species.includes(id));
+      return newSheet(spec.name,
+        '<div class="bb-pet-showpiece" style="--pet-accent:'+spec.color+'">'+spriteArt(PET_SPRITES[id])+'</div>'+
+        '<div class="bb-small-actions">'+tags(spec.rarity,'mutation')+(owned.length?tags(owned.length+' owned'):'')+'</div>'+
+        hint(spec.perk)+section('Eggs',eggs.map(([key,egg])=>row({art:token(egg.icon,egg.color),title:esc(egg.name),
+          actions:btn('View odds','eggOdds',key,'quiet')})).join(''))+
+        (owned.length?section('Your Pets',owned.map(p=>row({art:artPet(p),title:esc(petTitle(p)),sub:shinyTag(p),
+          actions:btn('Manage','pet',p.id,'quiet')})).join('')):''));
     }
     if(kind==='eggOdds'){
       const egg=EGGS[id];
@@ -1586,7 +1615,7 @@ export async function mountGarden(host,{store,active,go}) {
       return newSheet(egg.name+' Odds',hint('Any pet from this egg has a '+(SHINY_CHANCE*100)+'% chance to be shiny.')+
         egg.species.map((species,i)=>{
         const p=PETS[species];
-        return row({art:token(p.icon,p.color),title:esc(p.name),sub:tags(p.rarity,'mutation')+' '+esc(p.perk),
+        return row({art:artPet({species}),title:esc(p.name),sub:tags(p.rarity,'mutation')+' '+esc(p.perk),
           actions:tags(String(egg.odds[i])+'%')});
       }).join(''));
     }
@@ -1609,7 +1638,7 @@ export async function mountGarden(host,{store,active,go}) {
       const own=listing.seller===service.uid,item=listing.asset,pet=listing.kind==='pet';
       const price=saleLabel(listing.price)+' coins';
       return newSheet(pet?chipText(item):cropName(item)+' seed',
-        row({art:pet?token(PETS[item.species].icon,PET_COATS[item.coat]):artCrop(item),
+        row({art:pet?artPet(item):artCrop(item),
           title:esc(price),sub:esc(own?'Your listing':listing.name)})+
         (pet?shinyTag(item)+hint(PETS[item.species].rarity+' · '+PETS[item.species].perk):mutationTag(item)+seedMetrics(item))+
         (own?listing.status==='open'?btn('Cancel and Return Item','marketReturn',id,'primary'):
@@ -1632,7 +1661,7 @@ export async function mountGarden(host,{store,active,go}) {
         const crop=CROPS[group.crop];
         const entries=handActive(g,'sorter',clock())?group.seeds:
           group.seeds.slice().sort((a,b)=>b.generation-a.generation||Number(!!b.mutation)-Number(!!a.mutation));
-        return '<details class="bb-seed-group" data-seed-crop="'+esc(group.crop)+'" data-history-key="'+esc(group.crop)+'" '+(open?'open':'')+'><summary>'+token(crop.icon,crop.color)+
+        return '<details class="bb-seed-group" data-seed-crop="'+esc(group.crop)+'" data-history-key="'+esc(group.crop)+'" '+(open?'open':'')+'><summary>'+artCrop(group)+
           '<span><b>'+esc(crop.name)+'</b><small data-seed-shown="'+esc(groupCount(group))+'">'+esc(groupCount(group))+'</small></span></summary>'+
           entries.map((seed,i)=>{
             const stat=previewSeed(seed,g);
@@ -1671,7 +1700,7 @@ export async function mountGarden(host,{store,active,go}) {
       const o=market(g,clock()).find(p=>p.id===id);
       if(!o)return;
       const options=[1,2,5].filter(n=>o.left===null||n<=o.left);
-      return newSheet(o.name,row({art:token(o.icon,o.color),title:'Seed packet',sub:duration(o.time*1000)+' to grow'})+
+      return newSheet(o.name,row({art:artCrop({crop:o.id}),title:'Seed packet',sub:duration(o.time*1000)+' to grow'})+
         '<div class="bb-small-actions">'+options.map(n=>btn(n+' · '+saleLabel(o.price*n)+' coins','confirmBuy',id,n===1?'primary':'',
           'data-qty="'+n+'" '+(g.coins<o.price*n?'disabled':''))).join('')+'</div>');
     }
@@ -1732,9 +1761,11 @@ export async function mountGarden(host,{store,active,go}) {
       const petState=following?'Following you':roaming?'Roaming the garden':'In storage';
       const banner=hatched?'<div class="bb-hatch '+(isShiny(p)?'bb-shiny-hatch':'')+'" style="--coat:'+PET_COATS[p.coat]+'"><span aria-hidden="true">✦</span>'+
         '<div class="bb-egg-crack">🥚</div><canvas class="bb-hatch-pet" width="192" height="154" aria-label="'+
-        esc(getPetLook(p))+'"></canvas><span aria-hidden="true">✧</span></div>':'';
+        esc(petTitle(p))+'"></canvas><span aria-hidden="true">✧</span></div>':
+        '<div class="bb-pet-showpiece" style="--pet-accent:'+species.color+'">'+
+        spriteArt(PET_SPRITES[p.species],petTint(p,isShiny(p)))+'</div>';
       const reveal=newSheet(hatched?(isShiny(p)?'A shiny pet hatched!':'Look who hatched!'):petTitle(p),banner+
-        row({art:token(species.icon,PET_COATS[p.coat]),title:esc(chipText(p)),sub:esc(getPetLook(p))+' '+tags(species.rarity,'mutation')+' '+shinyTag(p)+' '+tags(petState)})+
+        row({art:artPet(p),title:esc(chipText(p)),sub:esc(getPetLook(p))+' '+tags(species.rarity,'mutation')+' '+shinyTag(p)+' '+tags(petState)})+
         hint(species.perk+' This perk applies when the pet follows you.')+
         (!roaming&&full?hint('The garden is full. Move a pet to storage to make room.'):'')+
         '<form class="bb-form" data-form="petName" data-item="'+keyOf(id)+'"><label>Nickname<input name="name" maxlength="20" value="'+esc(p.name)+'" placeholder="'+esc(species.name)+'"></label>'+
@@ -1965,11 +1996,11 @@ export async function mountGarden(host,{store,active,go}) {
       openNav('herd',true,b);
       herdPicked.clear();herdSpecies=id??'';herdSex='';render();return;
     }
-    if(event==='herdBack')return openNav('barnyard',true);
+    if(event==='herdBack'){openNav('barnyard',true);animalSpecies=null;render();return;}
     if(event==='herdReview')return reviewHerdSale();
     if(event==='fishSpecies'){fishSpecies=id;return loadFishBoard().then(()=>{if(alive&&tab==='fishRecords'&&service.mode!=='cloud')render();});}
     if(event==='reloadFishBoard')return loadFishBoard();
-    if(event==='animalCare'||event==='castFish')return show(event,id);
+    if(event==='animalCare'||event==='castFish'||event==='petSpecies')return show(event,id);
     if(event==='animalPenBuy'){
       const h=homestead(garden),spec=LIVESTOCK[id],price=animalPrice(h,id);
       if(penOccupancy(h,id)>=penCapacity(h,id))return;
@@ -1981,6 +2012,12 @@ export async function mountGarden(host,{store,active,go}) {
     if(event==='penAsk')return newSheet('Expand the '+LIVESTOCK[id].name.toLowerCase()+' pen?',
       hint('Add two spaces, for '+(penCapacity(homestead(garden),id)+2)+' total.')+
       btn('Expand · '+farmUI.coins(penPrice(homestead(garden),id)),'expandPen',id,'primary'));
+    if(event==='animalBuybackAsk'){
+      const sale=recentSales(homestead(garden)).find(({animal})=>animal.id===id);
+      if(!sale)return;
+      return newSheet('Buy back '+animalTitle(sale.animal,clock())+'?',
+        btn('Buy back · '+farmUI.coins(sale.price),'buyBackAnimal',id,'primary'));
+    }
     if(event==='animalSaleAsk'){
       const a=homestead(garden).animals.find(x=>x.id===id);
       const now=clock();
@@ -2055,6 +2092,8 @@ export async function mountGarden(host,{store,active,go}) {
       fertilize:['fertilize',{plot:Number(id),fertilizer:b.dataset.fertilizer,expectedPlant:b.dataset.plant}],
       buyAnimal:['buyAnimal',{species:id,sex:b.dataset.sex}],expandPen:['expandPen',{species:id}],
       birthAnimal:['birthAnimal',{animal:id}],sellAnimal:['sellAnimal',{animal:id}],
+      pastureAnimal:['pastureAnimal',{animal:id}],returnAnimal:['returnAnimal',{animal:id}],
+      buyBackAnimal:['buyBackAnimal',{animal:id}],
       keepAnimal:['keepAnimal',{animal:id,kept:b.dataset.enable==='true'}],
       collectAnimal:['collectAnimal',{animal:id}],collectPen:['collectAnimal',{animal:id,pen:true}],
       sellStock:['sellStock',{stock:id,all:b.dataset.all==='true'}],

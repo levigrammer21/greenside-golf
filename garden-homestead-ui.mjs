@@ -1,9 +1,9 @@
-import {RODS,BAIT,tackle,specialFish} from './garden-tackle.mjs?v=4.5.0';
+import {RODS,BAIT,tackle,specialFish} from './garden-tackle.mjs?v=4.6.0';
 import {
   FISH,LIVESTOCK,GRADE_NAMES,ANIMAL_SHINY_CHANCE,adult,animalPrice,animalTitle,animalWorth,animalGenetics,animalSaleBlock,
   breedingMales,breedingPrice,hasLivestockCollection,canProduce,orderItems,penCapacity,penOccupancy,penPrice,productGrade,
-  productReady,productWorth,sexLabel,townEnds,townOrders
-} from './garden-homestead.mjs?v=4.5.0';
+  productReady,productWorth,sexLabel,townEnds,townOrders,pasture,recentSales,PASTURE_LIMIT,PASTURE_DISPLAY
+} from './garden-homestead.mjs?v=4.6.0';
 
 export function homesteadUI({btn,empty,esc,genes,hint,row,saleLabel,section,tags,timer,token,weightLabel}) {
   const coins=n=>saleLabel(n)+' coins';
@@ -39,7 +39,8 @@ export function homesteadUI({btn,empty,esc,genes,hint,row,saleLabel,section,tags
     const basket=section('Farm Basket',stockRows(h)||empty('Collect from your animals to fill the basket.'),btn('Town Orders','tab','town','quiet'));
     const header=hero('barn','The Barnyard',h.animals.length?String(h.animals.length)+' animals across your farm.':'Choose a pen to buy your first animals.');
     const tools='<div class="bb-small-actions">'+(gather?btn('Collect all goods','collectBarn','','primary'):'')+
-      btn('Manage herd','herdOpen','','primary')+btn('Breeding Book','tab','lines')+btn('Farmhands','tab','crew','quiet')+'</div>';
+      btn('Manage herd','herdOpen','','primary')+btn('✦ Show Pasture','farmNav','pasture')+
+      btn('Recent sales','tab','animalSales','quiet')+btn('Breeding Book','tab','lines')+btn('Farmhands','tab','crew','quiet')+'</div>';
     if(!id)return header+tools+'<div class="bb-pen-grid" aria-label="Animal pens">'+Object.entries(LIVESTOCK).map(([key,spec])=>{
       const residents=perPen(key), ready=residents.reduce((n,a)=>n+productReady(a,now),0);
       const births=residents.filter(a=>a.pregnancy?.ready<=now).length;
@@ -79,10 +80,13 @@ export function homesteadUI({btn,empty,esc,genes,hint,row,saleLabel,section,tags
       hint('Babies inherit traits from both parents. Shiny odds '+(ANIMAL_SHINY_CHANCE*100)+'%, or 6% with a shiny parent.') :
       a.sex==='female'&&!a.pregnancy?hint('Breeding needs a ready adult male and female, plus one free pen space.'):'';
     const verb={sheep:'Shear',cow:'Milk',goat:'Milk'}[a.species]??'Collect';
+    const showPen=a.shiny?'<div class="bb-pasture-callout">'+hint(a.pregnancy?
+      'Welcome the baby before moving to the Show Pasture.':'Keep this shiny on display and open a pen space.')+
+      btn('Move to Show Pasture','pastureAnimal',a.id,'',a.pregnancy||pasture(h).length>=PASTURE_LIMIT?'disabled':'')+'</div>':'';
     return animal(a,now)+
       '<div class="bb-mini-line">'+tags('Genetics '+genetics(a)+'/100')+keepButton(a)+'</div>'+
       (canProduce(a)?hint(GRADE_NAMES[productGrade(a)]+' '+spec.product+' · '+coins(productWorth(a.species,productGrade(a)))+' each'):'')+
-      '<div class="bb-small-actions">'+(ready?btn(verb+' · '+ready,'collectAnimal',a.id,'primary'):'')+pregnancy+'</div>'+breed+
+      '<div class="bb-small-actions">'+(ready?btn(verb+' · '+ready,'collectAnimal',a.id,'primary'):'')+pregnancy+'</div>'+breed+showPen+
       '<details class="bb-seed-group bb-animal-options"><summary>Genetics, name and sale</summary>'+genes(a)+
       hint('Yield makes goods ready sooner. Quality improves their sale grade. All four traits affect sale value.')+
       '<form class="bb-inline-form" data-form="farmName" data-item="'+esc(a.id)+'"><label>Name <input name="name" maxlength="20" autocomplete="off" value="'+esc(a.name)+'"></label>'+
@@ -115,6 +119,32 @@ export function homesteadUI({btn,empty,esc,genes,hint,row,saleLabel,section,tags
       (cards.length?'<div class="bb-herd-list">'+cards.join('')+'</div>':empty('No animals match these filters.'))+
       '<div class="bb-herd-footer"><span aria-live="polite" data-herd-total>0 selected</span>'+
       btn('Review sale','herdReview','','primary','disabled')+'</div>';
+  }
+  function showPasture(h,now){
+    const residents=pasture(h);
+    const cards=residents.map(({animal:a},index)=>{
+      const available=penOccupancy(h,a.species)<penCapacity(h,a.species);
+      return '<article class="bb-pasture-card">'+row({art:animalArt(a),title:esc(animalTitle(a,now,LIVESTOCK[a.species].name))+' '+shiny(a),
+        sub:sexLabel(a)+' · Gen '+a.generation+' · '+genetics(a)+'/100 genetics '+(index<PASTURE_DISPLAY?tags('On display'):'')})+
+        '<details class="bb-seed-group"><summary>Genetics</summary>'+genes(a)+'</details>'+
+        '<div class="bb-small-actions">'+btn('Return to pen','returnAnimal',a.id,'',available?'':'disabled')+
+        (!available?tags('Pen full'):'')+'</div></article>';
+    }).join('');
+    return hero('pasture','Show Pasture','A home for shiny animals you want to keep. They grow up here, while breeding and production pause.')+
+      '<div class="bb-small-actions">'+btn('Barnyard','farmNav','barnyard','quiet')+'</div>'+
+      section('Shiny Herd',cards||empty('Open Care on a shiny animal in the Barnyard and choose Move to Show Pasture.'),tags(residents.length+' / '+PASTURE_LIMIT));
+  }
+  function sales(h,now,balance){
+    const date=new Intl.DateTimeFormat(undefined,{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});
+    const history=recentSales(h).map(({animal:a,at,price})=>{
+      const full=penOccupancy(h,a.species)>=penCapacity(h,a.species);
+      return row({art:animalArt(a),title:esc(animalTitle(a,at,LIVESTOCK[a.species].name))+' '+shiny(a),
+        sub:esc(date.format(at))+' · '+coins(price)+(full?' '+tags('Pen full'):''),
+        actions:btn('Buy back','animalBuybackAsk',a.id,'quiet',full||balance<price?'disabled':'')});
+    }).join('');
+    return '<div class="bb-panel-head"><h2>Recent animal sales</h2><p>Buy an animal back for its original sale price when its pen has room.</p></div>'+
+      '<div class="bb-small-actions">'+btn('Barnyard','farmNav','barnyard','quiet')+'</div>'+
+      (history||empty('No sales recorded yet.'));
   }
   const catchSub=f=>weightLabel(f.weight)+' · '+coins(f.value)+(f.trophy?' '+tags('✦ Trophy','shiny'):'')+
     (f.variant?' '+tags(f.variant,'mutation'):'');
@@ -175,7 +205,7 @@ export function homesteadUI({btn,empty,esc,genes,hint,row,saleLabel,section,tags
       return row({art,title:o.name,sub:o.qty+' × '+desc+' · '+coins(o.reward)+(o.done?'':' · '+Math.min(got,o.qty)+'/'+o.qty+' gathered'),
         actions:o.done?tags('Delivered','heritable'):btn(got>=o.qty?'Deliver':Math.min(got,o.qty)+'/'+o.qty,'fillTown',o.id,got>=o.qty?'primary':'quiet',got<o.qty?'disabled':'')});
     }).join(''),timer(townEnds(now),'Refreshing'));
-  return {farm,care,herd,fishing,gearShop,caught,records,town,coins};
+  return {farm,care,herd,showPasture,sales,fishing,gearShop,caught,records,town,coins};
 }
 
 export function playFishing(dialog,encounter,onLand,onMiss,onSound){

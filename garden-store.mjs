@@ -1,8 +1,8 @@
-import {fairRound,fairSeason,seasonRounds,fairEndgame,fairStandings,emptyMill,MILL_TRACKS} from './garden-endgame.mjs?v=4.5.0';
-import {pendingCrew} from './garden-crew.mjs?v=4.5.0';
-import {action, gardenSnapshot, newGarden, CROPS, SEASON, pendingWeather, fairWeek, clubProject, blankClubTotals, clubTotal, clubComplete} from './garden-core.mjs?v=4.5.0';
+import {fairRound,fairSeason,seasonRounds,fairEndgame,fairStandings,emptyMill,MILL_TRACKS} from './garden-endgame.mjs?v=4.6.0';
+import {pendingCrew} from './garden-crew.mjs?v=4.6.0';
+import {action, gardenSnapshot, newGarden, CROPS, SEASON, pendingWeather, fairWeek, clubProject, blankClubTotals, clubTotal, clubComplete} from './garden-core.mjs?v=4.6.0';
 
-import {FISH,homestead} from './garden-homestead.mjs?v=4.5.0';
+import {FISH,homestead} from './garden-homestead.mjs?v=4.6.0';
 
 const withTimeout = (job, ms=5000) => {
   let id;
@@ -22,6 +22,7 @@ export class GardenStore {
     this.cacheKey='recclub:backyard:'+SEASON+':cloud:'+this.uid;
     this.mode=club.offline?'practice':'connecting';
     this.garden=null;
+    this.hadCloudSave=false;
     this.queue=Promise.resolve();
   }
 
@@ -53,6 +54,11 @@ export class GardenStore {
     if (this.mode==='practice') return this.garden=this.readLocal();
     try {
       const saved=await withTimeout(this.f.getDocFromServer(this.saveRef()));
+      this.hadCloudSave=saved.exists();
+      if(!this.hadCloudSave){
+        const cached=localStorage.getItem(this.cacheKey);
+        if(cached&&JSON.parse(cached).sceneName)throw Error('The server garden could not be found.');
+      }
       this.garden=saved.exists()?saved.data():this.readLocal();
       this.mode='cloud';
       if(saved.exists())this.rememberCloud(this.garden);
@@ -69,6 +75,12 @@ export class GardenStore {
   assertCloud() {
     this.assertSession();
     if (this.mode!=='cloud') throw Error('This feature needs a synced Rec Club garden.');
+  }
+  cloudGarden(previous) {
+    if(previous)return previous;
+    if(this.hadCloudSave||this.garden?.sceneName)
+      throw Error('The server garden could not be found. Reopen Backyard Bounty to check the connection.');
+    return this.readLocal();
   }
   write(tx,garden,previous) {
     garden.sceneName=this.name;
@@ -115,7 +127,7 @@ export class GardenStore {
       if (this.mode==='cloud') {
         const result=await this.f.runTransaction(this.db,async tx=>{
           const saved=await tx.get(this.saveRef());
-          const previous=savedGarden(saved), current=previous??this.readLocal();
+          const previous=savedGarden(saved), current=this.cloudGarden(previous);
           if(type==='weatherPulse'&&!pendingWeather(current,op.at))return {garden:current,payload:[],message:''};
           if(type==='crewPulse'&&!pendingCrew(current,op.at))return {garden:current,payload:null,message:''};
           const outcome=action(current,op);
@@ -148,6 +160,7 @@ export class GardenStore {
     return this.f.onSnapshot(this.saveRef(),snap=>{
       const remote=snap.data();
       if (remote && remote.rev>(this.garden?.rev??-1)) {
+        this.hadCloudSave=true;
         this.garden=remote;
         this.rememberCloud(remote);
         callback(remote);
@@ -222,7 +235,7 @@ export class GardenStore {
         if(remaining<=0)throw Error('This part of the restoration is already complete.');
         const accepted=Math.min(amount,remaining);
         const previous=savedGarden(save);
-        const result=action(previous??this.readLocal(),{...op,amount:accepted});
+        const result=action(this.cloudGarden(previous),{...op,amount:accepted});
         this.write(tx,result.garden,previous);
         tx.set(this.millRef(),{...totals,[track]:totals[track]+accepted});
         return result;
@@ -257,7 +270,7 @@ export class GardenStore {
             observed=clubTotal(totals);
             if(totals[track]>=goal.target)throw Error('The club already filled this part of the order.');
             const previous=savedGarden(saved);
-            const outcome=action(previous??this.readLocal(),op);
+            const outcome=action(this.cloudGarden(previous),op);
             this.write(tx,outcome.garden,previous);
             tx.set(totalsRef,increments,{merge:true});
             tx.set(memberRef,{donated:increments,claimed:false},{merge:true});
@@ -311,7 +324,7 @@ export class GardenStore {
       const result=await this.f.runTransaction(this.db,async tx=>{
         const save=await tx.get(this.saveRef());
         const previous=savedGarden(save);
-        const outcome=action(previous??this.readLocal(),op);
+        const outcome=action(this.cloudGarden(previous),op);
         this.write(tx,outcome.garden,previous);
         tx.set(this.listingRef(op.id),{seller:this.uid,name:this.name,kind,price,
           asset:outcome.payload,status:'open',buyer:null,at:op.at});
@@ -334,7 +347,7 @@ export class GardenStore {
           mine&&((move==='marketReturn'&&row.status==='open')||(move==='marketClaim'&&row.status==='sold'));
         if(!valid)throw Error('This listing is no longer available for that action.');
         const previous=savedGarden(saved);
-        const outcome=action(previous??this.readLocal(),{...op,
+        const outcome=action(this.cloudGarden(previous),{...op,
           kind:row.kind,price:row.price,asset:row.asset});
         this.write(tx,outcome.garden,previous);
         if(move==='marketBuy')tx.update(ref,{status:'sold',buyer:this.uid});
@@ -365,7 +378,7 @@ export class GardenStore {
       const result=await this.f.runTransaction(this.db,async tx=>{
         const saved=await tx.get(this.saveRef());
         const previous=savedGarden(saved);
-        const outcome=action(previous??this.readLocal(),op);
+        const outcome=action(this.cloudGarden(previous),op);
         this.write(tx,outcome.garden,previous);
         tx.set(this.exchangeRef(op.id),{
           from:this.uid,to,fromName:this.name,seed:outcome.payload,want:want||null,
@@ -385,7 +398,7 @@ export class GardenStore {
         const [transfer,saved]=await Promise.all([tx.get(ref),tx.get(this.saveRef())]);
         const exchange=transfer.data();
         if (!exchange) throw Error('That delivery is unavailable.');
-        const previous=savedGarden(saved), current=previous??this.readLocal();
+        const previous=savedGarden(saved), current=this.cloudGarden(previous);
         let g=current;
         let status, payment=exchange.payment, message;
         if (move==='accept' && exchange.to===this.uid && exchange.status==='open') {
