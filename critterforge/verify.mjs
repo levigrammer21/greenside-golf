@@ -5,6 +5,7 @@ import {attributes,breakthrough,breakthroughCost,creature,equipment,fuse,gearVal
 import {act,auto,available,bossHint,elemental,startBattle,targets,unit} from './combat.mjs';
 import {change,dungeonOpen,initialState,layout,migrate,OFFLINE_CAP,reservePreview} from './game.mjs';
 import {join,split} from './save.mjs';
+import {battlePace,battlePosition,battleTurn} from './battle-scene.mjs';
 
 const apply=(s,type,op={},now=0)=>change(s,{type,seed:type+'-seed',...op},now);
 const setup=id=>apply(initialState(0),'starter',{id,seed:id+'-seed'});
@@ -311,5 +312,32 @@ test('a prepared party can defeat all sixty campaign and difficulty bosses',()=>
       apply(s,'room',{id:next.id});battleToEnd(s);
     }
     assert.equal(s.run.closed,'victory',dungeon.name+' '+DIFFICULTIES[tier]);
+  }
+});
+
+test('battle playback uses the real move and damage for a final knockout',()=>{
+  const caster=unit(newCreature('cinderkit','flame',30),'you',0);
+  const enemy=unit(newCreature('mosskin','moss',1),'enemy',0);
+  caster.energy=100;caster.stats.accuracy=1000;caster.stats.crit=100;enemy.hp=1;
+  const battle=startBattle([caster],[enemy],'knockout');
+  battle.actor=caster.id;
+  const before=structuredClone(battle);
+  act(battle,1,enemy.id);
+  const turn=battleTurn(before,battle,battle.log);
+  assert.equal(turn.move.name,'Hearth Pounce');
+  assert.equal(turn.style,'spell');
+  assert.equal(turn.actor.id,caster.id);
+  assert.equal(turn.winner,'you');
+  assert.deepEqual(turn.targets,[enemy.id]);
+  assert.ok(turn.impacts.some(hit=>hit.id===enemy.id&&hit.amount===1));
+  assert.equal(turn.units.find(x=>x.id===enemy.id).hp,0);
+});
+
+test('standard playback is slower than quick and fast, with room for the impact at each speed',()=>{
+  const durations=[1,2,3].map(speed=>{const p=battlePace(speed);return p.length+p.gap;});
+  assert.ok(durations[0]>2000&&durations[0]>durations[1]&&durations[1]>durations[2]&&durations[2]>800);
+  assert.equal(battlePace(undefined).value,1);
+  for(const side of ['you','enemy'])for(let seat=0;seat<5;seat++){
+    assert.ok(battlePosition({side,seat},5).every(pos=>pos>=10&&pos<=90));
   }
 });

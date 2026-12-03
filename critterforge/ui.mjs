@@ -1,14 +1,16 @@
-import {BASE_SPECIES,DIFFICULTIES,DUNGEONS,EFFECTS,ELEMENTS,FACILITIES,ITEM_SETS,RARITIES,SECONDARY,SLOTS,SPECIES,STARTERS,STATS,TITLE,VARIANTS,VERSION,describe,pairKey,passiveInfo} from './content.mjs';
+import {TITLE,VERSION} from './version.mjs?v=1.0.1';
+import {BASE_SPECIES,DIFFICULTIES,DUNGEONS,EFFECTS,ELEMENTS,FACILITIES,ITEM_SETS,RARITIES,SECONDARY,SLOTS,SPECIES,STARTERS,STATS,VARIANTS,describe,pairKey,passiveInfo} from './content.mjs';
 import {attributes,breakthroughCost,extractionValue,gearValues,inheritedOdds,potential,scrapValue,UNIQUE,upgradeCost,xpNeeded} from './creatures.mjs';
-import {available,bossHint,initiative,targets,unitsOn} from './combat.mjs';
-import {COSMETICS,QUESTS,ROOM_TYPES,TAME_COST,TAME_ODDS,aggregate,canClaimCredit,command,dungeon,dungeonLevel,dungeonOpen,protection,registered,reservePreview} from './game.mjs';
-import {ForgeSave} from './save.mjs';
+import {available,bossHint,initiative,targets,unitsOn} from './combat.mjs?v=1.0.1';
+import {COSMETICS,QUESTS,ROOM_TYPES,TAME_COST,TAME_ODDS,aggregate,canClaimCredit,command,dungeon,dungeonLevel,dungeonOpen,protection,registered,reservePreview} from './game.mjs?v=1.0.1';
+import {ForgeSave} from './save.mjs?v=1.0.1';
 import {sprite} from './art.mjs';
-import {ForgeAudio} from './audio.mjs';
+import {ForgeAudio} from './audio.mjs?v=1.0.1';
+import {BATTLE_SPEEDS,battlePace,battlePosition,battleTurn,playBattleScene} from './battle-scene.mjs';
 import {bossFor,drawRoute,hallScene,routeMap,townPositions} from './world.mjs';
 import {esc as e} from '../ui.mjs?v=1.2.0';
 
-const css=new URL('./style.css',import.meta.url).href;
+const css=new URL('./style.css?v=1.0.1',import.meta.url).href;
 const town=new URL('./hearthcross.webp',import.meta.url).href;
 const pc=n=>Math.round(n*100)+'%';
 const fmt=n=>new Intl.NumberFormat().format(Math.round(n*10)/10);
@@ -75,7 +77,7 @@ export async function mountCritterforge(host,{store,active}){
   let activeSince=performance.now();
   let target='',filter={},fuseA='',fuseB='',filterPage=0,gearPage=0,boardKey='rating',borrow='',social=[],socialError='',socialLoaded=false;
   let inspect='',gearId='',tab='Creatures',book='Base',selectedD=DUNGEONS[0].id,socialAt=0;
-  let pending=null,lastFx=null,lastCast=null,mapObserver=null,searchTimer, cloudStatus='connecting', defenses=[];
+  let pending=null,playback=null,mapObserver=null,searchTimer,cloudStatus='connecting',defenses=[];
   const audio=new ForgeAudio(key=>save.state?.settings[key]??0);
   const save=new ForgeSave(store,status=>{cloudStatus=status;if(save.state&&active())render();});
   const setNotice=text=>{notice=text;};
@@ -84,6 +86,7 @@ export async function mountCritterforge(host,{store,active}){
   const room=()=>runRoom(state());
   function navigate(next){
     if(!pages[next])return;
+    stopPlayback();
     page=next;kind=next==='hall'?kind:0;selectedMove=0;target='';setNotice('');
     render();window.scrollTo({top:0,behavior:'instant'});
     if(next==='club'||next==='arena'||next==='hall'&&cloudStatus==='cloud')loadSocial();
@@ -340,7 +343,7 @@ export async function mountCritterforge(host,{store,active}){
     return heading('Game Settings','Change the pace of combat and set your expedition preferences.')+
       panel('Automation','<div class="cf-list">'+toggles.map(([key,label,copy])=>'<label class="cf-line"><span><strong>'+e(label)+'</strong><small>'+e(copy)+'</small></span>'+
         '<input type="checkbox" data-cf-check="setting:'+key+'" '+(s.settings[key]?'checked':'')+'></label>').join('')+'</div>'+
-        '<div class="cf-formation">'+field('Combat speed','setting:speed',[1,2,3].map(n=>option(n,n+'×',s.settings.speed)).join(''))+
+        '<div class="cf-formation">'+field('Combat speed','setting:speed',BATTLE_SPEEDS.map(pace=>option(pace.value,pace.label,s.settings.speed)).join(''))+
         field('Pause for taming','setting:tame',[['all','Every opportunity'],['rare','Rare or better'],['variant','Variants only'],['skip','Never pause']].map(([x,l])=>option(x,l,s.settings.tame)).join(''))+
         field('Stop repeating below salves','setting:stopPotion',[0,1,2,3,4,5].map(n=>option(n,n===0?'No threshold':n,s.settings.stopPotion)).join(''))+'</div>')+
       panel('Sound','<div class="cf-formation">'+['music','sfx'].map(key=>'<label class="cf-field">'+(key==='music'?'Music':'Sound effects')+
@@ -353,37 +356,68 @@ export async function mountCritterforge(host,{store,active}){
       offline:'Progress is saved on this device. Cloud sync resumes when you reconnect.',device:'Cloud saves are unavailable. Progress is stored on this device.',
       conflict:'Another device saved first. Your device progress is still available here.'}[cloudStatus];
   }
+  const activeBattle=()=>page==='expedition'?state().run?.battle:page==='battle'?state().arena?.battle:null;
+  function battleControls(s){
+    return '<div class="cf-battle-controls"><div class="cf-mode-pick" role="group" aria-label="Combat mode">'+
+      ['manual','auto'].map(mode=>'<button type="button" data-cf="battle-mode" data-id="'+mode+'" aria-pressed="'+
+        ((mode==='auto')===s.settings.battle)+'">'+(mode==='auto'?'Auto':'Manual')+'</button>').join('')+'</div>'+
+      field('Speed','setting:speed',BATTLE_SPEEDS.map(pace=>option(pace.value,pace.label,s.settings.speed)).join(''))+'</div>';
+  }
+  function refreshBattleControls(){
+    const s=state();
+    for(const button of surface.querySelectorAll('[data-cf="battle-mode"]'))
+      button.setAttribute('aria-pressed',String((button.dataset.id==='auto')===s.settings.battle));
+    const speed=surface.querySelector('.cf-battle select[data-cf-select="setting:speed"]');
+    if(speed)speed.value=s.settings.speed;
+    const hint=surface.querySelector('.cf-battle-hint');
+    if(hint)hint.textContent=s.settings.battle?'Auto chooses moves for your team. Select Manual to take over.':
+      'Finishing this move. Your team waits for your input on its turn.';
+  }
   function battleView(b,d=null){
-    const u=b.units.find(x=>x.id===b.actor), all=u&&u.side==='you', abilities=u?SPECIES[u.species].moves:[];
+    const u=b.units.find(x=>x.id===b.actor), manual=u?.side==='you'&&!state().settings.battle;
+    const abilities=u?SPECIES[u.species].moves:[];
     if(u?.id!==lastActor){selectedMove=0;target='';lastActor=u?.id??'';}
-    const m=abilities[selectedMove], legal=all&&m?targets(b,u,m):[];
+    const move=abilities[selectedMove], legal=manual&&move?targets(b,u,move):[];
     if(!legal.some(x=>x.id===target))target=legal[0]?.id??'';
-    const targetable=all&&legal.length>1&&!['allies','enemies'].includes(m?.target);
-    const team=side=>b.units.filter(x=>x.side===side).map(x=>{
-      const display=x.title??SPECIES[x.species].name, hit=lastFx?.id===x.id, casting=lastCast?.id===x.id;
-      const css=(x.id===b.actor?'acting ':'')+(casting?'cf-casting ':'')+(x.title?'cf-boss ':'');
-      return '<button type="button" class="cf-unit '+css+(x.hp<=0?' fallen':'')+(x.id===target?' target':'')+(hit?' cf-hit':'')+'" data-cf="'+
-        (targetable&&legal.some(n=>n.id===x.id)?'target':'inspect-unit')+'" data-id="'+e(x.id)+'" style="--seat:'+(x.seat+1)+';--tone:'+ELEMENTS[SPECIES[x.species].elements[0]].color+'">'+
-        '<span class="cf-unit-name">'+e(display)+'</span><span class="cf-unit-lv">Lv. '+x.level+' · '+(x.seat<2?'Front':'Rear')+'</span>'+
-        (x.boss&&d?'<img class="cf-sprite cf-boss-sprite" src="'+bossFor(d.id)+'" alt="">':art(x,'combat'))+
-        (hit&&lastFx.amount!==null?'<span class="cf-float '+e(lastFx.kind)+'">'+(lastFx.kind==='damage'||lastFx.kind==='critical'?'−':'+')+fmt(lastFx.amount)+'</span>':'')+
-        progress(x.hp,x.stats.health,'health')+progress(x.energy,100,'energy')+'<small>'+fmt(x.hp)+' HP'+(x.shield?' · '+fmt(x.shield)+' shield':'')+'</small>'+
-        (Object.keys(x.status).length?'<span class="cf-unit-effects">'+e(Object.keys(x.status).join(' · '))+'</span>':'')+'</button>';
-    }).join('');
-    return '<section class="cf-battle" style="'+hallScene(d?.id??'')+'"><div class="cf-battle-top"><span>'+ (b.winner?(b.winner==='you'?'Victory':'Defeat'):(u?.side==='you'?'Your turn':'Enemy turn'))+
-      '</span><div class="cf-chipline">'+initiative(b).slice(0,6).map(x=>'<span class="cf-chip">'+e(x.title??SPECIES[x.species].name)+'</span>').join('')+'</div></div>'+
-      '<div class="cf-battlefield"><div class="cf-team enemy" aria-label="Enemy formation">'+team('enemy')+'</div>'+
-      '<div class="cf-team" aria-label="Your formation">'+team('you')+'</div></div>'+
+    const targetable=manual&&legal.length>1&&!['allies','enemies'].includes(move?.target);
+    const team=side=>{
+      const allies=b.units.filter(x=>x.side===side);
+      return '<div class="cf-team '+side+'" role="group" aria-label="'+(side==='you'?'Your formation':'Enemy formation')+'">'+allies.map(x=>{
+        const spec=SPECIES[x.species], display=x.title??spec.name;
+        const [xx,yy,mx,my]=battlePosition(x,allies.length);
+        const status=(x.id===b.actor?' acting':'')+(x.title?' cf-boss':'')+(x.hp<=0?' fallen':'')+(x.id===target?' target':'');
+        const choose=targetable&&legal.some(n=>n.id===x.id);
+        const effects=Object.keys(x.status), position=x.seat<2?'Front':'Rear';
+        const label=(choose?'Target ':'Inspect ')+display+' · Lv. '+x.level+' · '+position;
+        return '<button type="button" class="cf-unit'+status+'" data-unit="'+e(x.id)+'" data-cf="'+(choose?'target':'inspect-unit')+
+          '" data-id="'+e(x.id)+'" aria-label="'+e(label)+'" title="'+e(label+(effects.length?' · '+effects.join(', '):''))+'" style="--x:'+xx+'%;--y:'+yy+
+          '%;--mx:'+mx+'%;--my:'+my+'%;--tone:'+ELEMENTS[spec.elements[0]].color+'"><span class="cf-unit-platform"></span>'+
+          '<span class="cf-figure">'+(x.boss&&d?'<img class="cf-sprite cf-boss-sprite" src="'+bossFor(d.id)+'" alt="">':art(x,'combat'))+'</span>'+
+          '<span class="cf-unit-hud"><span class="cf-unit-name">'+e(display)+'</span>'+
+          progress(x.hp,x.stats.health,'health')+progress(x.energy,100,'energy')+
+          '<small class="cf-unit-hp">'+fmt(x.hp)+' HP'+(x.shield?' · '+fmt(x.shield)+' shield':'')+'</small>'+
+          (effects.length?'<small class="cf-unit-status">'+e(effects[0]+(effects.length>1?' +'+(effects.length-1):''))+'</small>':'')+'</span></button>';
+      }).join('')+'</div>';
+    };
+    const turnLabel=b.winner?(b.winner==='you'?'Victory':'Defeat'):u?.side==='you'?'Your turn':'Enemy turn';
+    const onDeck=initiative(b).slice(0,4);
+    return '<section class="cf-battle" style="'+hallScene(d?.id??'amberfault')+'">'+battleControls(state())+
+      '<div class="cf-battle-top"><strong data-cf-turn role="status">'+turnLabel+'</strong>'+
+      (onDeck.length?'<div class="cf-turn-order" aria-label="Turn order">'+onDeck.map((x,i)=>'<span class="'+x.side+
+      (i===0?' current':'')+'">'+e(x.title??SPECIES[x.species].name)+'</span>').join('')+'</div>':'')+'</div>'+
+      '<div class="cf-battlefield" aria-label="Battlefield">'+team('enemy')+team('you')+
+      '<canvas class="cf-battle-fx" aria-hidden="true"></canvas></div>'+
       (b.units.some(x=>x.boss&&x.hp>0)?'<div class="cf-boss-hint">'+b.units.filter(x=>x.boss&&x.hp>0).map(x=>{
         const warning=bossHint(x.boss), turns=(4-x.turns%3)%3+1;
         return '<strong>'+e(warning.name)+'</strong><span>'+e(warning.description)+(turns===1?' Next boss action.':'')+'</span>';
       }).join('')+'</div>':'')+
-      '<div class="cf-battle-actions"><div class="cf-tabs">'+btn(state().settings.battle?'Auto on':'Auto off','toggle-auto')+
-        btn(state().settings.speed+'× speed','speed')+'</div>'+
-      (all?'<div class="cf-moves">'+abilities.map((a,i)=>'<button type="button" class="cf-move '+(selectedMove===i?'on':'')+'" data-cf="move" data-id="'+i+'" '+
-        (available(u,i)?'':'disabled')+'><b>'+e(a.name)+'</b><small>'+(!i?'+25 energy':a.cost+' energy')+(u.level<a.unlock?' · Lv. '+a.unlock:u.cool[i]?' · '+u.cool[i]+' turns':'')+'</small></button>').join('')+
-        '</div><p>'+e(describe(m??abilities[0]))+'</p><div class="cf-tabs">'+btn('Use '+(m?.name??'ability'),'attack',target,{hot:true,disabled:!target||!available(u,selectedMove)})+
-        (targetable?btn('Inspect target','inspect-unit',target):'')+'</div>':'')+
+      '<div class="cf-battle-actions">'+(manual?'<div class="cf-moves">'+abilities.map((a,i)=>'<button type="button" class="cf-move '+
+        (selectedMove===i?'on':'')+'" data-cf="move" data-id="'+i+'" aria-pressed="'+(selectedMove===i)+'" '+
+        (available(u,i)?'':'disabled')+'><b>'+e(a.name)+'</b><small>'+(!i?'+25 energy':a.cost+' energy')+
+        (u.level<a.unlock?' · Lv. '+a.unlock:u.cool[i]?' · '+u.cool[i]+' turns':'')+'</small></button>').join('')+
+        '</div><p>'+e(describe(move??abilities[0]))+'</p><div class="cf-tabs">'+btn('Use '+(move?.name??'ability'),'attack',target,
+          {hot:true,disabled:!target||!available(u,selectedMove)})+(targetable?btn('Inspect target','inspect-unit',target):'')+'</div>':
+        b.winner?'':'<p class="cf-battle-hint">'+(state().settings.battle?'Auto chooses moves for your team. Select Manual to take over.':'Your team waits for your input on its turn.')+'</p>')+
       '<details class="cf-battle-log"><summary>Combat log</summary><ol>'+b.log.slice(-16).map(v=>'<li>'+e(v.text)+'</li>').join('')+'</ol></details></div></section>';
   }
   function expedition(s){
@@ -428,11 +462,13 @@ export async function mountCritterforge(host,{store,active}){
   }
   function render(){
     if(!alive()||!state())return;
+    if(playback){refreshBattleControls();return;}
     const s=state(), view={town:townView,hall,sanctuary,fusion,smith,reserve:reserveView,library,quests,club,arena,shop,essence,settings,expedition,
       battle:s=>heading('Arena · '+(s.arena?.name??'Challenger'))+(s.arena?battleView(s.arena.battle)+(s.arena.battle.winner?btn('Return to the Arena','arena-exit','',{hot:true}):''):empty('No match is in progress.'))}[page];
     audio.scene=page==='expedition'?(s.run?.battle?(room().kind==='boss'?'boss':'battle'):'dungeon'):page==='battle'?'battle':'town';
     surface.dataset.page=page;
     const filtersOpen=!!surface.querySelector('.cf-filters details[open]');
+    const logOpen=!!surface.querySelector('.cf-battle-log[open]');
     surface.innerHTML=bar()+nav()+'<div class="cf-content">'+(notice?'<div class="cf-callout" role="status">'+e(notice)+'</div>':'')+
       view(s)+'</div><footer class="cf-footer"><span>'+TITLE+' '+VERSION+'</span><span>'+e(syncText())+'</span></footer>'+
       (pending?'<div class="cf-modal-bg"><section class="cf-modal" role="alertdialog" aria-modal="true" aria-labelledby="cf-modal-title"><h2 id="cf-modal-title">'+e(pending.title)+'</h2><p>'+e(pending.body)+'</p>'+
@@ -444,26 +480,63 @@ export async function mountCritterforge(host,{store,active}){
       redraw();mapObserver=new ResizeObserver(redraw);mapObserver.observe(map);
     }
     if(filtersOpen){const details=surface.querySelector('.cf-filters details');if(details)details.open=true;}
+    if(logOpen){const log=surface.querySelector('.cf-battle-log');if(log)log.open=true;}
     drive();
   }
   async function apply(type,data={},sound='click',draw=true){
     if(busy||!alive())return false;
-    busy=true;
+    clearTimeout(timer);busy=true;
     try{
-      const old=state().run?.battle??state().arena?.battle;
       await save.apply(command(type,data));
       if(!alive())return false;
-      if(type==='battle'){
-        const next=state().run?.battle??state().arena?.battle;
-        const log=next?.log??state().run?.lastLog;
-        lastFx=log?.slice(-5).reverse().find(x=>x.amount!==null);
-        lastCast=log?.slice(-8).reverse().find(x=>x.kind==='cast')??null;
-        if(old&&!state().run?.battle&&state().run)sound='loot';
-        else sound=lastFx?.kind==='heal'?'heal':'attack';
-      }else{lastFx=null;lastCast=null;}
       audio.play(sound);setNotice('');return true;
     }catch(err){setNotice(err.message);return false;}
     finally{busy=false;if(draw&&alive())render();}
+  }
+  function stopPlayback(){
+    const current=playback;
+    playback=null;current?.stop?.();
+  }
+  async function playTurn(data){
+    const before=activeBattle();
+    const actor=before?.units.find(unit=>unit.id===before.actor);
+    if(!actor||busy||playback||!alive()||document.hidden||pending)return;
+    if(data.auto&&actor.side==='you'&&!state().settings.battle)return;
+    if(!data.auto&&(actor.side!=='you'||state().settings.battle))return;
+    clearTimeout(timer);
+    const field=surface.querySelector('.cf-battlefield');
+    if(!field)return;
+    const action={stop:null};
+    playback=action;busy=true;
+    for(const control of surface.querySelectorAll('.cf-move,[data-cf="attack"]'))control.disabled=true;
+    field.setAttribute('aria-busy','true');
+    let after,events;
+    try{
+      await save.apply(command('battle',data),(result,log)=>{after=result;events=log;});
+      if(!alive()||playback!==action)return;
+      const turn=after&&battleTurn(before,after,events);
+      setNotice('');
+      if(!turn||document.hidden){stopPlayback();return;}
+      const label=surface.querySelector('[data-cf-turn]');
+      if(label)label.textContent=(turn.actor.title??SPECIES[turn.actor.species].name)+' · '+turn.move.name;
+      action.stop=playBattleScene(field,turn,{
+        speed:state().settings.speed,
+        onWindup:(kind,element)=>audio.windup(kind,element),
+        onImpact:(kind,element)=>audio.impact(kind,element),
+        onFinish:()=>{
+          if(playback!==action)return;
+          playback=null;
+          if(turn.winner==='you')audio.play('loot');
+          render();
+        }
+      });
+    }catch(err){
+      stopPlayback();
+      setNotice(err.message);
+    }finally{
+      busy=false;
+      if(!playback&&alive())render();
+    }
   }
   function autoRoom(r){
     const next=runRoom(state()).next.map(id=>r.rooms.find(x=>x.id===id));
@@ -472,11 +545,10 @@ export async function mountCritterforge(host,{store,active}){
     return next.sort((a,b)=>weight[b.kind]-weight[a.kind])[0]?.id;
   }
   function drive(){
-    clearTimeout(timer);if(!alive()||busy||document.hidden||pending||notice)return;
-    const s=state();
-    const b=page==='expedition'?s.run?.battle:page==='battle'?s.arena?.battle:null;
+    clearTimeout(timer);if(!alive()||busy||playback||document.hidden||pending||notice)return;
+    const s=state(), b=activeBattle();
     const a=b?.units.find(x=>x.id===b.actor);
-    if(a&&(a.side==='enemy'||s.settings.battle))timer=setTimeout(()=>apply('battle',{auto:true}),480/s.settings.speed);
+    if(a&&(a.side==='enemy'||s.settings.battle))timer=setTimeout(()=>playTurn({auto:true}),battlePace(s.settings.speed).gap);
     else if(page==='expedition'&&s.settings.path&&s.run){
       const r=s.run;
       if(r.tame){
@@ -517,6 +589,7 @@ export async function mountCritterforge(host,{store,active}){
     if(!button||busy)return;
     audio.unlock();
     const {cf,id}=button.dataset,s=state();
+    if(playback&&['target','inspect-unit','move','attack'].includes(cf))return;
     switch(cf){
       case 'pin':{
         const companion=surface.querySelector('.cf-town-companion');
@@ -551,14 +624,15 @@ export async function mountCritterforge(host,{store,active}){
       }
       case 'inspect-unit':{
         const b=s.run?.battle??s.arena?.battle,u=b?.units.find(x=>x.id===id);if(!u)return;
-        confirmation(u.title??SPECIES[u.species].name,'Lv. '+u.level+' · '+u.hp+' / '+u.stats.health+' HP · '+fmt(u.energy)+' energy. '+
+        confirmation(u.title??SPECIES[u.species].name,'Lv. '+u.level+' · '+(u.seat<2?'Front':'Rear')+' · '+u.hp+' / '+u.stats.health+' HP · '+fmt(u.energy)+' energy. '+
           Object.keys(u.status).map(k=>k+' — '+EFFECTS[k]).join(' ') +(u.boss?' '+bossHint(u.boss).description:''),'Done',()=>{},false);return;
       }
       case 'target':target=id;break;
       case 'move':selectedMove=Number(id);target='';break;
-      case 'attack':await apply('battle',{id,slot:selectedMove});return;
-      case 'speed':await apply('settings',{id:'speed',value:s.settings.speed%3+1});return;
-      case 'toggle-auto':await apply('settings',{id:'battle',value:!s.settings.battle});return;
+      case 'attack':await playTurn({id,slot:selectedMove});return;
+      case 'battle-mode':
+        if((id==='auto')!==s.settings.battle)await apply('settings',{id:'battle',value:id==='auto'});
+        return;
       case 'save-preset':await apply('preset',{id});return;
       case 'load-preset':await apply('loadPreset',{id});return;
       case 'claim':await apply('quest',{id},'loot');return;
@@ -657,8 +731,9 @@ export async function mountCritterforge(host,{store,active}){
     return seconds>0?save.apply(command('clock',{value:seconds})).catch(()=>{}):Promise.resolve();
   }
   function visibility(){
-    if(document.hidden){clearTimeout(timer);trackTime().then(()=>save.flush()).catch(()=>{});}
-    else{activeSince=performance.now();save.reconnect().catch(()=>{});drive();}
+    if(document.hidden){
+      clearTimeout(timer);stopPlayback();render();trackTime().then(()=>save.flush()).catch(()=>{});
+    }else{activeSince=performance.now();save.reconnect().catch(()=>{});render();}
   }
   const connected=()=>save.reconnect().catch(()=>{});
   const escape=event=>{if(event.key==='Escape'&&pending){pending=null;render();}};
@@ -674,7 +749,7 @@ export async function mountCritterforge(host,{store,active}){
   window.addEventListener('online',connected);
   render();
   return ()=>{
-    dead=true;mapObserver?.disconnect();clearInterval(playTimer);clearTimeout(timer);clearTimeout(searchTimer);audio.stop();skin.remove();
+    dead=true;stopPlayback();mapObserver?.disconnect();clearInterval(playTimer);clearTimeout(timer);clearTimeout(searchTimer);audio.stop();skin.remove();
     document.removeEventListener('visibilitychange',visibility);
     window.removeEventListener('online',connected);
     trackTime().then(()=>save.flush()).catch(()=>{});

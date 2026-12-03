@@ -1,4 +1,4 @@
-import {VERSION as CRITTERFORGE_VERSION} from './critterforge/version.mjs';
+import {VERSION as CRITTERFORGE_VERSION} from './critterforge/version.mjs?v=1.0.1';
 import {Store,VERSION,humanError} from './store.mjs?v=1.2.0';
 import {newRound} from './golf.mjs?v=1.2.0';
 import {surface} from './courses.mjs?v=1.2.0';
@@ -95,7 +95,7 @@ async function go(route){
       return;
     }
     if(route==='critterforge'){
-      const {mountCritterforge}=await import('./critterforge/ui.mjs');
+      const {mountCritterforge}=await import('./critterforge/ui.mjs?v=1.0.1');
       if(stamp!==t)return;
       const unmount=await mountCritterforge(host,{store,active:()=>stamp===t});
       if(stamp===t)cleanup=unmount;
