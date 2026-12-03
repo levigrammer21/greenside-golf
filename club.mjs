@@ -44,6 +44,7 @@ export function setupClub(ctx){
       '<button class="course-tile" data-go="home"><img src="./img/lakeside.webp" alt="" class="tile-art"><div class="tile-body"><h3>Greenside Golf</h3><span class="tiny">Play 3 courses, build your own, and compete</span></div></button>'+
       '<button class="course-tile bb-tile" data-go="garden"><img src="./img/backyard-golden-carrot.webp" alt="" class="tile-art"><div class="tile-body"><h3>Backyard Bounty</h3><span class="tiny">Grow unusual crops, breed seeds, and hatch pets</span></div></button>'+
       '<button class="course-tile" data-go="rtl"><img src="./img/rtl-stadium.webp" alt="" class="tile-art"><div class="tile-body"><h3>Road to the League</h3><span class="tiny">Build a football franchise and climb five competitive leagues</span></div></button>'+
+      '<button class="course-tile" data-go="critterforge"><img src="./critterforge/tile.webp" alt="" class="tile-art"><div class="tile-body"><h3>Critterforge</h3><span class="tiny">Recruit creatures, explore dungeons, and discover fusions</span></div></button>'+
       '</div></section></div>';
   }
   async function home(){
