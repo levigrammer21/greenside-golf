@@ -5,6 +5,7 @@ import {encounter} from "./garden-tackle.mjs";
 import {advancedTasks} from "./garden-quest-progress.mjs";
 import {FAIR_BEGINS,roundEnds,fairEvents,fairScore,fairEndgame,fairStandings} from "./garden-endgame.mjs";
 import {farmFigures} from './garden-farm-map.mjs';
+import {PET_MOTION,advancePetMotion,branchBend,newPetMotion,petPose} from './garden-motion.mjs';
 import {CROP_SPRITES,PET_SPRITES} from './garden-sprites.mjs';
 import {familyTree,lineScene,pasture,recentSales,farmScene} from "./garden-homestead.mjs";
 import {HANDS,crewDose,handActive,pendingCrew} from "./garden-crew.mjs";
@@ -1013,4 +1014,30 @@ test('Animals with identical wander phases stay visible in separate parts of a p
   for(const figure of farmFigures(ctx,herd,1234,start,tools))figure.draw();
   assert.equal(positions.length,2);
   assert.ok(Math.abs(positions[0].x-positions[1].x)>40);
+});
+
+
+test('Every pet has a rig and its gait responds to actual travel, stops and turns',()=>{
+  assert.deepEqual(Object.keys(PET_MOTION).sort(),Object.keys(PETS).sort());
+  const rabbit=PET_MOTION.rabbit, turtle=PET_MOTION.turtle;
+  const moving=newPetMotion();
+  advancePetMotion(moving,rabbit,-rabbit.stride/2,0,90);
+  assert.ok(petPose(rabbit,moving,300).lift>4);
+  assert.equal(petPose(rabbit,moving,300).facing,-1);
+  const at=moving.gait;
+  advancePetMotion(moving,rabbit,0,0,135);
+  assert.equal(moving.gait,at);
+  assert.equal(petPose(rabbit,moving,300).lift,0);
+  advancePetMotion(moving,turtle,9,0,90);
+  assert.equal(petPose(turtle,moving,300).lift,0);
+  assert.notEqual(petPose(PET_MOTION.phoenix,newPetMotion(),210).channels.wing,
+    petPose(PET_MOTION.phoenix,newPetMotion(),460).channels.wing);
+});
+
+test('Plants bend from their tips and weather intensifies the movement without shifting their roots',()=>{
+  assert.equal(branchBend('tree',0,1500,0,2.4),0);
+  assert.equal(branchBend('root',.4,1500,0,2.4),0);
+  assert.equal(branchBend('bloom',.92,0,0,2.4),0);
+  const maxBend=wind=>Math.max(...Array.from({length:50},(_,i)=>Math.abs(branchBend('bloom',.92,i*60,0,wind))));
+  assert.ok(maxBend(2.4)>1.8*maxBend(1));
 });

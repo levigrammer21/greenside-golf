@@ -1,5 +1,10 @@
 // Add new releases at the top. Keep prices and event dates as they were at release.
 export const GARDEN_PATCH_NOTES=[
+  {version:'4.6.1',date:'2026-12-03',title:'A Garden in Motion',notes:[
+    'Each of the 34 pets has its own moving parts. Watch wings beat, frogs hop, snails reach with their feelers, and turtles reach forward beneath their shells.',
+    'Pets turn with their paths, step in time with their movement, and settle when they stop. Pet Collection portraits and hatch previews use the same animations.',
+    'Leaves and branches bend in the weather while stems and trunks stay planted. Reduced-motion settings keep the artwork still.'
+  ]},
   {version:'4.6.0',date:'2026-12-03',title:'Rare Blooms & the Show Pasture',notes:[
     'All 46 crops have their own illustrated mature forms in garden beds, specimen displays, and seed menus. Rare crops have new lighting and effects, and mutations still show on the crop.',
     'All 34 pets have distinct portraits and garden sprites. Open Pet Collection for a closer look at each pet and the eggs it can hatch from.',

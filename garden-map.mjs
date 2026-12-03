@@ -1,14 +1,15 @@
-import {christmasOpen} from './garden-holiday.mjs?v=4.6.0';
-import {incubatorNests} from './garden-incubators.mjs?v=4.6.0';
-import {cropArt} from './garden-plant-art.mjs?v=4.6.0';
-import {detailedPet} from './garden-pet-art.mjs?v=4.6.0';
-import {CROP_SPRITES,PET_SPRITES,spriteLoaded,drawSprite,whenSpriteReady,cropTint,petTint} from './garden-sprites.mjs?v=4.6.0';
-import {layoutBeds,BED_SITES,EXHIBITS,PATH_SPOTS,PATH_STYLES,gardenPaths,specimens,bedSite,BUILD_GRID,GRID_STEP,gridHit,gridPieces,unplacedBeds,freeBedSquares} from './garden-landscape.mjs?v=4.6.0';
-import {awardColors,trophyScene} from './garden-endgame.mjs?v=4.6.0';
-import {lineScene,farmScene,LIVESTOCK_LIMIT,PASTURE_DISPLAY} from './garden-homestead.mjs?v=4.6.0';
-import {CROPS, MUTATIONS, PETS, DECOR_SPOTS, START, random, phenotype, plotCount, weather, winterWeather, yardIds, mutationKeys, isShiny} from './garden-core.mjs?v=4.6.0';
+import {christmasOpen} from './garden-holiday.mjs?v=4.6.1';
+import {incubatorNests} from './garden-incubators.mjs?v=4.6.1';
+import {cropArt} from './garden-plant-art.mjs?v=4.6.1';
+import {detailedPet} from './garden-pet-art.mjs?v=4.6.1';
+import {CROP_SPRITES,PET_SPRITES,spriteLoaded,drawSprite,drawRootedSprite,drawPetSprite,cropTint,petTint} from './garden-sprites.mjs?v=4.6.1';
+import {PET_MOTION,newPetMotion,advancePetMotion,petPose,branchBend} from './garden-motion.mjs?v=4.6.1';
+import {layoutBeds,BED_SITES,EXHIBITS,PATH_SPOTS,PATH_STYLES,gardenPaths,specimens,bedSite,BUILD_GRID,GRID_STEP,gridHit,gridPieces,unplacedBeds,freeBedSquares} from './garden-landscape.mjs?v=4.6.1';
+import {awardColors,trophyScene} from './garden-endgame.mjs?v=4.6.1';
+import {lineScene,farmScene,LIVESTOCK_LIMIT,PASTURE_DISPLAY} from './garden-homestead.mjs?v=4.6.1';
+import {CROPS, MUTATIONS, PETS, DECOR_SPOTS, START, random, phenotype, plotCount, weather, winterWeather, yardIds, mutationKeys, isShiny} from './garden-core.mjs?v=4.6.1';
 
-import {FARM_MARKERS, farmTerrain, farmForeground, farmFigures, penAt, pastureAt} from './garden-farm-map.mjs?v=4.6.0';
+import {FARM_MARKERS, farmTerrain, farmForeground, farmFigures, penAt, pastureAt} from './garden-farm-map.mjs?v=4.6.1';
 
 const W=1120, H=1110;
 const minmax=(n,min,max)=>Math.max(min,Math.min(max,n));
@@ -262,29 +263,35 @@ const cropMagic={
   midnightplum:['#d5c6ff','#a3a6ff'],worldapple:['#ffe793','#bcffc9','#ffaf82'],kingpumpkin:['#fff1a5','#ebb57e'],
   frostpear:['#deffff','#acd5ff'],sugarplum:['#ffeabd','#ecb5e9']
 };
+const rootDepths={radish:.12,carrot:.26,beet:.14,onion:.13,turnip:.14,goldenCarrot:.24};
 function mote(ctx,x,y,r,color){
   poly(ctx,[[x,y-r],[x+r*.44,y-r*.34],[x+r,y],[x+r*.42,y+r*.35],
     [x,y+r],[x-r*.42,y+r*.34],[x-r,y],[x-r*.42,y-r*.34]],color);
 }
-function cropSpriteArt(ctx,record,sprite,spec,progress,t,mutations){
+function cropSpriteArt(ctx,record,sprite,spec,progress,t,mutations,wind,field){
   const scale=record.weight?minmax(Math.sqrt(record.weight/spec.weight),.66,3.12):.84+record.genes.size/240;
   const size=(spec.family==='tree'?67:49)*Math.min(1.3,1+spec.tier*.009)*scale*(.72+progress*.28);
   const colors=cropMagic[record.crop]??(spec.rare?[spec.color]:[]);
   const clock=t*.001, phase=record.genes?.color??0;
   const finish=record.crop==='dragonmelon'||record.crop==='comet'?'ember':
     record.crop==='frostpear'||record.crop==='cloudpear'?'drift':'orbit';
-  const center=-size*.38;
-  if(colors.length)glow(ctx,0,center,size*.58,colors[0]+'58');
-  ctx.save();
-  ctx.rotate(Math.sin(clock+phase)*.018);
-  drawSprite(ctx,sprite,size,cropTint(record.genes,mutations));
-  ctx.restore();
-  for(let i=0;i<colors.length*3;i++){
+  const soil=field?size*(rootDepths[record.crop]??0):0;
+  const center=-size*.38+soil*.5;
+  if(colors.length)glow(ctx,0,center,size*.49,colors[0]+'38');
+  const tint=cropTint(record.genes,mutations), bend=depth=>branchBend(spec.family,depth,t,phase,wind);
+  if(soil){
+    ctx.save();ctx.beginPath();ctx.rect(-size,-size,size*2,size+5);ctx.clip();
+    ctx.translate(0,soil);
+  }
+  if(t)drawRootedSprite(ctx,sprite,size,tint,bend);
+  else drawSprite(ctx,sprite,size,tint);
+  if(soil)ctx.restore();
+  for(let i=0;i<colors.length*2;i++){
     const a=i*2.4+phase+clock*.56;
     const life=(i*.47+clock*.46)%1;
-    const x=Math.cos(a)*size*(finish==='orbit'?.39:.31);
     const y=finish==='orbit'?center+Math.sin(a)*size*.31:
       center-size*.32*(finish==='ember'?life:1-life)+Math.sin(a)*size*.14;
+    const x=Math.cos(a)*size*(finish==='orbit'?.39:.31)+bend(-y/size)*size;
     const r=(1+(i%3)*.36)*(.72+life*.45);
     if(finish==='ember')oval(ctx,x,y,r,r*1.6,colors[i%colors.length],.33);
     else mote(ctx,x,y,r,colors[i%colors.length]);
@@ -298,7 +305,7 @@ function cropSpriteArt(ctx,record,sprite,spec,progress,t,mutations){
     if(mutation.exotic||mutation.seasonal)oval(ctx,x+3,y+2,1.05,1.05,mutation.color);
   });
 }
-function paintCrop(ctx,x,y,record,progress,t){
+function paintCrop(ctx,x,y,record,progress,t,wind=1,field=false){
   const spec=CROPS[record.crop],sprite=CROP_SPRITES[record.crop], mutations=mutationKeys(record);
   const bloom=spriteLoaded(sprite)?minmax((progress-.55)/.34,0,1):0;
   ctx.save();ctx.translate(x,y);
@@ -308,12 +315,29 @@ function paintCrop(ctx,x,y,record,progress,t){
   }
   if(bloom){
     ctx.globalAlpha=bloom;
-    cropSpriteArt(ctx,record,sprite,spec,progress,t,mutations);
+    cropSpriteArt(ctx,record,sprite,spec,progress,t,mutations,wind,field);
   }
   ctx.restore();
 }
-export function cropPortrait(canvas,record,t=0){
-  const render=()=>{
+function animatePortrait(canvas,sprite,render){
+  const motion=matchMedia('(prefers-reduced-motion: reduce)');
+  let last=-Infinity, start=null, still=null;
+  const draw=now=>{
+    if(!canvas.isConnected||!canvas.closest('dialog')?.open)return;
+    if(!document.hidden&&now-last>=41){
+      start??=now;
+      const loaded=motion.matches?spriteLoaded(sprite):null;
+      if(!motion.matches||loaded!==still)render(motion.matches?0:now-start+1);
+      still=loaded;
+      last=now;
+    }
+    requestAnimationFrame(draw);
+  };
+  render(0);
+  requestAnimationFrame(draw);
+}
+export function cropPortrait(canvas,record){
+  animatePortrait(canvas,CROP_SPRITES[record.crop],t=>{
     const ctx=canvas.getContext('2d');
     ctx.save();ctx.clearRect(0,0,canvas.width,canvas.height);
     const crop=CROPS[record.crop], size=minmax(Math.sqrt(record.weight/crop.weight)||1,.66,3.12);
@@ -322,17 +346,15 @@ export function cropPortrait(canvas,record,t=0){
     oval(ctx,0,4*size,24*size,5*size,'#254f3f60');
     paintCrop(ctx,0,0,record,1,t);
     ctx.restore();
-  };
-  render();
-  whenSpriteReady(CROP_SPRITES[record.crop],()=>{if(canvas.isConnected)render();});
+  });
 }
-function plantArt(ctx,plot,plant,now,t,events) {
+function plantArt(ctx,plot,plant,now,t,wind,events) {
   const progress=minmax((now-plant.started)/Math.max(1,plant.ready-plant.started),.06,1);
   const ready=progress>=1;
   const result=ready?events(plant):{...plant.seed,mutations:plant.weatherHits??[]};
   const {x,y}=plot;
   oval(ctx,x+4,y+1,18*(.48+progress*.52),7,'#2b362949');
-  paintCrop(ctx,x,y,result,progress,t);
+  paintCrop(ctx,x,y,result,progress,t,wind,true);
   if(ready){
     if(!spriteLoaded(CROP_SPRITES[result.crop])&&(mutationKeys(result).length>=3||CROPS[result.crop].rare))
       glow(ctx,x,y-20,35,(MUTATIONS[result.mutation]?.color??CROPS[result.crop].color)+'55');
@@ -346,7 +368,7 @@ function plantArt(ctx,plot,plant,now,t,events) {
 }
 export const PET_COATS=['#fae7cb','#d2a47d','#8f715e','#aa9db8','#c0b077','#a1c3a2'];
 const showcasePet={owl:38,dragon:54,phoenix:56,griffin:49,unicorn:47,moonhare:44,northfox:47,koi:45};
-function companion(ctx,x,y,pet,t) {
+function companion(ctx,x,y,pet,t,motion,portrait=false) {
   if(!pet)return;
   const species=PETS[pet.species], kind=species.shape;
   const shiny=isShiny(pet);
@@ -354,23 +376,30 @@ function companion(ctx,x,y,pet,t) {
   const coat=shiny?palette[Math.floor(random('shiny coat:'+pet.species)()*palette.length)]:species.rarity==='Mythic'||species.rarity==='Legendary'?species.color:PET_COATS[pet.coat]??species.color;
   const bob=Math.sin(t/175)*1.1, flying=['fly','wings','fish'].includes(kind);
   const py=y+(flying?-9:0)+bob;
-  oval(ctx,x,y+5,8,3,'#35473055');
   const sprite=PET_SPRITES[pet.species];
   if(spriteLoaded(sprite)){
     const special=['Epic','Legendary','Mythic'].includes(species.rarity), shimmer=shiny?coat:species.color;
     const size=showcasePet[pet.species]??(special?38:32);
-    if(special||shiny)glow(ctx,x,py-size*.28,size*.63,shimmer+(shiny?'87':'4a'));
+    const rig=PET_MOTION[pet.species], pose=petPose(rig,motion,t);
+    const base=y+4-pose.lift, air=pose.lift/13;
+    oval(ctx,x+air*2,y+5,size*(.21+air*.05),size*(.064+air*.018),'#35472e3a');
+    if(air<.45)oval(ctx,x,y+4,size*.14,size*.035,'#32392e51');
+    if(shiny||['firefly','phoenix'].includes(pet.species))
+      glow(ctx,x,base-size*.28,size*.49,shimmer+(shiny?'54':'35'));
     ctx.save();
-    ctx.translate(x,py+4);ctx.rotate(Math.sin(t/(flying?380:590))*(flying?.045:.023));
-    drawSprite(ctx,sprite,size,petTint(pet,shiny),pet.mark);
+    ctx.translate(x,base);ctx.scale(pose.facing,1);ctx.rotate(pose.pitch);
+    drawPetSprite(ctx,sprite,size,petTint(pet,shiny),pet.mark??0,rig,pose,motion,t,portrait?144:96);
     ctx.restore();
-    if(special||shiny)for(let i=0;i<(shiny?5:3);i++){
-      const phase=t/590+i*2.4, r=shiny?1.72:1.05;
-      const xx=x+Math.cos(phase)*size*.41,yy=py-size*.35+Math.sin(phase)*size*.3;
-      mote(ctx,xx,yy,r,i%2?shimmer:'#fff5c1');
+    if(t&&(shiny||species.rarity==='Mythic'))for(let i=0;i<(shiny?3:2);i++){
+      const life=(t/1100+i*.47)%1;
+      const xx=x+Math.cos(i*2.4+life)*size*.36,yy=base-size*(.25+life*.5);
+      ctx.save();ctx.globalAlpha=Math.sin(life*Math.PI)*.78;
+      mote(ctx,xx,yy,shiny?1.5:1,i%2?shimmer:'#fff5c1');
+      ctx.restore();
     }
     return;
   }
+  oval(ctx,x,y+5,8,3,'#35473055');
   if(['turtle','shell','crab','axolotl'].includes(kind)){
     if(shiny)glow(ctx,x,py-3,22,coat+'a0');
     detailedPet(ctx,x,py,kind,coat,shiny?{...species,color:coat}:species,pet.mark,t,{oval,path,poly});
@@ -440,16 +469,15 @@ function companion(ctx,x,y,pet,t) {
   if(kind==='frog')oval(ctx,x-4,py-5,.85,.85,'#404135');
 }
 export function petPortrait(canvas,pet) {
-  const render=()=>{
+  const motion=newPetMotion();
+  animatePortrait(canvas,PET_SPRITES[pet.species],t=>{
     const ctx=canvas.getContext('2d');
     ctx.clearRect(0,0,canvas.width,canvas.height);
     const scale=Math.min(canvas.width/54,canvas.height/55);
     ctx.save();ctx.translate(canvas.width/2,canvas.height*.92);ctx.scale(scale,scale);
-    companion(ctx,0,0,pet,90);
+    companion(ctx,0,0,pet,t,motion,true);
     ctx.restore();
-  };
-  render();
-  whenSpriteReady(PET_SPRITES[pet.species],()=>{if(canvas.isConnected)render();});
+  });
 }
 function person(ctx,p,t,moving,visitor,facing,winter) {
   ctx.save();ctx.translate(p.x,p.y);
@@ -727,6 +755,7 @@ export function mountMap(canvas, get, select, open, decorate) {
   const ctx=canvas.getContext('2d');
   const base=background();
   const position={...START}, petPos={x:START.x-17,y:START.y+10};
+  let follower=newPetMotion(), followerKey='';
   const center={x:550,y:370}, keys=new Set(), pointers=new Map();
   const reduced=matchMedia('(prefers-reduced-motion: reduce)');
   const phenotypeCache=new Map(), events=[];
@@ -741,12 +770,15 @@ export function mountMap(canvas, get, select, open, decorate) {
     const active=new Set(list.map(p=>p.id));
     for(const id of roaming.keys())if(!active.has(id))roaming.delete(id);
     return list.map((pet,index)=>{
+      const rig=PET_MOTION[pet.species];
       let walker=roaming.get(pet.id);
       if(!walker){
         const roll=random(pet.id+' yard'), origin=roamPoints[index];
-        walker={x:origin[0],y:origin[1],speed:.028+roll()*.032,roll,route:[],pause:t+1200+roll()*3200};
+        const speed=(.028+roll()*.032)*(rig.style==='glide'?.46:rig.style==='lumber'?.72:1);
+        walker={x:origin[0],y:origin[1],speed,roll,route:[],pause:t+1200+roll()*3200,motion:newPetMotion()};
         roaming.set(pet.id,walker);
       }
+      const px=walker.x,py=walker.y;
       const next=walker.route[0];
       if(next){
         const d=Math.hypot(next.x-walker.x,next.y-walker.y);
@@ -761,6 +793,7 @@ export function mountMap(canvas, get, select, open, decorate) {
         if(point)walker.route=walkingRoute(walker,{x:point[0],y:point[1]},beds);
         walker.pause=t+3200+walker.roll()*5500+walker.route.length*2100;
       }
+      advancePetMotion(walker.motion,rig,walker.x-px,walker.y-py,dt);
       return {walker,pet};
     });
   }
@@ -903,7 +936,7 @@ export function mountMap(canvas, get, select, open, decorate) {
       const fn=targetAction;targetAction=null;fn();
     }
     const speed=Math.min(1,dt*.009);
-    petPos.x+=(position.x-17-petPos.x)*speed;petPos.y+=(position.y+8-petPos.y)*speed;
+    petPos.x+=(position.x-17*facing-petPos.x)*speed;petPos.y+=(position.y+8-petPos.y)*speed;
     if(follow){
       const zoomScale=scale();
       const cx=w/zoomScale>820?550:position.x+28;
@@ -916,9 +949,15 @@ export function mountMap(canvas, get, select, open, decorate) {
     const state=get(), elapsed=t-tick;
     if(document.hidden||elapsed<(state.overlay?48:23)){frame=requestAnimationFrame(render);return;}
     const dt=Math.min(elapsed,65);tick=t;
+    const px=petPos.x,py=petPos.y;
     move(dt);
     const now=Date.now(), g=state.garden, v=state.view || g, sky=winterWeather(now);
     const pet=state.view?v.pet:g.pets.find(p=>p.id===g.pet);
+    if(pet){
+      const key=(state.view?v.owner:'home')+':'+pet.id;
+      if(key!==followerKey){followerKey=key;follower=newPetMotion();}
+      if(!reduced.matches)advancePetMotion(follower,PET_MOTION[pet.species],petPos.x-px,petPos.y-py,dt);
+    }
     const signature=state.view?state.view.owner+':'+v.updated:String(g.rev);
     if(yardRef!==v||yardSignature!==signature){
       yardRef=v;yardSignature=signature;
@@ -931,6 +970,10 @@ export function mountMap(canvas, get, select, open, decorate) {
     ctx.translate(w/2-center.x*s,h/2-center.y*s);ctx.scale(s,s);
     ctx.drawImage(base,0,0,W,H);
     const tm=reduced.matches?0:t;
+    const condition=weather(now).name;
+    const wind=condition==='High Winds'?2.4:condition==='Thunder Shower'?1.64:condition==='Silver Rain'?1.24:1;
+    const onScreen=(x,y,r,height=r)=>Math.abs(x-center.x)<=w/(2*s)+r&&
+      y+12>=center.y-h/(2*s)&&y-height<=center.y+h/(2*s);
     for(const plot of visibleBeds()) {
       bed(ctx,plot,state.layoutMode==='grid'?state.editorSource?.kind==='bed'&&state.editorSource.plot===plot.i:state.selection===plot.i);
       const plant=v.slots[plot.i];
@@ -993,8 +1036,8 @@ export function mountMap(canvas, get, select, open, decorate) {
     figures.push({y:mill.y,draw:()=>creekMill(ctx,mill.x,mill.y-12,state.millRestored,tm)});
     for(const plot of visibleBeds()){
       const plant=v.slots[plot.i];
-      if(!plant)continue;
-      figures.push({y:plot.y,draw:()=>plantArt(ctx,plot,plant,now,tm,current=>{
+      if(!plant||!onScreen(plot.x,plot.y,155,275))continue;
+      figures.push({y:plot.y,draw:()=>plantArt(ctx,plot,plant,now,tm,wind,current=>{
         const cacheKey=current.id+':'+current.n+':'+(state.view?v.updated:g.pet+':'+g.rev);
         if(!phenotypeCache.has(cacheKey)){
           if(phenotypeCache.size>100)phenotypeCache.clear();
@@ -1005,14 +1048,18 @@ export function mountMap(canvas, get, select, open, decorate) {
     }
     for(const spot of EXHIBITS){
       const record=shown[spot.i];
-      if(record)figures.push({y:spot.y,draw:()=>paintCrop(ctx,spot.x,spot.y-1,record,1,tm)});
+      if(record&&onScreen(spot.x,spot.y,155,275))
+        figures.push({y:spot.y,draw:()=>paintCrop(ctx,spot.x,spot.y-1,record,1,tm,wind)});
     }
     const roamed=roam(reduced.matches?0:dt,t,outside,obstacles(),state.view?v.owner:'home');
-    for(const {walker,pet} of roamed)
-      figures.push({y:walker.y,draw:()=>companion(ctx,walker.x,walker.y,pet,tm+walker.speed*12000)});
+    for(const {walker,pet} of roamed){
+      if(onScreen(walker.x,walker.y,58,72))
+        figures.push({y:walker.y,draw:()=>companion(ctx,walker.x,walker.y,pet,tm?tm+walker.speed*12000:0,walker.motion)});
+    }
     const livestock=state.view?state.view.farmAnimals??[]:farmScene(g.homestead,LIVESTOCK_LIMIT+PASTURE_DISPLAY);
     figures.push(...farmFigures(ctx,livestock,tm,now,{oval,path,poly}));
-    if(pet)figures.push({y:petPos.y,draw:()=>companion(ctx,petPos.x,petPos.y,pet,tm)});
+    if(pet&&onScreen(petPos.x,petPos.y,58,72))
+      figures.push({y:petPos.y,draw:()=>companion(ctx,petPos.x,petPos.y,pet,tm,follower)});
     figures.push({y:position.y,draw:()=>person(ctx,position,tm,moving,!!state.view,facing,christmas)});
     figures.sort((a,b)=>a.y-b.y).forEach(a=>a.draw());
     farmForeground(ctx,{path,sign});
@@ -1051,7 +1098,6 @@ export function mountMap(canvas, get, select, open, decorate) {
       const drift=(tm*.00038+i*.075)%1,x=1018-drift*103,y=420+drift*213;
       path(ctx,[[x-3,y],[x+2,y-.6],[x+6,y]],i%3?'#d9ebe363':'#aad2bc62',.85);
     }
-    const condition=weather(now).name;
     if(['High Winds','Rainbow Mist','Meteor Shower'].includes(condition)){
       if(condition==='Meteor Shower'){ctx.fillStyle='#36345842';ctx.fillRect(0,0,W,H);}
       if(condition==='Rainbow Mist'){

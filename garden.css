@@ -519,4 +519,4 @@ button.bb-weather {
 .bb-pet-gallery-card small { font-size:10px; color:#4e5946; }
 .bb-pet-showpiece { display:grid; place-items:center; border:1px solid #c1c99c; border-radius:12px;
   background:radial-gradient(ellipse at 50% 55%,#fff5d8 20%,color-mix(in srgb,var(--pet-accent),#e3ebcf 74%) 85%); }
-.bb-pet-showpiece .bb-sprite { width:min(210px,100%); }
+.bb-pet-portrait { display:block; width:min(235px,100%); height:auto; }

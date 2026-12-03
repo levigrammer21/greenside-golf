@@ -1,28 +1,28 @@
-import {CHRISTMAS_END,christmasOpen,christmasReset,winterState,WINTER_ERRANDS,WINTER_MARKET,WINTER_SKIES} from './garden-holiday.mjs?v=4.6.0';
-import {GARDEN_PATCH_NOTES} from './garden-patch-notes.mjs?v=4.6.0';
-import {STALKS,STALK_FEE,stalkTick,stalkClose,stalkHolding,stalkPrice,tradeQuote} from './garden-stalks.mjs?v=4.6.0';
-import {INCUBATOR_PRICES,incubatorCount,incubatorNests,firstFreeIncubator} from './garden-incubators.mjs?v=4.6.0';
-import {advancedTasks,progressText} from './garden-quest-progress.mjs?v=4.6.0';
-import {BED_SITES,EXHIBITS,PATH_SPOTS,PATH_STYLES,siteOccupant,bedSite,unplacedBeds,freeBedSquares,specimens,gardenPaths,BUILD_GRID,gridPieces,pieceAt,storedDecor,stashKey,placementConflict} from './garden-landscape.mjs?v=4.6.0';
-import {tackle,encounter,specialFish,fishPortrait} from './garden-tackle.mjs?v=4.6.0';
-import {endgameUI} from './garden-endgame-ui.mjs?v=4.6.0';
-import {fairRound,fairSeason,millDone,MILL_TRACKS,awardColors} from './garden-endgame.mjs?v=4.6.0';
+import {CHRISTMAS_END,christmasOpen,christmasReset,winterState,WINTER_ERRANDS,WINTER_MARKET,WINTER_SKIES} from './garden-holiday.mjs?v=4.6.1';
+import {GARDEN_PATCH_NOTES} from './garden-patch-notes.mjs?v=4.6.1';
+import {STALKS,STALK_FEE,stalkTick,stalkClose,stalkHolding,stalkPrice,tradeQuote} from './garden-stalks.mjs?v=4.6.1';
+import {INCUBATOR_PRICES,incubatorCount,incubatorNests,firstFreeIncubator} from './garden-incubators.mjs?v=4.6.1';
+import {advancedTasks,progressText} from './garden-quest-progress.mjs?v=4.6.1';
+import {BED_SITES,EXHIBITS,PATH_SPOTS,PATH_STYLES,siteOccupant,bedSite,unplacedBeds,freeBedSquares,specimens,gardenPaths,BUILD_GRID,gridPieces,pieceAt,storedDecor,stashKey,placementConflict} from './garden-landscape.mjs?v=4.6.1';
+import {tackle,encounter,specialFish,fishPortrait} from './garden-tackle.mjs?v=4.6.1';
+import {endgameUI} from './garden-endgame-ui.mjs?v=4.6.1';
+import {fairRound,fairSeason,millDone,MILL_TRACKS,awardColors} from './garden-endgame.mjs?v=4.6.1';
 import {
   CROPS, MUTATIONS, EGGS, PETS, EXPANSIONS, DECOR, FAIR_CLASSES, GARDEN_VERSION, WEATHER, MILESTONES, FERTILIZERS, seedBuyback, ordinarySeed, spareSeedIds, uniqueSeedReason,
   BREEDING_LESSONS, BREEDING_CONTRACTS, CLUB_PRIZE, SHINY_CHANCE,
   weather, winterWeather, market, orders, ordersEnd, fairWeek, fairEnd, weightLabel, saleLabel, duration,
   level, levelTarget, plotCount, petOf, phenotype, compatible, canFair, seedGroups, previewSeed, seedInheritance, yardIds, YARD_LIMIT, mutationKeys, inheritedKeys, pendingWeather, random, standoutCrop, compostCost, crossCost, marketPayout, milestoneProgress,
   breedingLesson, breedingMatch, seedBonusChance, clubProject, clubTotal, clubComplete, clubMatch, awayReport, isShiny
-} from './garden-core.mjs?v=4.6.0';
-import {gardenAudio} from './garden-audio.mjs?v=4.6.0';
-import {gardenMusic} from './garden-music.mjs?v=4.6.0';
-import {STORAGE_LIMIT,stockItems} from './garden-inventory.mjs?v=4.6.0';
-import {GardenStore} from './garden-store.mjs?v=4.6.0';
-import {CROP_SPRITES,PET_SPRITES,preloadSprites,spriteStyle,petTint,cropTint} from './garden-sprites.mjs?v=4.6.0';
-import {mountMap, cropPortrait, petPortrait, PET_COATS} from './garden-map.mjs?v=4.6.0';
-import {FISH,LIVESTOCK,homestead,adult,animalPrice,animalTitle,animalWorth,animalSaleBlock,sexLabel,canFoundLine,penCapacity,penPrice,penOccupancy,productReady,productWorth,townEnds,pasture,recentSales} from './garden-homestead.mjs?v=4.6.0';
-import {HANDS,handState,handActive,crewPen,crewDose,pendingCrew} from './garden-crew.mjs?v=4.6.0';
-import {homesteadUI,playFishing} from './garden-homestead-ui.mjs?v=4.6.0';
+} from './garden-core.mjs?v=4.6.1';
+import {gardenAudio} from './garden-audio.mjs?v=4.6.1';
+import {gardenMusic} from './garden-music.mjs?v=4.6.1';
+import {STORAGE_LIMIT,stockItems} from './garden-inventory.mjs?v=4.6.1';
+import {GardenStore} from './garden-store.mjs?v=4.6.1';
+import {CROP_SPRITES,PET_SPRITES,preloadSprites,spriteStyle,petTint,cropTint} from './garden-sprites.mjs?v=4.6.1';
+import {mountMap, cropPortrait, petPortrait, PET_COATS} from './garden-map.mjs?v=4.6.1';
+import {FISH,LIVESTOCK,homestead,adult,animalPrice,animalTitle,animalWorth,animalSaleBlock,sexLabel,canFoundLine,penCapacity,penPrice,penOccupancy,productReady,productWorth,townEnds,pasture,recentSales} from './garden-homestead.mjs?v=4.6.1';
+import {HANDS,handState,handActive,crewPen,crewDose,pendingCrew} from './garden-crew.mjs?v=4.6.1';
+import {homesteadUI,playFishing} from './garden-homestead-ui.mjs?v=4.6.1';
 import {esc, icon, toast, modal} from './ui.mjs?v=1.2.0';
 
 const TABS=[
@@ -86,6 +86,10 @@ function artPet(p) {
   const species=PETS[p.species], shiny=isShiny(p);
   return '<span class="bb-item-icon bb-sprite-icon '+(shiny?'is-shiny':'')+'" style="--swatch:'+species.color+'">'+
     spriteArt(PET_SPRITES[p.species],petTint(p,shiny))+'</span>';
+}
+function petShowpiece(pet){
+  return '<div class="bb-pet-showpiece" style="--pet-accent:'+PETS[pet.species].color+'">'+
+    '<canvas class="bb-pet-portrait" width="252" height="210" role="img" aria-label="'+esc(petTitle(pet))+'"></canvas></div>';
 }
 const farmUI=homesteadUI({btn,empty,esc,genes,hint,row,saleLabel,section,tags,timer,token,weightLabel});
 const endUI=endgameUI({btn,empty,esc,hint,row,saleLabel,section,tags,timer,token});
@@ -1601,13 +1605,15 @@ export async function mountGarden(host,{store,active,go}) {
       if(!spec)return;
       const owned=g.pets.filter(p=>p.species===id);
       const eggs=Object.entries(EGGS).filter(([,egg])=>egg.species.includes(id));
-      return newSheet(spec.name,
-        '<div class="bb-pet-showpiece" style="--pet-accent:'+spec.color+'">'+spriteArt(PET_SPRITES[id])+'</div>'+
+      const portrait={species:id};
+      const detail=newSheet(spec.name,petShowpiece(portrait)+
         '<div class="bb-small-actions">'+tags(spec.rarity,'mutation')+(owned.length?tags(owned.length+' owned'):'')+'</div>'+
         hint(spec.perk)+section('Eggs',eggs.map(([key,egg])=>row({art:token(egg.icon,egg.color),title:esc(egg.name),
           actions:btn('View odds','eggOdds',key,'quiet')})).join(''))+
         (owned.length?section('Your Pets',owned.map(p=>row({art:artPet(p),title:esc(petTitle(p)),sub:shinyTag(p),
           actions:btn('Manage','pet',p.id,'quiet')})).join('')):''));
+      petPortrait(detail.querySelector('.bb-pet-portrait'),portrait);
+      return detail;
     }
     if(kind==='eggOdds'){
       const egg=EGGS[id];
@@ -1762,8 +1768,7 @@ export async function mountGarden(host,{store,active,go}) {
       const banner=hatched?'<div class="bb-hatch '+(isShiny(p)?'bb-shiny-hatch':'')+'" style="--coat:'+PET_COATS[p.coat]+'"><span aria-hidden="true">✦</span>'+
         '<div class="bb-egg-crack">🥚</div><canvas class="bb-hatch-pet" width="192" height="154" aria-label="'+
         esc(petTitle(p))+'"></canvas><span aria-hidden="true">✧</span></div>':
-        '<div class="bb-pet-showpiece" style="--pet-accent:'+species.color+'">'+
-        spriteArt(PET_SPRITES[p.species],petTint(p,isShiny(p)))+'</div>';
+        petShowpiece(p);
       const reveal=newSheet(hatched?(isShiny(p)?'A shiny pet hatched!':'Look who hatched!'):petTitle(p),banner+
         row({art:artPet(p),title:esc(chipText(p)),sub:esc(getPetLook(p))+' '+tags(species.rarity,'mutation')+' '+shinyTag(p)+' '+tags(petState)})+
         hint(species.perk+' This perk applies when the pet follows you.')+
@@ -1773,7 +1778,7 @@ export async function mountGarden(host,{store,active,go}) {
         btn(following?'Let roam':'Follow me','equip',id,'',!roaming&&full?'disabled':'')+
         btn(roaming?'Move to storage':'Let out',roaming?'storePet':'letPetOut',id,'',!roaming&&full?'disabled':'')+
         (service.mode==='cloud'?btn('List for Sale','listPet',id):'')+btn('Release…','releaseAsk',id,'quiet')+'</div></form>');
-      if(hatched)petPortrait(reveal.querySelector('canvas.bb-hatch-pet'),p);
+      petPortrait(reveal.querySelector(hatched?'.bb-hatch-pet':'.bb-pet-portrait'),p);
       return reveal;
     }
     if(kind==='decor'){
