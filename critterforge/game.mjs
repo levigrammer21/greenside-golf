@@ -1,6 +1,6 @@
 import {DUNGEONS,ELEMENTS,FACILITIES,PAIRINGS,RARITIES,SLOTS,SPECIES,STARTERS,pairKey} from './content.mjs';
 import {attributes,breakthrough,creature,equipment,extractionValue,fuse,giveXp,newId,pick,random,scrapValue,upgradeCost} from './creatures.mjs';
-import {act,auto,carry,startBattle,unit} from './combat.mjs';
+import {act,auto,carry,startBattle,unit} from './combat.mjs?v=1.0.1';
 
 export const SCHEMA=2;
 const HOUR=3600000;

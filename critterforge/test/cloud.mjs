@@ -133,3 +133,34 @@ test('two signed-in members sync saves, borrow an offline companion and exchange
     await Promise.all([deleteApp(alice.app),deleteApp(bob.app)]);
   }
 });
+
+test('a local expedition from the original schema can finish and report its final animation',async()=>{
+  const {command,change,initialState}=await import('../game.mjs');
+  const state=initialState(0);
+  change(state,command('starter',{id:'cinderkit',seed:'migration-starter'}));
+  change(state,command('begin',{id:'briarsteps',tier:0,seed:'migration-run'}));
+  const firstRoom=state.run.rooms.find(room=>room.kind==='fight');
+  change(state,command('room',{id:firstRoom.id}));
+  const actor=state.run.battle.units.find(unit=>unit.side==='you');
+  actor.stats.accuracy=1000;
+  state.run.battle.actor=actor.id;
+  const enemy=state.run.battle.units.find(unit=>unit.side==='enemy');
+  enemy.hp=1;
+  state.schema=1;delete state.lifetime;
+  const uid='migration-player';
+  const club={identity:{uid},user:{name:'Practice'},offline:true};
+  const store=clientFor(club);
+  const db=await store.browserReady;
+  const seed=db.transaction('players','readwrite');
+  seed.objectStore('players').put({state,base:0,dirty:false},uid);
+  await new Promise((resolve,reject)=>{seed.oncomplete=resolve;seed.onabort=reject;});
+  await store.start();
+  let report;
+  await store.apply(command('settings',{id:'battle',value:true}));
+  await store.apply(command('battle',{auto:true}),(battle,events)=>{report={battle,events};});
+  assert.equal(store.state.run.battle,null);
+  assert.equal(store.state.lifetime[actor.id].battles,1);
+  assert.equal(report.battle.winner,'you');
+  assert.ok(report.events.some(event=>event.id===enemy.id&&event.impact&&event.amount===1));
+  db.close();
+});

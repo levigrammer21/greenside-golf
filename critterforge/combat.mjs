@@ -12,8 +12,8 @@ export const unitsOn=(battle,side)=>battle.units.filter(u=>u.side===side&&alive(
 const label=u=>u.title??SPECIES[u.species].name;
 const basic=unit=>SPECIES[unit.species].moves[0];
 const moves=u=>SPECIES[u.species].moves;
-const event=(battle,text,unit=null,amount=null,kind='info')=>{
-  battle.log.push({text,id:unit?.id??null,amount,kind});
+const event=(battle,text,unit=null,amount=null,kind='info',detail={})=>{
+  battle.log.push({text,id:unit?.id??null,amount,kind,...detail});
   if(battle.log.length>36)battle.log.shift();
 };
 function effect(target,entry,from,roll,alsoBuff=false){
@@ -156,7 +156,7 @@ function resolve(battle,u,t,m,roll){
     if(cleanse)delete t.status[cleanse];
     effect(t,m.buff,u,roll,true);
     if(m.energy)t.energy=clamp(t.energy+m.energy,0,100);
-    event(battle,label(t)+' recovered '+gain+' HP.',t,gain,'heal');return;
+    event(battle,label(t)+' recovered '+gain+' HP.',t,gain,'heal',{impact:true});return;
   }
   if(m.kind==='shield'){
     shield(t,u.stats.defense*m.power*1.7+u.stats.health*.07);
@@ -164,19 +164,19 @@ function resolve(battle,u,t,m,roll){
       for(const enemy of unitsOn(battle,u.side==='you'?'enemy':'you'))effect(enemy,m.buff,u,roll);
     }else effect(t,m.buff,u,roll,true);
     if(m.redirect&&t!==u)t.redirect=u.id;
-    event(battle,label(t)+' is protected.',t,t.shield,'shield');return;
+    event(battle,label(t)+' is protected.',t,t.shield,'shield',{impact:true});return;
   }
   if(t.redirect&&m.target==='enemy'){
     const guard=battle.units.find(x=>x.id===t.redirect&&alive(x));
     t.redirect=null;if(guard)t=guard;
   }
   if(roll()>(clamp(u.stats.accuracy-t.stats.evasion,55,100)/100)){
-    event(battle,label(u)+' missed '+label(t)+'.',t,null,'miss');return;
+    event(battle,label(u)+' missed '+label(t)+'.',t,null,'miss',{impact:true});return;
   }
-  const {amount,critical}=damage(u,t,m,roll);
+  const {amount,critical}=damage(u,t,m,roll), previousShield=t.shield;
   const actual=hurt(t,amount,battle,{source:u.id});
   if(critical)totals(battle,u.id).criticals++;
-  event(battle,label(t)+' took '+actual+' damage'+(critical?' (critical hit).':'.'),t,actual,critical?'critical':'damage');
+  event(battle,label(t)+' took '+actual+' damage'+(critical?' (critical hit).':'.'),t,actual,critical?'critical':'damage',{impact:true,absorbed:previousShield-t.shield});
   effect(t,m.effect,u,roll);effect(t,m.paired,u,roll);effect(u,m.self,u,roll,true);
   if(m.consume)delete t.status[m.consume];
   if(critical&&unique(u,'hemorrhage')&&!u.firstCrit)effect(t,{status:'Bleeding',turns:2,power:1,chance:1},u,roll);
@@ -219,12 +219,14 @@ export function act(battle,slot,targetId){
   const legal=targets(battle,u,m), selected=legal.find(x=>x.id===targetId);
   const all=m.target==='allies'||m.target==='enemies';
   if(!all&&!selected)throw Error('Choose a valid target.');
+  const recipients=all?legal:[selected];
+  battle.lastCast={id:u.id,slot,targets:recipients.map(t=>t.id)};
   const roll=random(battle.seed+':'+battle.step);
   const aged=new Set(Object.keys(u.status));
   event(battle,label(u)+' used '+m.name+'.',u,null,'cast');
   u.energy-=m.cost;if(!slot)u.energy+=25+u.stats.energy+(trait(u,'rhythm')?5:0);
   u.cool[slot]=m.cooldown;
-  for(const t of all?legal:[selected])if(alive(u))resolve(battle,u,t,m,roll);
+  for(const t of recipients)if(alive(u))resolve(battle,u,t,m,roll);
   if(m.kind==='attack')u.energy+=(m.energy??0);
   u.energy=clamp(u.energy,0,100);
   if(alive(u))bossAction(battle,u,roll);

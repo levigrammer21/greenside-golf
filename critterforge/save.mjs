@@ -1,4 +1,4 @@
-import {change,initialState,migrate,playerBoard} from './game.mjs';
+import {change,initialState,migrate,playerBoard} from './game.mjs?v=1.0.1';
 import {hash} from './creatures.mjs';
 const MAX_PART=175000;
 const requestResult=request=>new Promise((resolve,reject)=>{
@@ -119,21 +119,29 @@ export class ForgeSave{
     await this.useCloud();
     this.status('cloud');
   }
-  async apply(op){
+  async apply(op, observeBattle){
     const next=this.queue.catch(()=>{}).then(async()=>{
       this.assertOwner();
       const captured=this.local;
+      let battle, priorLog;
       this.local=await atomic(this.db,this.uid,stored=>{
         const current=stored??captured;
         if(current.state.rev!==captured.state.rev||current.base!==captured.base)throw Error('A newer save is open on this device. Reopen Critterforge.');
-        const state=structuredClone(current.state);
-        change(state,op,this.clock());
+        const now=this.clock();
+        const state=migrate(structuredClone(current.state),now);
+        // Keep the encounter available for playback when the reducer clears it after a knockout.
+        if(observeBattle&&op.type==='battle'){
+          battle=state.run?.battle??state.arena?.battle;
+          priorLog=new Set(battle?.log);
+        }
+        change(state,op,now);
         state.rev++;
         return {state,base:current.base,dirty:true};
       });
       const now=this.state;
       if(op.type==='battle'&&!(now.run?.battle??(now.arena?.battle.winner?null:now.arena?.battle)))this.schedule(250);
       else if(!['battle','clock'].includes(op.type))this.schedule();
+      if(battle)observeBattle(battle,battle.log.filter(entry=>!priorLog.has(entry)));
       return now;
     });
     this.queue=next;return next;
